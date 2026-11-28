@@ -395,9 +395,6 @@ ADDON_COMPONENTS = [
                 {"name": "IGNORE_PERSISTED_OAUTH_CREDENTIALS", "value": "true"},
                 {"name": "CONSOLE_BOOTSTRAP_TOKEN", "valueFrom": {"secretKeyRef": {
                     "name": "kubestellar-console-bootstrap", "key": "bootstrap-token"}}},
-                # Shared secret for the workstation kc-agent bridge (/api/agent/token).
-                {"name": "KC_AGENT_TOKEN", "valueFrom": {"secretKeyRef": {
-                    "name": "kubestellar-console-agent", "key": "agent-token"}}},
             ],
         },
         root=ADDONS,
@@ -495,11 +492,6 @@ def patch_console(docs: list[dict]) -> list[dict]:
         if d["kind"] == "Deployment":
             # reloader restarts the pod when the operator's OAuth app changes.
             d["metadata"].setdefault("annotations", {})["reloader.stakater.com/auto"] = "true"
-            # Allow /api/agent/token to return KC_AGENT_TOKEN for workstation kc-agent bridges.
-            for c in d.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []):
-                for e in c.get("env", []):
-                    if e.get("name") == "NO_LOCAL_AGENT":
-                        e["value"] = "false"
     # The chart's pre-upgrade PVC migration (a Helm hook for its own
     # upgrades) has no place in a plain apply.
     return [d for d in docs if not d["metadata"]["name"].startswith("kubestellar-console-pvc-migration")]
