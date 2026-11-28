@@ -18,19 +18,19 @@ per-job table.
 
 ### Action pins — always use SHA, never mutable tags
 
-Every `uses:` line must reference a full commit SHA. Never use `@v2` or `@main`.
+Every `uses:` line must reference a full commit SHA, with its exact release tag
+in the comment (not a moving major tag). The online workflow audit checks both.
 
 ```yaml
 # correct (see build.yml for the current pinned SHA)
-- uses: taiki-e/install-action@<full-commit-sha> # v2
+- uses: taiki-e/install-action@<full-commit-sha> # v2.90.1
 
 # wrong — mutable tag, supply-chain risk
 - uses: taiki-e/install-action@v2
 ```
 
-Check `.github/workflows/build.yml` (and sibling repos such as
-`projectbluefin/dakota` and `projectbluefin/common`) for the current pinned SHA
-before adding an action.
+Check `.github/workflows/build.yml` (and sibling repos `projectbluefin/dakota`
+and `projectbluefin/common`) for the current pinned SHA before adding an action.
 
 ### Installing `just` — taiki-e/install-action, not snap/cargo/apt
 
@@ -40,7 +40,7 @@ Pin the tool version too, not only the action SHA. Without `@<version>`,
 a binary chosen by an upstream release rather than by a commit in this repo.
 
 ```yaml
-- uses: taiki-e/install-action@<full-commit-sha> # v2 — see build.yml for the current pin
+- uses: taiki-e/install-action@<full-commit-sha> # v2.90.1 — see build.yml for the current pin
   with:
     tool: just@<version> # the version every other call site uses
 ```
@@ -59,11 +59,11 @@ Workflows install Python packages with
 `pip install <name>`. The file pins the whole resolved set with `==`, and
 Renovate's `pip_requirements` manager proposes the bumps.
 
-The Justfile's `bst2_image` is tagged with the freedesktop-sdk-docker-images
-commit it was built from. The docker datasource cannot order those tags, so a
-Renovate `git-refs` manager follows that repository's default branch and moves
-the tag (a tag, not a digest pin). A failed upstream build leaves it unpublished
-and no CI job pulls it, so a package rule keeps these bumps from automerging.
+The Justfile's other tool images are pinned `tag@sha256:`, bumped by a Renovate
+`docker` regex manager (ORAS digest only: `track-binaries.py` owns its tag).
+`bst2_image` is a mutable tag named for the freedesktop-sdk-docker-images commit
+it was built from, which a `git-refs` manager moves; no CI job pulls it, so a
+package rule holds those bumps (git-refs has no timestamps to age-gate).
 
 ### Python lint
 
@@ -81,7 +81,7 @@ and measures coverage of the repo's Python (`.coveragerc`: `scripts/`,
 `.github/scripts/`, `files/`) into `term-missing:skip-covered`; the `unit`
 job appends the same report as markdown to the step summary. `fail_under` in `.coveragerc` is a ratchet (the measured total, rounded down): raise it as coverage grows, never lower it to pass.
 importlib-by-path loads are measured, and so are `python3` subprocesses (`patch = subprocess`) unless a test hands them a fresh `env=`.
-`pytest.ini` registers two markers: `-m "not slow"` skips the slow tests; `root` tests (real ownership changes, privilege drops) skip unprivileged, and the `unit` job's last step runs them with `sudo ... pytest -m root`, where in CI they fail if not root (`tests/unit/conftest.py`).
+`pytest.ini` registers two markers: `-m "not slow"` skips the slow tests; `root` tests (real ownership changes, privilege drops) skip unprivileged, and the `unit` job's last step runs them with `sudo ... pytest -m root`, where in CI they fail if not root (`tests/unit/conftest.py`). Tests using synthetic logins must mock prefix-owner UIDs too; never assume the runner's real UID matches the fixture.
 
 ### Workflow linting
 
@@ -90,8 +90,8 @@ to `main`, each from a container image pinned by digest (`docker://` steps
 that Renovate's github-actions manager bumps). `.github/actionlint.yaml`
 declares hosted runner labels newer than actionlint's built-in list
 (`ubuntu-26.04`). Fix zizmor findings rather than silencing them; when one is
-accepted, ignore that rule for that location in `.github/zizmor.yml` with the
-reason next to it, never a whole audit. Locally:
+accepted, ignore that rule inline at that location with
+`# zizmor: ignore[<rule>]` plus the reason, never a whole audit. Locally:
 
 ```bash
 podman run --rm -v "$PWD":/repo:Z -w /repo docker.io/rhysd/actionlint:latest -no-color -oneline

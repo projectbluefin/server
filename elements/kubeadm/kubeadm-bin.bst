@@ -29,15 +29,15 @@ variables:
 sources:
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubelet
-  ref: 25d2645e4f8975dec8d864b7cf289e9609456fc864c892c9c6e644c384a2a061
+  ref: 17f0007724a6c3b1866a66483dd4e8f7e60199601ff346c7b0ce3923d1aaf4a2
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubeadm
-  ref: ea583f31809d73394f4b038c6b3c5f9fecdb5627a82e203edae1d0e742e71504
+  ref: 7071b814f9badee75b99482fbd75e6c79aa06a9a3013339660337a490eb4b98e
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubectl
-  ref: c49a28f1f4efc4d475ed05f47f2ce8e563bf7bef69ed77fe1b924ea6d83b6327
+  ref: eeddea383a302f9a633a292af1d886054c7cf152fb407f827f12bfe286dc46d6
   directory: k8s
 - kind: tar
   url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-amd64.tar.gz
@@ -51,11 +51,11 @@ sources:
   directory: containerd
 - kind: remote
   url: github:opencontainers/runc/releases/download/v%{runc-version}/runc.amd64
-  ref: 3f3921dbbee7723e9868f97e88e51ffc910206e3ba55646e74d93d24ea76023c
+  ref: 3c8d24628a006cf52d8791cf8c4586f3a0cb7e29bed8ae4264aca3cb1edb972d
   directory: runc
 - kind: tar
   url: github:containernetworking/plugins/releases/download/v%{cni-plugins-version}/cni-plugins-linux-amd64-v%{cni-plugins-version}.tgz
-  ref: b275772da4026d2161bf8a8b41ed4786754c8a93ebfb6564006d5da7f23831e5
+  ref: b98f74a0f8522f0a83867178729c1aa70f2158f90c45a2ca8fa791db1c76b303
   base-dir: ''
   directory: cni
 
@@ -64,15 +64,15 @@ sources:
     sources:
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubelet
-      ref: 322cf11cd6b5d217e1e9f309b9fd119a3ec60cfcecf1d2c4e284f0d0762f9151
+      ref: 542f14c7ffcf10a149dba1e1b3b40ca8b3774c8016025aa55a89ba9868bc1710
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubeadm
-      ref: d0d813b1a1b256a266e1bd6d2122f286ea682f62c850dc4fee13197f89bc36de
+      ref: 8fc928f51a4433fda7d9e6e49e35efd3cf1dfd1777620590a30e99c5bd2657e1
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubectl
-      ref: 283f1be6a46b3695b625e25030106b8ffe18bd0d3a900f5b65c259ca407f04f5
+      ref: e69973a0b8c23412f2f6bba6a91b98579a1787c4d731fb4cb5987ba273763318
       directory: k8s
     - kind: tar
       url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-arm64.tar.gz
@@ -86,11 +86,11 @@ sources:
       directory: containerd
     - kind: remote
       url: github:opencontainers/runc/releases/download/v%{runc-version}/runc.arm64
-      ref: 6be27a061ef89bb14c6cb495405bba80f46cea213b8f79378a6086b1bac6b747
+      ref: 9edac6cba77b34d955bcdbf7001a1193f8964b255f0a7cf06ced3adf11f7cc00
       directory: runc
     - kind: tar
       url: github:containernetworking/plugins/releases/download/v%{cni-plugins-version}/cni-plugins-linux-arm64-v%{cni-plugins-version}.tgz
-      ref: 16484966a46b4692028ba32d16afd994e079dc2cc63fbc2191d7bfaf5e11f3dd
+      ref: 56171987d3947707c3563db2f4001bccaf50fd63468611b9f3cbecb1375ee7ec
       base-dir: ''
       directory: cni
 

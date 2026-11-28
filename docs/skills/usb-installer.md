@@ -36,38 +36,35 @@ usrhash-derived UUIDs. Those UUIDs belong to installed usr slots, so an
 existing Bluefin install (including the disk being overwritten) is never
 opened as the installer's /usr, and an installed node booted with the stick
 still plugged in never opens the stick's usr. The installer is offline: its
-kernel command line masks `systemd-networkd-wait-online` in both initrd and
-userspace (`rd.systemd.mask=` and `systemd.mask=`), avoiding offline waits
-or wait-online failure messages during interactive prompts.
+kernel command line masks `systemd-networkd-wait-online` in initrd and
+userspace (`rd.systemd.mask=` and `systemd.mask=`).
 
 `90-bluefin-installer-forget-partitions.rules` (udev, only when the kernel
-command line has `systemd.unit=system-install.target`) runs
-`partx --delete` on every partition device except the stick's
-(`bluefin-installer*`) until sysinstall starts: its drop-in runs
-`udevadm settle`, then touches `/run/bluefin-sysinstall/started`, which the
-rule skips on. Nothing on any disk changes;
-the kernel just forgets the partitions until the next boot. systemd-repart
-v261 needs that to erase a disk that is not empty: it keeps the kernel's
-partition devices of what the disk held, and adding the new ESP's partition
-device, or rereading the new table, fails with `Device or resource busy` after
-the disk was already wiped (#359). Drop the rule once FSDK's systemd-repart
-removes them itself.
+command line has `systemd.unit=system-install.target`) runs `partx --delete`
+on every partition device except the stick's (`bluefin-installer*`) until
+sysinstall starts: its drop-in runs `udevadm settle`, then touches
+`/run/bluefin-sysinstall/started`, which the rule skips on. Nothing on any
+disk changes; the kernel just forgets the partitions until the next boot.
+systemd-repart v261 needs that to erase a non-empty disk: it keeps the
+kernel's partition devices of what the disk held, so adding the new ESP's
+partition device or rereading the new table fails with `Device or resource
+busy` after the disk was already wiped (#359). Drop the rule once FSDK's
+systemd-repart removes them itself.
 
-`run-bluefin-installer.mount` mounts the stick's ESP (`bluefin-installer`) at
-`/run/bluefin/installer` (with `fmask=0133,dmask=0022`, so systemd-repart does
-not warn about executable definition files). The
+`run-bluefin-installer.mount` mounts the stick's ESP (`bluefin-installer`)
+at `/run/bluefin/installer` (with `fmask=0133,dmask=0022`, so systemd-repart
+does not warn about executable definition files). The
 `systemd-sysinstall.service.d/10-bluefin-installer.conf` drop-in passes
 `--definitions=/run/bluefin/installer/bluefin/repart.d` and
 `--kernel=${BLUEFIN_INSTALL_KERNEL}` (the disk UKI, named by the installer
 UKI's `systemd.setenv=`), `--erase=yes`, and `--reboot=no` with
 `OnSuccess=bluefin-installer-done.service` (the "installed" screen, which
 restarts the machine: its `SuccessAction=reboot` and `FailureAction=reboot`),
-plus `RemainAfterExit=no` so that still fires once
-upstream's unit is `Type=oneshot` with `RemainAfterExit=yes` (systemd v262).
-It also sets `FailureAction=none` and retains upstream's
-`--mute-console=yes`; what that changes is described after the install steps
-below. The disk UKI sits outside `EFI/Linux` on the stick so systemd-boot
-never offers it there.
+plus `RemainAfterExit=no` so that still fires once upstream's unit is
+`Type=oneshot` with `RemainAfterExit=yes` (systemd v262). It also sets
+`FailureAction=none` and retains upstream's `--mute-console=yes`; what that
+changes is described after the install steps below. The disk UKI sits outside
+`EFI/Linux` on the stick so systemd-boot never offers it there.
 
 ## Using the installer
 
@@ -81,14 +78,12 @@ question), the target disk, and the installed screen.
    All are profiles of one signed UKI; only Home adds `bluefin.install-home-server=1`.
    Home's `.osrel` sets `PRETTY_NAME`; `.profile` uses `ID=home-server` without `TITLE`.
    `firstboot.keymap=us` avoids a keymap prompt. Secure Boot is checked first.
-2. **Owner/options.** Choose a nonroot owner; Enter defers creation to first boot.
-   Accounts/keys are private, never baked in. Homebrew is included; Podman defaults
+2. **Owner/options.** Accounts/keys are private, never baked in. Homebrew is in the base image; Podman defaults
    **on**, Docker and Homelab/KubeStellar **off**. Docker clients use Podman's API
    unless Docker is selected. Federation stays off. `q`/EOF cancels; minimal skips this.
 3. **Target disk.** `bluefin-installer-disk.service` lists every disk
    sysinstall can install to, numbered, with its size, model and
-   `/dev/disk/by-id/` name (model and serial), for example:
-
+   `/dev/disk/by-id/` name (model and serial):
    ```text
    Install Bluefin Server 26.10.1 to which disk?
    The installer erases the chosen disk completely; it asks once more before it starts.
@@ -102,17 +97,14 @@ question), the target disk, and the installed screen.
    Type the number and press Enter; with one disk, Enter alone takes it.
    The USB stick itself is never listed: the list is systemd-repart's
    `io.systemd.Repart.ListCandidateDevices` with `ignoreRoot`, the call
-   sysinstall makes for its own menu. Sizes are 1024-based, as systemd
-   prints them. The chosen disk becomes sysinstall's device argument
-   (`BLUEFIN_INSTALL_TARGET`, in
-   `/run/bluefin-installer-disk/sysinstall.env`), so sysinstall does not ask
-   for it again; it still checks that the install fits. Upstream v261's own
-   question shows one by-id name per disk and no size, and pre-fills the
-   names' common prefix, so picking one of several disks needed Ctrl-U first.
-4. **Summary.** The chosen disk is always erased (`--erase=yes`), whatever
-   it holds (an earlier install, another OS), and the
-   install is registered in the firmware boot menu (`--variables=yes`). Type
-   `yes` to begin. This is the only confirmation.
+   sysinstall makes for its own menu. Sizes are 1024-based, as systemd prints
+   them. The chosen disk becomes sysinstall's device argument
+   (`BLUEFIN_INSTALL_TARGET`, in `/run/bluefin-installer-disk/sysinstall.env`),
+   so sysinstall does not ask for it again.
+4. **Summary.** The chosen disk is always erased (`--erase=yes`), whatever it
+   holds (an earlier install, another OS), and the install is registered in
+   the firmware boot menu (`--variables=yes`). Type `yes` to begin — the only
+   confirmation.
 5. sysinstall installs. When it succeeds, `bluefin-installer-done.service`
    shows:
 
@@ -122,29 +114,26 @@ question), the target disk, and the installed screen.
    The machine restarts into it in 15 seconds (Enter: now).
    Remove the USB stick when the screen goes blank.
 
-   On first boot, create the nonroot owner unless it was privately provisioned.
-   Log in as that owner; Homebrew is ready in its system container.
-   SSH accepts public keys only. The root account stays locked.
+   On its first start the installed system asks here for a new root
+   password. Homebrew is seeded for the first regular user.
    ```
 
    and the machine **restarts by itself**. The stick stays in until the
-   screen is blank: the installer's /usr is on it until then. Left in, the
-   firmware normally starts the new install anyway, which sysinstall put
-   first in its boot order.
-6. **First boot of Home Server** creates the private or console owner, seeds the
-   writable prefix and starts nspawn before login. Brew tools run inside it.
-   SSH is key-only; `sshd`'s `SetEnv PATH` exposes root-owned shims even to non-login
-   remote commands. Root stays locked. **Advanced minimal and Homelab** preserve
-   the tty1 root-password prompt, answered by a `passwd.*.root` credential when supplied.
-7. **The login banner** shows the hostname, addresses and update status
-   (see [Console banner](#console-banner)).
+   screen is blank: the installer's /usr is on it until then.
+6. **First boot of Home Server** creates the private or console owner, seeds
+   the writable prefix and starts nspawn before login. Brew tools run inside
+   it. SSH is key-only; `sshd`'s `SetEnv PATH` exposes root-owned shims even
+   to non-login remote commands. Root stays locked. **Advanced minimal and
+   Homelab** preserve the tty1 root-password prompt, answered by a
+   `passwd.*.root` credential when supplied.
+7. **The login banner** shows hostname, addresses and update status (see [Console banner](#console-banner)).
 
 Home Server owner/options accept `q` to cancel; the disk question also
-accepts `q`, and sysinstall's confirmation cancels on empty or `no`.
-A wrong disk number is asked again, and anything else upstream does not accept
-is rejected with `Invalid input …` and the same prompt asked again, so a
-mistyped answer never ends the install. A cancelled disk question fails its
-unit, so sysinstall never starts and no disk is touched.
+accepts `q`, and sysinstall's confirmation cancels on empty or `no`. A wrong
+disk number is asked again, and anything else upstream does not accept is
+rejected with `Invalid input …` and re-asked, so a mistyped answer never
+ends the install. A cancelled disk question fails its unit, so sysinstall
+never starts and no disk is touched.
 
 After cancellation or failure, `FailureAction=none` keeps the machine up and
 sysinstall's own error on the monitor. The RAM journal survives until power-off:
@@ -161,17 +150,15 @@ The `DOGFOOD_CONSOLE_*` runs in [ddi-installer-dogfood.md](ddi-installer-dogfood
 
 All profiles use stock `systemd-sysinstall` and the same discoverable
 partition layout from `files/os/repart.d/` ([ddi-installer.md](ddi-installer.md)).
-Home Server and Homelab share `bluefin/extensions/` on the stick. Both ESP sizes
-are payload-bounded (25% slack plus reserve); `check-image` rejects installers ≥4 GiB.
-First boot imports selected features; `/var/lib/machines` receives the Brew image.
-Installed nodes update from official releases; the login banner shows version and
-update health ([systemd-sysupdate-verification.md](systemd-sysupdate-verification.md)).
+Home Server and Homelab share `bluefin/extensions/` on the stick. Both ESP
+sizes are payload-bounded (25% slack plus reserve); `check-image` rejects
+installers ≥4 GiB. Installed nodes update from official releases; the login
+banner shows version and update health ([systemd-sysupdate-verification.md](systemd-sysupdate-verification.md)).
 
 ## Console banner
 
 The console's login banner (`/usr/lib/issue.d/30-bluefin.issue`, shown by
-agetty on tty1 and the serial console) uses agetty's escapes (util-linux
-2.42):
+agetty on tty1 and the serial console) uses agetty's escapes (util-linux 2.42):
 
 ```text
 Bluefin Server node1 (tty1)
@@ -215,26 +202,22 @@ checks them, nor the `usrhash=` in the UKI that pins the verified /usr.
    `loader/keys/auto/` keys (PK, KEK, db) and restarts; on bare metal it
    first counts down 15 seconds ("press any key to abort": let it run). The
    machine comes back with Secure Boot on; boot the stick again if the
-   firmware does not, and install. Instead of the installer's choice, the
-   systemd-boot menu entry **Enroll Secure Boot keys: auto** does the same.
+   firmware does not, and install. The systemd-boot menu entry **Enroll
+   Secure Boot keys: auto** does the same.
 
-The firmware then trusts only the Bluefin Server keys. Add-in cards whose
-firmware (option ROM) is signed by Microsoft, such as some graphics cards,
-may then not initialise at boot; on such machines keep a way back (another
-graphics output, or the firmware's "restore factory keys").
+The firmware then trusts only the Bluefin Server keys, so add-in cards with
+Microsoft-signed option ROMs (some graphics cards) may not initialise at
+boot; keep a way back (another graphics output, or "restore factory keys").
 `secure-boot-enroll if-safe` enrolls by itself only in VMs.
 
 ### The installer's check
 
 `bluefin-installer-secure-boot.service` runs before `systemd-sysinstall`
 and before the Homelab entries' prompt; both `Requires=` it, so when it
-fails neither starts and no disk is touched. It pulls in
-`bluefin-installer-mute-console.service` (`systemd-mute-console(1)`) so
-kernel and service-manager log messages do not land over its menus and push
-them off the screen. It reads `SecureBoot`,
-`SetupMode` and `AuditMode` from efivarfs and decides that Secure Boot is
-on **with our keys** when the firmware's `db` variable holds, byte for byte,
-an X.509 certificate from the stick's `loader/keys/auto/db.auth`:
+fails neither starts and no disk is touched. It reads `SecureBoot`,
+`SetupMode` and `AuditMode` from efivarfs and decides that Secure Boot is on
+**with our keys** when the firmware's `db` variable holds, byte for byte, an
+X.509 certificate from the stick's `loader/keys/auto/db.auth`:
 
 | Firmware | The installer |
 |---|---|

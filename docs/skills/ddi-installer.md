@@ -46,9 +46,9 @@ GPT partition label with room to spare):
 
 A release publishes this directory as-is (GitHub Release `v<ver>` plus an ORAS
 OCI artifact); see the `release` job in [ci-tooling.md](ci-tooling.md).
-`just publish-oci REF [DIR] [PLAIN_HTTP]` pushes the same artifact locally, as
-a rehearsal; CI publishes through `scripts/publish-release.sh`, which also
-verifies the pushed manifest against the local files.
+`just publish-oci REF [DIR] [PLAIN_HTTP]` pushes the same artifact to a local
+or personal registry through the same `scripts/publish-release.sh` `verify`
+and `oci` commands, which also check the pushed manifest against the files.
 
 The /usr image itself is built by `oci/bluefin-server-usr.bst` with an offline
 `systemd-repart`: an erofs partition (`bluefin_usr_<ver>`) plus its dm-verity
@@ -91,8 +91,7 @@ keeps `secure-boot-enroll if-safe`: firmware in Setup Mode does not check
 shim, systemd-boot enrolls the Bluefin keys, and the DB-signed shim boots
 with them afterwards. Default builds lay out the ESPs exactly as before.
 
-Not wired yet, so the option is groundwork rather than an enrollment-free
-path:
+Not wired yet (the option is groundwork, not an enrollment-free path):
 
 - **Installed disks.** `systemd-sysinstall` runs `bootctl install`, which
   writes systemd-boot to `EFI/BOOT/BOOTX64.EFI` and registers a firmware
@@ -102,8 +101,9 @@ path:
   entry on shim; `bootctl update` already leaves a non-systemd-boot
   `BOOTX64.EFI` alone.
 - **Microsoft-only firmware.** Until shim is Microsoft-signed it boots only
-  where the Bluefin db is enrolled, and the USB installer's Secure Boot
-  check still refuses firmware that lacks the Bluefin db.
+  where the Bluefin db is enrolled (the boot test shows firmware holding only
+  other keys refusing the netboot ESP's loader: `DOGFOOD_FIRMWARE=foreign-keys`),
+  and the USB installer's Secure Boot check still refuses firmware lacking that db.
 - **UEFI HTTP boot** loads the netboot UKI directly, without shim. shim
   fetches `DEFAULT_LOADER` relative to its own URL when HTTP-booted; serving
   a shim chain that way is Booty-side work.
@@ -150,8 +150,9 @@ already trust the image DB key; `scripts/dogfood-diskless.sh` with
 
 ```text
 firmware -> systemd-boot -> bluefin-server-<ver>.efi
-  -> /usr slot found by partition label (bluefin_usr_<ver>) and the
-     verity-derived UUIDs baked into the install-time repart.d
+  -> /usr slot found by the partition UUIDs dm-verity derives from usrhash=
+     (baked into the install-time repart.d); the bluefin_usr_<ver> label
+     is for sysupdate
   -> persistent xfs root found by systemd gpt-auto discovery
 ```
 
@@ -170,11 +171,15 @@ first boot of the installed disk runs the initrd's `systemd-repart` (reading
 `/sysusr/usr/lib/repart.d`) to create slot B and the persistent root. The
 installed disk is identical whichever path installed it. No shell installer.
 
-Erasing a disk that is not empty needs the kernel to forget that disk's
-partition devices first (systemd-repart v261, #359; why in
-[usb-installer.md](usb-installer.md)). The USB installer does that itself. On
-a diskless node, give `systemd-sysinstall` an empty disk, or run
-`partx --delete /dev/sdX` on the target first (nothing on the disk changes).
+The usr slots are 2 GiB min / 4 GiB max. `systemd-repart` cannot resize existing
+partitions and fails if the minimum exceeds an installed 2 GiB slot, so never
+raise the minimum above 2 GiB. New installs take up to 4 GiB per slot (A, B,
+then root down to 4 GiB min); existing installs keep 2 GiB slots (`No changes`).
+CI holds the image to the 2 GiB min; smallest installable disk is ~9.2 GiB.
+
+Erasing a non-empty disk needs `partx --delete /dev/sdX` first on diskless
+nodes (the USB installer does this itself; systemd-repart v261, #359, see
+[usb-installer.md](usb-installer.md)).
 
 ### From the USB installer (offline)
 
@@ -183,24 +188,24 @@ boot flow, unattended installs, and install-time provisioning.
 
 ### From a diskless node
 
-A running diskless node is also an installer. The OS DDI's ESP partition is
-mounted at `/run/bluefin/boot` (`run-bluefin-boot.mount`), and its
-`bluefin/repart.d` copies `usr` and `usr-verity` block-for-block from the
-in-RAM DDI partitions (`/dev/disk/by-loop-ref/rootdisk.raw-part1` and `part2`):
+A running diskless node is also an installer. The OS DDI's ESP is mounted at
+`/run/bluefin/boot` (`run-bluefin-boot.mount`), and its `bluefin/repart.d`
+copies `usr` and `usr-verity` from `/dev/disk/by-loop-ref/rootdisk.raw-part1`
+and `part2`:
 
 ```bash
 systemctl start run-bluefin-boot.mount
 kernel="$(ls /run/bluefin/boot/EFI/Linux/bluefin-server-[0-9]*.efi)"
 systemd-sysinstall --kernel="${kernel}" \
-    --definitions=/run/bluefin/boot/bluefin/repart.d /dev/sdX
+    --definitions=/run/bluefin/boot/bluefin/repart.d
 ```
 
-On older image builds whose `repart.d` used `CopyBlocks=auto`, active system
-extensions (`systemd-sysext`, e.g. ZFS or k0s) turn `/usr` into an overlayfs,
-causing `systemd-repart` to fail with "Failed to resolve automatic CopyBlocks=
-path for partition type usr". Unmerging extensions first (`systemd-sysext
-unmerge`) restores `/usr` to the underlying dm-verity block device and allows
-sysinstall to succeed.
+`systemd-sysinstall` prompts for the target disk (unless `/dev/sdX` is passed
+last), erase confirmation, firmware boot entry, and `yes`; the boot test runs
+this block (`DOGFOOD_INSTALL=diskless-console` in `scripts/dogfood-installer.sh`).
+
+On older builds using `CopyBlocks=auto`, active sysexts turn `/usr` into an
+overlayfs and fail `systemd-repart`; run `systemd-sysext unmerge` first.
 
 ## Updates
 

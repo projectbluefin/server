@@ -50,7 +50,7 @@ This is lazy mode, which includes `brew` for that lazy Ubuntu Server vibe. This 
 
 | Boot Menu Option | Best For | Included Software | First Boot Login |
 |---|---|---|---|
-| **Bluefin Home Server** | Standalone personal server running containers and tools | Base OS + Podman (default) + Homebrew inside an isolated nspawn system container. Root stays locked. | Prompts on the local console to create a regular user account and password (or accepts an SSH key via credential). |
+| **Bluefin Home Server** | Standalone personal server running containers and tools | Base OS + Podman (default) + Homebrew (seeded at first boot). | Prompts on the local console for a root password (or accepts credentials). |
 
 ## Downloads
 
@@ -62,7 +62,7 @@ Each push to `main` publishes an immutable [GitHub Release](https://github.com/p
 | `bluefin-server-installer_<ver>.raw` | Flash to USB for offline `systemd-sysinstall` to disk. |
 | `bluefin-server_<ver>.raw` | OS DDI served by [Booty](https://github.com/jeefy/booty) for network boot at scale. |
 
-Verify downloads against the GPG-signed `SHA256SUMS` using [`files/os/sysupdate-keys/import-pubring.gpg`](files/os/sysupdate-keys/import-pubring.gpg); see [`docs/skills/systemd-sysupdate-verification.md`](docs/skills/systemd-sysupdate-verification.md).
+The full release set (UKIs, sysexts, Ignition templates, SBOM) is defined in [`elements/oci/bluefin-server-image.bst`](elements/oci/bluefin-server-image.bst); `SHA256SUMS` lists every published file. Verify downloads against the GPG-signed `SHA256SUMS` using [`files/os/sysupdate-keys/import-pubring.gpg`](files/os/sysupdate-keys/import-pubring.gpg); see [`docs/skills/systemd-sysupdate-verification.md`](docs/skills/systemd-sysupdate-verification.md).
 
 ### USB installation
 

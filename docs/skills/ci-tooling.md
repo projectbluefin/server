@@ -4,7 +4,7 @@ description: CI workflow conventions for Bluefin Server. Use when writing or edi
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-10-17"
+  last_updated: "2026-11-08"
   context7-sources:
     - /websites/github_en_actions
     - /websites/cli_github_manual
@@ -81,27 +81,24 @@ those of the org config `projectbluefin/.project/prow.yaml`; the hive
    Fedora's `edk2-ovmf` is pinned by Koji URL + SHA-256 in `scripts/ci/install-qemu-ovmf.sh`:
    Ubuntu 26.04's OVMF 2025.11 rejects PK enrollment and boots with Secure Boot off
    ([details](ddi-installer-build.md)). Bump by hand: Renovate cannot update the SHA-256.
-   - diskless netboot, no failed units; `tests/fixtures/nfs/netdb.probe`
-     must resolve `tcp` and `sunrpc`, reach the local portmapper (`rpcinfo`)
-     and get an NFSv3 mount past the protocol lookup (`DOGFOOD_EXPECT`);
-   - `DOGFOOD_TAMPER=raw` and `=sums`: the pull must refuse a corrupted DDI
-     (checksum) and that DDI with `SHA256SUMS` re-hashed to match it
-     (signature), and nothing may boot;
-   - Ignition from the `ignition.config` credential and from
-     `bluefin-node.ign` over UEFI HTTP boot, both with
-     `tests/fixtures/ignition/apply-marker.ign` (`DOGFOOD_EXPECT`); outside
-     releases also signed with the Ignition config key (applied), with the
-     image signing key or over other bytes (refused), and unsigned on the
-     `1.<run>.1` set, built with `ignition_allow_unsigned` off (refused;
-     see booty-integration.md);
+   - diskless netboot, no failed units; `tests/fixtures/nfs/netdb.probe` must resolve `tcp` and
+     `sunrpc`, reach the local portmapper (`rpcinfo`) and get an NFSv3 mount past the protocol
+     lookup (`DOGFOOD_EXPECT`);
+   - `DOGFOOD_TAMPER=raw` and `=sums`: the pull must refuse a corrupted DDI (checksum) and that
+     DDI with `SHA256SUMS` re-hashed to match it (signature), and nothing may boot;
+   - `DOGFOOD_FIRMWARE=foreign-keys`: firmware with vendor keys, not the Bluefin db
+     (`OVMF_VARS_FOREIGN`), refuses the netboot ESP's loader before systemd-boot runs (#450);
+   - Ignition from the `ignition.config` credential and from `bluefin-node.ign` over UEFI HTTP
+     boot, both with `tests/fixtures/ignition/apply-marker.ign` (`DOGFOOD_EXPECT`); outside
+     releases also signed with the Ignition config key (applied), with the image signing key or
+     over other bytes (refused), and unsigned on the `1.<run>.1` set, built with
+     `ignition_allow_unsigned` off (refused; see booty-integration.md);
    - releases: diskless boot, `systemd-sysinstall` to disk, boot the disk;
-   - every other build (the nightly build of `main`, `full-build` and FSDK
-     pull requests, dispatches): the same, then `systemd-sysupdate` A->B to
-     `1.<run>.1` and a boot-counted rollback from a corrupted `1.<run>.2`,
-     with the ZFS and NVIDIA sysexts merged (`DOGFOOD_SYSEXT=zfs,nvidia`;
-     versions: [ddi-installer-build.md](ddi-installer-build.md)). Releases
-     skip it: their extra sets would be release-signed versions nobody
-     publishes.
+   - every other build (the nightly build of `main`, `full-build` and FSDK pull requests,
+     dispatches): the same, then `systemd-sysupdate` A->B to `1.<run>.1` and a boot-counted
+     rollback from a corrupted `1.<run>.2`, with the ZFS and NVIDIA sysexts merged
+     (`DOGFOOD_SYSEXT=zfs,nvidia`; versions: [ddi-installer-build.md](ddi-installer-build.md)).
+     Releases skip it: their extra sets would be release-signed versions nobody publishes.
    - `scripts/dogfood-installer.sh`: offline unattended install onto a blank disk, then boot
      with and without the stick. Outside releases, update to `1.<run>.1`: unreachable and
      foreign-signed sources must fail `systemd-sysupdate.service` and appear on the login banner;
@@ -116,6 +113,9 @@ those of the org config `projectbluefin/.project/prow.yaml`; the hive
      `boot-test-logs-installer` retains serial journals, screen snapshots and console proof, plus
      `installer-artifact-identity.txt`: the source commit and pre-boot SHA-256 of the installer,
      manifest and signature. Partial logs survive regressions; disks and credentials stay excluded.
+     `DOGFOOD_INSTALL=diskless-console` (#450) logs in at a diskless boot's tty1 with a per-run root
+     password (hashed, masked), types the "From a diskless node" commands of [ddi-installer.md](ddi-installer.md),
+     answers `systemd-sysinstall`'s disk, keep/erase, firmware and `yes` questions, boots the disk.
 5. **Version Derivation:** The release version is set per build with
    `just set-version`: `YY.MM.<run>` for releases, `0.<run>` for every other
    build so it can never sort above a release.
@@ -169,29 +169,33 @@ version) and the NVIDIA Container Toolkit (Go); the driver sysext adds about
   classifier or `build.yml` always builds. The `changes` job itself runs
   from the PR head's `build.yml`, which a PR can edit to skip anything: the
   control for that is reviewing workflow changes. It answers `false` only when every
-  path is docs, Markdown outside the build inputs, `tests/unit/`,
-  `tests/e2e/`, or a workflow or script that does not build the image;
-  `tests/unit/test_image_build_needed.py` fails if any tracked build input
-  (`elements/`, `files/`, `include/`, `patches/`, `plugins/`, `scripts/`,
-  `tests/fixtures/`, `project.conf`, `Justfile`, `build.yml`) would skip.
+  path is docs, Markdown outside the build inputs, `tests/unit/`, or a
+  workflow or script that does not build the image (the trackers, Prow,
+  e2e-opt-in, reproducibility); `tests/unit/test_image_build_needed.py` fails
+  if any tracked build input (`elements/`, `files/`, `include/`, `patches/`,
+  `scripts/`, `tests/fixtures/`, `project.conf`, `Justfile`, `build.yml`) would skip.
   A skipped job reports as passing, so its required check does not hold it.
-- **Kernel cache in the project CAS, key-free by construction.** Two jobs,
-  on releases only, run `scripts/kernel-cache.sh seed`, one per module
-  certificate the kernel can trust (it is part of the kernel's cache key):
-  - `kernel-cache` runs `seed release` with the committed release certificate
-    (`files/release-keys/linux-module-cert.crt`); `build` waits for it.
-  - `kernel-cache-dev` runs `seed dev` with the public INSECURE dev
-    certificate (`files/dev-keys/INSECURE-dev-module-key.crt`) that
-    `just gen-dev-keys` uses for every non-release build. No job waits for
-    it, so it never delays a release.
+- **Key-free build cache in the project CAS.** `cache-warm.yml` runs on pushes
+  to `main` or a main-only dispatch. `sdk-cache` runs `seed shared` on the
+  standard `ubuntu-26.04` runner. Its outputs are certificate-independent;
+  Ruby and systemd are explicit targets so cached Brew does not bypass them.
 
-  With no signing secrets and that one certificate staged as the only file of
-  `files/boot-keys/modules/` (`seed` refuses anything else there: that
-  directory's import is pushed with the kernel), each builds FSDK's
-  `components/linux.bst` and `components/go.bst` with a BuildStream config
-  that pushes artifacts and sources to `cache.projectbluefin.io:11002`,
-  unless `bst artifact show` reports both `available` on a remote. The push
-  endpoint takes mTLS: the client certificate is the repository variable
+  Then `kernel-cache` runs release/dev variants in parallel with independent
+  failures. Each stages only its committed public module certificate in
+  `files/boot-keys/modules/` and builds the kernel and unsigned ZFS/NVIDIA
+  outputs. The shared seed avoids duplicate compiler work; its failure stays
+  visible but does not suppress either kernel variant. Separate `cache-seed-*`
+  concurrency keeps warming out of the release queue without cancelling
+  legacy `cache-warm-*` runs. Cold image builds may compile concurrently.
+
+  Ordinary `bst build` reuses cached compiler parents instead of forcing
+  reconstruction of bootstrap ancestors. `bst artifact push --deps none`
+  copies every selected output to `cache.projectbluefin.io:11002`, including
+  those pulled from upstream; metadata alone never skips seeding. Dependencies
+  built along the way also push normally. This warms useful outputs, not a
+  complete historical SDK closure: `build --deps all` plus `push --deps all`
+  would reconstruct missing build-only tools just to mirror cached parents.
+  The push endpoint takes mTLS: its client certificate is the repository variable
   `CASD_CLIENT_CERT` and its key the `bst-cache` environment secret
   `CASD_CLIENT_KEY`, given to that step only and written to a gitignored `.casd.*/` directory that the script
   removes on exit. The CAS trusts that certificate in its list of client
@@ -205,33 +209,27 @@ version) and the NVIDIA Container Toolkit (Go); the driver sysext adds about
   match, and run `scripts/check-release-keys.sh`, which fails the build if
   the module certificate or key is the dev pair; `seed release` runs it too.
   The CAS is publicly readable: `seed` refuses if
-  `bluefin-server/keys/boot-keys.bst` is anywhere in the graph it builds,
-  and the job holds no signing secret. A content grep is no guard here: FSDK
-  sources (Go's TLS test data and others) carry 307 PEM private keys. The
-  seed step is `continue-on-error`, so a failed seed only costs time; the
-  next step then posts a warning and a step summary line.
-  Measured in the lab: the seed build takes 44 min on 16+ CPUs and fills
-  15 GB. Only a kernel or Go change (FSDK bump, a kernel config patch such as
-  `0006` or `0007`, module certificate) reseeds.
-- **No other cache push.** `bluefin-server/keys/boot-keys.bst` imports
-  `files/boot-keys/`, which on `main` holds the Secure Boot, module-signing
-  and sysupdate private keys, and the image, UKIs, `kernel-modules.bst`,
-  `efi-keys.bst`, `os-sd-boot-signed.bst`, `shim.bst`, `openzfs-signed.bst`
-  and the `nvidia-open-*-signed.bst` elements
-  build-depend on it, so a release build's own cache must never be saved or
-  pushed anywhere a pull request can read.
-- **Most pull requests build the image only in the merge queue.** The full
-  build costs up to 2 h (figures above), most of it FSDK's kernel, so a pull
-  request builds before the queue only with the `full-build` label or when it
-  changes `elements/freedesktop-sdk.bst` or `patches/`; the rest run
-  `validate`, and the merge queue builds and boot-tests every merge group
-  that can change the image set before it reaches `main`. When a pull
-  request, a merge group or the nightly build does build, it pulls the kernel that `kernel-cache-dev` seeded: `just
-  gen-dev-keys` always stages the same public dev module certificate, so
-  the dev kernel's cache key is the same on every run. It compiles the
-  kernel (1 h 43 min) only until the next release after a kernel change
-  seeds it.
-- **No `actions/cache`.** A full build's cache holds `boot-keys.bst`, and
+  one of the key elements (`module-signing-key.bst`, `secure-boot-keys.bst`,
+  `image-signing-keys.bst`, listed in `KEY_ELEMENTS`) is anywhere in its full dependency graph,
+  shared seeding also rejects the module certificate import, and no seed job
+  holds a signing secret. A content grep is no guard here: FSDK
+  sources (Go's TLS test data and others) carry 307 PEM private keys.
+  The independent warming workflow fails visibly on seed errors; its result
+  does not gate image building or publication.
+- **No other cache push.** The key elements (`bluefin-server/keys/`:
+  `module-signing-key`, `secure-boot-keys`, `image-signing-keys`) import the
+  `files/boot-keys/` files that, on `main`, hold the private keys; the image,
+  UKIs and every signing element build-depend on one of them, so a release
+  build's own cache must never be saved or pushed anywhere a pull request can
+  read. Each signer depends only on the key it signs with, so the signed
+  modules stay cached across pull requests, which make new Secure Boot and
+  image keys every run (`tests/unit/test_key_elements.py`).
+- **Most pull requests build the image only in the merge queue.** Before
+  the queue, only `full-build`, SDK junction and patch changes build; the
+  rest run `validate`. Every image-changing merge group builds and boots.
+  Dev builds reuse the public module certificate, so their kernel keys
+  match `kernel-cache (dev)`; after a kernel change it stays cold until seeded.
+- **No `actions/cache`.** A full build's cache holds the key elements, and
   pull requests can restore caches saved on `main`; the key-free kernel
   cache lives in the project CAS instead.
 

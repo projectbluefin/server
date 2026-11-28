@@ -141,8 +141,13 @@ tell a human or a policy engine which commit and workflow run produced it.
   plugin (`output-type: spdx`) over the payload of the release set: the /usr
   and initrd stacks, the kernel, and the k0s, KubeStellar, kubeadm and
   OpenZFS sysext payloads. It lists one SPDX package per source (name,
-  version, download URL, source kind). Build-only elements such as the
-  signing keys are not runtime dependencies of that payload and never
+  version, download URL, source kind), and de-duplicates the list. FSDK
+  bootstrap elements are reached through two junction paths, so identical
+  copies collapse to one. Copies that genuinely differ are given a fresh
+  SPDX ID instead of being hidden, so the SBOM lists every real copy:
+  fsdk-containers pins its own FSDK, so its pcre2 has a different version
+  from ours and appears under its own ID (#599). Build-only elements such as
+  the signing keys are not runtime dependencies of that payload and never
   appear. SPDX requires a `creationInfo.created`, which the plugin leaves to
   the build, so the image element stamps it from `SOURCE_DATE_EPOCH`. The
   build runs in a BuildStream sandbox that fixes `SOURCE_DATE_EPOCH` to
@@ -152,9 +157,9 @@ tell a human or a policy engine which commit and workflow run produced it.
   set was built. The SBOM ships as `bluefin-server_<ver>.spdx.json`, listed
   in `SHA256SUMS`, so the GPG signature covers it too. No transfer matches
   it, so nodes never download it.
-- **Publishing.** In CI, `scripts/publish-release.sh` is the only publish
-  path (`just publish-oci` pushes to a local or personal registry for
-  rehearsal and runs none of the script's checks).
+- **Publishing.** `scripts/publish-release.sh` is the only publish path
+  (`just publish-oci` runs its `verify` and `oci` against a local or
+  personal registry).
   `verify` checks what nodes will check (`gpgv` against the keyring, every
   `SHA256SUMS` entry present and matching), plus: every published file is
   listed, every file name carries the release version, and the SBOM is valid
@@ -162,9 +167,13 @@ tell a human or a policy engine which commit and workflow run produced it.
   `image-check` writes after the build (see `ci-tooling.md`), is published
   unlisted: information for humans that no signature covers and no transfer
   matches, so `verify` only checks that it reports this version.
-  `release` creates the GitHub Release at the built commit. `oci`
-  pushes the ORAS artifact, then checks the registry manifest layer by layer
-  against the local files. Neither moves `latest` backwards: `release`
+  `oci` pushes the ORAS artifact, then checks the registry manifest layer
+  by layer against the local files. `release` then creates the GitHub
+  Release at the built commit, last: with the assets uploaded under it, with
+  retries, checks the uploaded digests against the verified set, and only
+  then publishes it, because a published release is never touched again. A
+  failed run leaves at most an unpublished release (no tag, nothing nodes
+  read), which the next run replaces, re-pushing the same files to the registry. Neither moves `latest` backwards: `release`
   passes `--latest` only when no published release sorts above the version
   (`sort -V`, which orders `YY.MM.<run>` as `strverscmp()` does) and
   `--latest=false` otherwise, and `oci` tags `latest` only when the version
@@ -172,8 +181,9 @@ tell a human or a policy engine which commit and workflow run produced it.
   is not newer. Re-running an older release leaves both where they are. On main the `release` job verifies against the
   committed `files/os/sysupdate-keys/import-pubring.gpg`. On pull requests
   `release-dry-run` verifies against the throwaway keyring the build
-  exported in `sysupdate-keys/`, prints the `gh release create` command, and
-  pushes to a local registry and pulls the artifact back.
+  exported in `sysupdate-keys/`, pushes to a local registry and pulls the
+  artifact back, then prints the three `gh release` commands (create
+  unpublished, upload, publish).
 - **Attestations.** The `release` job runs `actions/attest` four times:
   provenance and SBOM for every published file (subjects are the verified
   checksums), and provenance and SBOM for the OCI artifact digest with
