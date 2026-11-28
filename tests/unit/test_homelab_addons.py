@@ -184,8 +184,21 @@ def test_each_ui_is_routed_through_the_homelab_gateway(directory, namespace, hos
         {"name": "homelab", "namespace": "envoy-gateway-system", "sectionName": "https"}
     ]
     assert route["spec"]["hostnames"] == [f"{host}.${{HOMELAB_DOMAIN}}"]
-    assert route["spec"]["rules"] == [{"backendRefs": [{"name": service, "port": port}],
-                                       "filters": HSTS}]
+    if directory == "30-kubestellar-console":
+        assert route["spec"]["rules"] == [
+            {
+                "matches": [{"path": {"type": "PathPrefix", "value": "/auth/"}}],
+                "backendRefs": [{"name": service, "port": port}],
+                "filters": [
+                    {"type": "RequestHeaderModifier", "requestHeaderModifier": {"remove": ["Authorization"]}},
+                    *HSTS,
+                ],
+            },
+            {"backendRefs": [{"name": service, "port": port}], "filters": HSTS},
+        ]
+    else:
+        assert route["spec"]["rules"] == [{"backendRefs": [{"name": service, "port": port}],
+                                           "filters": HSTS}]
     # The login gate (kubestellar-console-login) carries the same HSTS
     # filter so the basic-auth prompt itself is upgraded on the next visit.
     if directory == "30-kubestellar-console":
@@ -364,8 +377,9 @@ def test_console_sign_in_endpoints_are_behind_the_login_password() -> None:
         assert pattern.fullmatch(path), path
     for path in ["/", "/api/me", "/auth/github/callback", "/auth/refresh", "/auth/githubx", "/x/auth/github"]:
         assert not pattern.fullmatch(path), path
-    # Every route the Console's backend serves for these sits in the gate.
-    assert "rules" in main["spec"] and "matches" not in main["spec"]["rules"][0]
+    # Every route the Console's backend serves for these sits in the gate;
+    # the catch-all rule in main has no path match.
+    assert "rules" in main["spec"] and "matches" not in main["spec"]["rules"][-1]
     # Applied after the generated login, before the Console's own route.
     names = sorted(p.name for p in (ADDONS / CONSOLE).glob("*.yaml"))
     assert names.index("11-login-gate.yaml") < names.index("20-httproute.yaml")
