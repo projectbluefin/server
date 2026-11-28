@@ -110,7 +110,8 @@ but never newer. Patch releases change neither constraint.
 - While `kubelet.service` runs (not while it waits to restart, as before
   `kubeadm join`), the base image's automatic reboot and the boot-deadline
   rollback reboot stand down and reboots belong to kured (the deadline flags
-  `/run/reboot-required`); see "Updates" in [ddi-installer.md](ddi-installer.md).
+  `/run/reboot-required`); see "Updates" in
+  [updates-operations.md](updates-operations.md).
 
 ## Migration
 

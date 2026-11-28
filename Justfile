@@ -93,7 +93,7 @@ validate: gen-dev-keys
 
 # Run the unit test suite (pytest in parallel with coverage + bats; bats from
 # a container if not installed). `pytest -m "not slow"` skips the slow tests
-# (docs/skills/ci-tooling.md, "Python lint").
+# (docs/skills/ci-conventions.md, "Python lint").
 [group('dev')]
 test-unit:
     #!/usr/bin/env bash
