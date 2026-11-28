@@ -277,9 +277,10 @@ def test_default_gateway_and_issuers() -> None:
     assert acme["email"] == "${HOMELAB_ACME_EMAIL}", "only applied when an email is configured"
 
 
-def test_gateway_certificate_is_from_the_homelab_ca() -> None:
-    """The Gateway's certificate comes from a self-signed CA devices trust
-    once, never from ACME: HTTP-01 cannot reach a LAN domain, and an
+def test_gateway_certificate_uses_the_configured_issuer() -> None:
+    """The Gateway's certificate uses HOMELAB_GATEWAY_ISSUER (which the
+    applier defaults to the self-signed homelab-ca ClusterIssuer) rather
+    than ACME by default: HTTP-01 cannot reach a LAN domain, and an
     unissued certificate would leave the https-only add-ons unreachable."""
     ca, issuer = docs(MANIFESTS / "45-cert-manager" / "22-homelab-ca.yaml")
     assert ca["kind"] == "Certificate" and ca["metadata"]["namespace"] == "cert-manager"
@@ -294,7 +295,7 @@ def test_gateway_certificate_is_from_the_homelab_ca() -> None:
     assert cert["kind"] == "Certificate"
     assert cert["metadata"] == {"name": "homelab-tls", "namespace": "envoy-gateway-system"}
     assert cert["spec"]["secretName"] == "homelab-tls"
-    assert cert["spec"]["issuerRef"] == {"name": "homelab-ca", "kind": "ClusterIssuer"}
+    assert cert["spec"]["issuerRef"] == {"name": "${HOMELAB_GATEWAY_ISSUER}", "kind": "ClusterIssuer"}
     hosts = [h for d in ADDONS.glob("*/*.yaml") if "\nkind: HTTPRoute\n" in d.read_text()
              for r in docs(d) if r["kind"] == "HTTPRoute" for h in r["spec"]["hostnames"]]
     assert sorted(cert["spec"]["dnsNames"]) == sorted(set(hosts))
