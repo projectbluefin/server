@@ -153,6 +153,19 @@ run_isolated() {
   [[ "$output" =~ "Allowed origins: http://a.test:8080,http://b.test:8080" ]]
 }
 
+@test "default origin includes https://kubestellar.home.arpa and --token exports KC_AGENT_TOKEN" {
+  cat > "$STUB_BIN/kc-agent" <<'AGENT'
+#!/usr/bin/env bash
+echo "KC_AGENT_TOKEN=${KC_AGENT_TOKEN:-}"
+echo "args=$*"
+AGENT
+  chmod +x "$STUB_BIN/kc-agent"
+  run_isolated --foreground --token my-secret-token
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "https://kubestellar.home.arpa" ]]
+  [[ "$output" =~ "KC_AGENT_TOKEN=my-secret-token" ]]
+}
+
 @test "a command word after options still selects the command" {
   run "$SCRIPT" --port 9000 help
   [ "$status" -eq 0 ]

@@ -54,6 +54,7 @@ rules:
   - pods
   - pods/log
   - services
+  - endpoints
   - events
   - configmaps
   - serviceaccounts
@@ -228,6 +229,41 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - discovery.k8s.io
+  resources:
+  - endpointslices
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - nodes
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - argoproj.io
+  resources:
+  - applications
+  - applicationsets
+  - appprojects
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.k8s.io
+  resources:
+  - storageclasses
+  verbs:
+  - get
+  - list
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -382,7 +418,7 @@ spec:
               name: kubestellar-console-jwt
               key: jwt-secret
         - name: NO_LOCAL_AGENT
-          value: 'true'
+          value: 'false'
         - name: POD_NAMESPACE
           valueFrom:
             fieldRef:
@@ -420,6 +456,11 @@ spec:
             secretKeyRef:
               key: bootstrap-token
               name: kubestellar-console-bootstrap
+        - name: KC_AGENT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: agent-token
+              name: kubestellar-console-agent
         volumeMounts:
         - name: kc-config
           mountPath: /app/.kc
