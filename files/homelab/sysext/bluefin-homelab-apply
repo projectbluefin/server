@@ -270,14 +270,13 @@ export_homelab_ca() {
 console_ready() {
 	local issue=${ROOT}/run/issue.d/51-kubestellar-console.issue password
 	local read="kubectl -n kubestellar-console get secret kubestellar-console-login -o jsonpath='{.data.password}' | base64 -d"
-	local agent_read="kubectl -n kubestellar-console get secret kubestellar-console-agent -o jsonpath='{.data.agent-token}' | base64 -d"
 	if console_oauth && [ -z "${HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS:-}" ]; then
 		warn "kubestellar-console: GitHub sign-in without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS: any GitHub account past the login password can sign in"
 	fi
 	export_homelab_ca
 	password=$(k -n kubestellar-console get secret kubestellar-console-login -o 'jsonpath={.data.password}' 2>/dev/null | base64 -d 2>/dev/null) || password=
-	if ! mkdir -p "${issue%/*}" || ! (umask 077 && printf 'KubeStellar Console: https://kubestellar.%s (user admin, password %s)\nThe password: %s\nThe kc-agent token: %s\nCA certificate: /run/bluefin/homelab-ca.crt\n\n' \
-		"$(input DOMAIN)" "${password:-unknown}" "${read}" "${agent_read}" >"${issue}" && chmod 0600 "${issue}"); then
+	if ! mkdir -p "${issue%/*}" || ! (umask 077 && printf 'KubeStellar Console: https://kubestellar.%s (user admin, password %s)\nThe password: %s\nCA certificate: /run/bluefin/homelab-ca.crt\n\n' \
+		"$(input DOMAIN)" "${password:-unknown}" "${read}" >"${issue}" && chmod 0600 "${issue}"); then
 		warn "kubestellar-console: could not show the login on the console"
 	fi
 }

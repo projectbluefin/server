@@ -418,7 +418,7 @@ spec:
               name: kubestellar-console-jwt
               key: jwt-secret
         - name: NO_LOCAL_AGENT
-          value: 'false'
+          value: 'true'
         - name: POD_NAMESPACE
           valueFrom:
             fieldRef:
@@ -456,11 +456,6 @@ spec:
             secretKeyRef:
               key: bootstrap-token
               name: kubestellar-console-bootstrap
-        - name: KC_AGENT_TOKEN
-          valueFrom:
-            secretKeyRef:
-              key: agent-token
-              name: kubestellar-console-agent
         volumeMounts:
         - name: kc-config
           mountPath: /app/.kc

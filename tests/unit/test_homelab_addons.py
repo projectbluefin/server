@@ -303,7 +303,6 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
          f"github-client-secret=@optfile:{OAUTH_FILES}/github-client-secret"],
         ["kubestellar-console", "kubestellar-console-jwt", "jwt-secret=@random"],
         ["kubestellar-console", "kubestellar-console-bootstrap", "bootstrap-token=@random"],
-        ["kubestellar-console", "kubestellar-console-agent", "agent-token=@random"],
         ["kubestellar-console", "kubestellar-console-login", ".htpasswd=@htpasswd:admin"],
     ]
     assert not [kv for line in secrets(CONSOLE) for kv in line[2:] if "=@file:" in kv]
@@ -317,9 +316,7 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
     # in the database is never used.
     assert env["CONSOLE_BOOTSTRAP_TOKEN"]["valueFrom"]["secretKeyRef"] == {
         "name": "kubestellar-console-bootstrap", "key": "bootstrap-token"}
-    assert env["KC_AGENT_TOKEN"]["valueFrom"]["secretKeyRef"] == {
-        "name": "kubestellar-console-agent", "key": "agent-token"}
-    assert env["NO_LOCAL_AGENT"]["value"] == "false"
+    assert env["NO_LOCAL_AGENT"]["value"] == "true"
     assert env["IGNORE_PERSISTED_OAUTH_CREDENTIALS"]["value"] == "true"
     assert env["AUTH_ALLOWED_GITHUB_LOGINS"]["value"] == "${HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS}"
     assert env["AUTH_ADMIN_GITHUB_LOGINS"]["value"] == "${HOMELAB_KUBESTELLAR_CONSOLE_ADMIN_LOGINS}"
