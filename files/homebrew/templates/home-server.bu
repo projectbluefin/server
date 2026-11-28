@@ -2,10 +2,10 @@
 # docs/skills/homebrew-seed.md) plus a default rootless Podman engine.
 # The first boot asks for the root password as on any node; accounts, passwords and keys are
 # provisioned privately through credentials, never from this template.
-# Optional host engines and the existing Homelab/KubeStellar profile use
+# Optional host engines and the Homelab/KubeStellar Console profile use
 # bluefin.homebrew.{podman,docker,cluster} boolean credentials. The defaults
 # below also cover template-only netboot; explicit selections win.
-# Podman defaults on; Docker, the cluster and full federation stay off.
+# Podman and the cluster (home-server-cluster.bu, Console on, full federation off) default on in the USB installer; Docker stays off.
 variant: fcos
 version: 1.7.0
 systemd:
