@@ -39,7 +39,7 @@ jobs:
       - name: Set up runner disk space
         run: bash scripts/ci-runner-disk.sh
 
-      - name: Build and push shared SDK, userspace, and runtime outputs
+      - name: Build and push shared SDK, userspace, Brew, runtime, and sysext outputs
         id: seed
         env:
           CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
