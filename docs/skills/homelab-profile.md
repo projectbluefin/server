@@ -123,7 +123,9 @@ under the domain), and once a browser has that header it turns a
 certificate warning for these names into a hard error with no
 click-through. `HOMELAB_GATEWAY_ISSUER` must name a ClusterIssuer (the
 `kind` is fixed) that can validate the add-on names — for LAN-only names
-that means DNS-01. That is why the Gateway does not use the bundled `acme`
+that means DNS-01, and an ACME issuer publishes `argo.`, `mcp.` and
+`kubestellar.<domain>` in public Certificate Transparency logs. That is
+why the Gateway does not use the bundled `acme`
 ClusterIssuer by default: its HTTP-01 needs every name reachable from the
 internet, which a LAN domain such as `home.arpa` never is, and a certificate
 that cannot be issued would leave the add-ons unreachable. While issuance
