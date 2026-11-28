@@ -108,7 +108,9 @@ The certificate (`homelab-tls` in `envoy-gateway-system`, for `argo.`, `mcp.`
 and `kubestellar.<domain>`) comes from the `homelab-ca` ClusterIssuer: a
 self-signed CA that cert-manager creates once (ten years) and keeps in
 `cert-manager/homelab-ca`; the leaf renews by itself and Envoy picks it up.
-Browsers warn until you trust that CA, once per device:
+Browsers warn until you trust that CA, once per device (on the control plane
+it is also exported to `/run/bluefin/homelab-ca.crt` with mode `0644` for
+non-root `scp` access):
 
 ```bash
 kubectl -n cert-manager get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt

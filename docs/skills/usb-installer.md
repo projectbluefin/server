@@ -78,8 +78,8 @@ question), the target disk, and the installed screen.
    All are profiles of one signed UKI; only Home adds `bluefin.install-home-server=1`.
    Home's `.osrel` sets `PRETTY_NAME`; `.profile` uses `ID=home-server` without `TITLE`.
    `firstboot.keymap=us` avoids a keymap prompt. Secure Boot is checked first.
-2. **Owner/options.** Accounts/keys are private, never baked in. Homebrew is in the base image; Podman defaults
-   **on**, Docker and Homelab/KubeStellar **off**. Docker clients use Podman's API
+2. **Owner/options.** Accounts/keys are private, never baked in. Homebrew is in the base image; Podman and Homelab/KubeStellar Console default
+   **on**, Docker **off**. Docker clients use Podman's API
    unless Docker is selected. Federation stays off. `q`/EOF cancels; minimal skips this.
 3. **Target disk.** `bluefin-installer-disk.service` lists every disk
    sysinstall can install to, numbered, with its size, model and
@@ -230,13 +230,13 @@ the network off, and checks that they form a cluster.
 | `bluefin.homebrew.profile` | `home-server` |
 | `bluefin.homebrew.podman` | Boolean, true by default |
 | `bluefin.homebrew.docker` | Boolean, false by default |
-| `bluefin.homebrew.cluster` | Boolean, false; canonical Homelab/KubeStellar, federation off |
+| `bluefin.homebrew.cluster` | Boolean, true by default; canonical Homelab/KubeStellar Console, full federation off |
 
 Unattended USB installs require private owner and `passwd.hashed-password.<owner>` (`*` permits key-only accounts). Supply public keys through `ssh.authorized_keys.<owner>`: both preparation units import them and write the owner's `.ssh` (0700) and `authorized_keys` (0600) after dropping filesystem authority to that UID/GID. No key credential preserves existing keys. Snapshot sysusers/tmpfiles/password/key credentials privately: mounts are unit-private; sysinstall seals them to TPM when available. Never use public null-key credentials for secrets. Invalid owner/booleans fail before erasure.
 
 The published profile also works outside USB. Its bootstrap, paired machine/integration assets, owner persistence and dispatch trust boundaries are documented in [system-containers.md](system-containers.md); runtime activation remains opt-in as described there.
 
-Optional cluster composition retains canonical Homelab/add-on/Gateway configuration, removes only its sample OS-root account/key, and keeps Home root locked. The SSH owner and Console administrator are separate identities: no general sudo or admin kubeconfig copy. The local/serial banner provides `https://kubestellar.<HOMELAB_DOMAIN>` and the generated-once dedicated `admin` password from `kubestellar-console-login`, written only to private `/run/issue.d/51-kubestellar-console.issue` (0600), not the journal. HTTPS/DNS requirements and shared-admin limits remain in [homelab-profile.md](homelab-profile.md); per-owner enrollment/recovery is not implemented by this option.
+Cluster composition retains canonical Homelab/add-on/Gateway configuration, removes only its sample OS-root account/key, and keeps Home root locked. The SSH owner and Console administrator are separate identities: no general sudo or admin kubeconfig copy. `bluefin-homelab-apply` exports the public CA certificate (`cert-manager/homelab-ca` `ca.crt`, never `tls.key`) to `/run/bluefin/homelab-ca.crt` (0644) so the non-root owner can `scp` it to trust HTTPS. The local/serial banner provides `https://kubestellar.<HOMELAB_DOMAIN>` and the generated-once dedicated `admin` password from `kubestellar-console-login`, written only to private `/run/issue.d/51-kubestellar-console.issue` (0600), not the journal. HTTPS/DNS requirements and shared-admin limits remain in [homelab-profile.md](homelab-profile.md); per-owner enrollment/recovery is not implemented by this option.
 
 ## Unattended installs
 
