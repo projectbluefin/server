@@ -40,6 +40,10 @@ case \${args} in
     c=\$(cat "${BATS_TEST_TMPDIR}/waits" 2>/dev/null || echo 0)
     echo \$((c + 1)) >"${BATS_TEST_TMPDIR}/waits"
     [ "\${c}" -ge "\${WAIT_FAILS:-0}" ]; exit \$? ;;
+*" get secret homelab-ca "*"jsonpath={.data.ca\\.crt}"*)
+    [ -n "\${HOMELAB_CA_CERT:-}" ] || exit 1
+    printf %s "\${HOMELAB_CA_CERT}" | base64
+    exit 0 ;;
 *" get secret "*"jsonpath={.data.password}"*) printf %s "\${LOGIN_PASSWORD:-}" | base64; exit 0 ;;
 *" get secret "*) exit \${SECRET_RC:-1} ;;
 *" create secret "*)
@@ -422,6 +426,20 @@ console_issue() {
     grep -q "get secret kubestellar-console-login -o jsonpath='{.data.password}' | base64 -d" "$(console_issue)"
     [[ "$output" != *0123456789abcdef0123456789abcdef* ]]
     [[ "$output" != *"without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS"* ]]
+}
+
+@test "KubeStellar Console: exports public homelab-ca.crt with mode 0644" {
+    kubeadm_node
+    with_addons
+    ca_pem=$'-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----'
+    run_applier HOMELAB_CA_CERT="${ca_pem}"
+    [ "$status" -eq 0 ]
+    ca_file="${FAKE_ROOT}/run/bluefin/homelab-ca.crt"
+    [ -f "${ca_file}" ]
+    [ "$(stat -c %a "${ca_file}")" = 644 ]
+    [ "$(cat "${ca_file}")" = "${ca_pem}" ]
+    ! grep -q 'PRIVATE KEY' "${ca_file}"
+    grep -q '^CA certificate: /run/bluefin/homelab-ca.crt$' "$(console_issue)"
 }
 
 @test "KubeStellar Console: the generated Secrets are never rotated" {
