@@ -148,7 +148,11 @@ login next to the join passphrase, the same way
 kubestellar-console get secret kubestellar-console-login -o
 jsonpath='{.data.password}' | base64 -d`. The GitHub App manifest flow also
 needs the generated `CONSOLE_BOOTSTRAP_TOKEN`, and
-`IGNORE_PERSISTED_OAUTH_CREDENTIALS=true` ignores any app it stored. A
+`IGNORE_PERSISTED_OAUTH_CREDENTIALS=true` ignores any app it stored. For
+workstation `kc-agent` connections, the applier also generates
+`kubestellar-console-agent` (`agent-token`) and passes it as `KC_AGENT_TOKEN`
+with `NO_LOCAL_AGENT=false` so `/api/agent/token` serves it to authenticated
+sessions (`bluefin-kubestellar --token` / `KC_AGENT_TOKEN` on the workstation). A
 NetworkPolicy lets only the homelab Gateway's Envoy proxies (namespace
 `envoy-gateway-system`) reach the Console's pods, so nothing in the cluster
 gets around the gate through its Service; Cilium (kubeadm) and kube-router
