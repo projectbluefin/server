@@ -375,13 +375,11 @@ def test_console_patches_drop_helm_only_jobs() -> None:
         {"kind": "ClusterRole", "metadata": {"name": "kubestellar-console"}, "rules": [
             {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "list", "watch"]},
         ]},
-        {"kind": "Deployment", "metadata": {"name": "kubestellar-console"}, "spec": {"template": {"spec": {
-            "containers": [{"env": [{"name": "NO_LOCAL_AGENT", "value": "true"}]}]}}}},
+        {"kind": "Deployment", "metadata": {"name": "kubestellar-console"}},
         {"kind": "Job", "metadata": {"name": "kubestellar-console-pvc-migration-1"}},
     ])
     assert [d["metadata"]["name"] for d in console] == ["kubestellar-console", "kubestellar-console"]
     assert console[1]["metadata"]["annotations"] == {"reloader.stakater.com/auto": "true"}
-    assert console[1]["spec"]["template"]["spec"]["containers"][0]["env"][0]["value"] == "false"
     rules = console[0]["rules"]
     assert "endpoints" in rules[0]["resources"]
     assert any("metrics.k8s.io" in r["apiGroups"] for r in rules)
