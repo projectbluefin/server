@@ -4,7 +4,7 @@
 # Provides bulletproof setup and launch for connecting client workstations to
 # the Bluefin Server KubeStellar Console.
 # 1. Installs kc-agent via Homebrew (kubestellar/tap) if missing.
-# 2. Configures origin flags for the local console (default: http://localhost:8080,http://127.0.0.1:8080).
+# 2. Configures origin flags for the console (default: https://kubestellar.home.arpa,http://localhost:8080,http://127.0.0.1:8080).
 # 3. Optimizes client environment by disabling in-cluster Kagenti DNS queries (KAGENTI_CONTROLLER_URL="none").
 # 4. Launches kc-agent backgrounded with health verification, or in foreground.
 # 5. Provides lifecycle management (status, stop, logs).
@@ -20,6 +20,7 @@ TUNNEL_LOG_FILE="${STATE_DIR}/ssh-tunnel.log"
 CMD="start"
 ORIGIN=""
 PORT="8585"
+TOKEN="${KC_AGENT_TOKEN:-}"
 SSH_PORT="2222"
 LOCAL_PORT="8080"
 REMOTE_PORT="8080"
@@ -43,8 +44,9 @@ Commands:
 
 Options:
   -o, --origin <urls>     Allowed origin URL(s) (comma-separated)
-                          Default: http://localhost:8080,http://127.0.0.1:8080
+                          Default: https://kubestellar.home.arpa,http://localhost:8080,http://127.0.0.1:8080
   -p, --port <port>       kc-agent local health/listen port (default: 8585)
+  -t, --token <secret>    Shared KC_AGENT_TOKEN matching the deployed Console
   -f, --foreground        Run kc-agent in foreground instead of backgrounding
       --tunnel            Start SSH tunnel to guest loopback when starting agent
       --ssh-port <port>   Host SSH port forwarded from VM (default: 2222)
@@ -86,6 +88,15 @@ while [ $# -gt 0 ]; do
       ;;
     --port=*)
       PORT="${1#*=}"
+      shift
+      ;;
+    -t|--token)
+      [ $# -gt 1 ] || { echo "ERROR: --token requires an argument" >&2; exit 1; }
+      TOKEN="$2"
+      shift 2
+      ;;
+    --token=*)
+      TOKEN="${1#*=}"
       shift
       ;;
     --tunnel)
@@ -301,12 +312,15 @@ case "$CMD" in
     if [ "$WITH_TUNNEL" -eq 1 ]; then
       start_tunnel || exit 1
     fi
-    ORIGIN="${ORIGIN:-http://localhost:8080,http://127.0.0.1:8080}"
+    ORIGIN="${ORIGIN:-https://kubestellar.home.arpa,http://localhost:8080,http://127.0.0.1:8080}"
     mkdir -p "$STATE_DIR"
 
     # Optimize client environment: disable in-cluster Kagenti DNS queries
     export KAGENTI_CONTROLLER_URL="${KAGENTI_CONTROLLER_URL:-none}"
     export KC_ALLOWED_ORIGINS="${ORIGIN}"
+    if [ -n "$TOKEN" ]; then
+      export KC_AGENT_TOKEN="$TOKEN"
+    fi
 
     # Check if already running and healthy (background mode only)
     if [ "$FOREGROUND" -eq 0 ]; then
