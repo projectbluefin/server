@@ -395,6 +395,11 @@ ADDON_COMPONENTS = [
                 {"name": "IGNORE_PERSISTED_OAUTH_CREDENTIALS", "value": "true"},
                 {"name": "CONSOLE_BOOTSTRAP_TOKEN", "valueFrom": {"secretKeyRef": {
                     "name": "kubestellar-console-bootstrap", "key": "bootstrap-token"}}},
+                # Sane OOTB homelab dashboard set: hide games, quantum demos, and enterprise/absent integrations.
+                {"name": "ENABLED_DASHBOARDS",
+                 "value": "dashboard,clusters,nodes,workloads,deployments,pods,services,storage,network,events,logs,gitops,security,alerts"},
+                {"name": "SUPPRESS_OPTIONAL_POLLERS", "value": "true"},
+                {"name": "QUANTUM_WORKLOAD_DISABLED", "value": "true"},
             ],
         },
         root=ADDONS,
