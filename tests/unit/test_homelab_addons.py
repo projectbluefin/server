@@ -317,6 +317,11 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
     assert env["CONSOLE_BOOTSTRAP_TOKEN"]["valueFrom"]["secretKeyRef"] == {
         "name": "kubestellar-console-bootstrap", "key": "bootstrap-token"}
     assert env["NO_LOCAL_AGENT"]["value"] == "true"
+    assert env["SUPPRESS_OPTIONAL_POLLERS"]["value"] == "true"
+    assert env["QUANTUM_WORKLOAD_DISABLED"]["value"] == "true"
+    dashboards = set(env["ENABLED_DASHBOARDS"]["value"].split(","))
+    assert {"dashboard", "clusters", "nodes", "workloads", "pods", "services", "gitops"} <= dashboards
+    assert not ({"arcade", "quantum", "llm-d-benchmarks", "compliance"} & dashboards)
     assert env["IGNORE_PERSISTED_OAUTH_CREDENTIALS"]["value"] == "true"
     assert env["AUTH_ALLOWED_GITHUB_LOGINS"]["value"] == "${HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS}"
     assert env["AUTH_ADMIN_GITHUB_LOGINS"]["value"] == "${HOMELAB_KUBESTELLAR_CONSOLE_ADMIN_LOGINS}"
