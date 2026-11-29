@@ -456,6 +456,12 @@ spec:
             secretKeyRef:
               key: bootstrap-token
               name: kubestellar-console-bootstrap
+        - name: ENABLED_DASHBOARDS
+          value: dashboard,clusters,nodes,workloads,deployments,pods,services,storage,network,events,logs,gitops,security,alerts
+        - name: SUPPRESS_OPTIONAL_POLLERS
+          value: 'true'
+        - name: QUANTUM_WORKLOAD_DISABLED
+          value: 'true'
         volumeMounts:
         - name: kc-config
           mountPath: /app/.kc
