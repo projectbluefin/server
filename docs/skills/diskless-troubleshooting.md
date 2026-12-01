@@ -147,13 +147,15 @@ Stages wired into the initrd (`files/initrd-ignition/`), in order:
 `kargs` stage is not wired, so `kernelArguments` is silently not applied: the
 command line is sealed in the signed UKI.
 
-When the failure summary of a network-booted node lists
-`bluefin-ignition-credentials.service`, the node most likely refused the
+When the failure summary of a network-booted node without the Linode opt-in
+lists `bluefin-ignition-credentials.service`, the node most likely refused the
 `bluefin-node.ign` next to its UKI (the rules are in "Per-node configuration"
 in [booty-integration.md](booty-integration.md)). The unit's journal lines
 under it say why: `gpgv`'s own reason when the signature does not verify, the
 HTTP status or curl error when the signature could not be fetched, a keyring
-that cannot be read, or an unsigned config without the opt-out.
+that cannot be read, or an unsigned config without the opt-out. With the Linode
+opt-in ([akamai.md](akamai.md)) the same failure is a Metadata token or
+user-data error, or user data that is not base64; the journal lines name which.
 
 | Config section | Supported |
 |---|---|

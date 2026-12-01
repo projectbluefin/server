@@ -384,6 +384,15 @@ def test_failure_summary_explains_each_failed_unit(env: Env) -> None:
     assert env.sleeps() == ["60"]
 
 
+def test_failure_summary_for_ignition_credentials_names_every_source(env: Env) -> None:
+    env.run("failure-summary", FAKE_FAILED="bluefin-ignition-credentials.service")
+    text = env.console("tty0")
+    assert "FAILED: bluefin-ignition-credentials.service" in text
+    assert "a refused bluefin-node.ign" in text
+    assert "an invalid ignition.config.url" in text
+    assert "failed Metadata user data" in text, "an opted-in Linode fails this unit for Metadata errors too"
+
+
 def test_failure_summary_blames_ram_for_a_failed_check(env: Env) -> None:
     env.run("failure-summary", FAKE_FAILED="bluefin-pull-check@run-machines-rootdisk.raw.service")
     text = env.console()
