@@ -130,7 +130,12 @@ root), so nothing survives a reboot by default.
 
 Configs arrive as the `ignition.config` / `ignition.config.url` credentials or
 as `bluefin-node.ign` next to the netboot UKI (see
-the Ignition section of [ddi-installer.md](ddi-installer.md)). Ignition kernel
+the Ignition section of [ddi-installer.md](ddi-installer.md)). On Akamai Cloud
+(Linode), with the `bluefin.ignition.platform=linode` opt-in and no config
+credential, the instance's Metadata user data is used first
+([akamai.md](akamai.md)); a failed token or user-data fetch fails
+`bluefin-ignition-credentials.service` the way a refused `bluefin-node.ign`
+does. Ignition kernel
 arguments (`ignition.config.url=`, `ignition.platform.id=`, ...) are never read;
 if any are on the command line, `bluefin-ignition-kargs.service` prints a
 framed warning naming them (not their values) and the failure summary repeats

@@ -607,3 +607,23 @@ def test_the_linode_opt_in_credential_is_imported_and_starts_the_service() -> No
     unit = UNIT.read_text(encoding="utf-8").splitlines()
     assert "ImportCredential=bluefin.ignition.platform" in unit
     assert "ConditionCredential=|bluefin.ignition.platform" in unit
+
+
+@needs_tools
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_a_failed_stage_of_linode_user_data_fails_the_boot(tmp_path: Path, metadata) -> None:
+    import base64
+
+    handler, url = metadata
+    handler.USER_DATA = base64.b64encode(CONFIG.encode())
+    ro = tmp_path / "readonly"
+    ro.mkdir()
+    ro.chmod(0o555)
+    try:
+        env = _linode(tmp_path, url) | {"BLUEFIN_IGNITION_OUT": str(ro / "user.ign")}
+        rc, log, contents = run(tmp_path, creds=OPT_IN, extra_env=env)
+    finally:
+        ro.chmod(0o755)
+    assert rc != 0, log
+    assert contents is None
+    assert "staging Linode user data" in log

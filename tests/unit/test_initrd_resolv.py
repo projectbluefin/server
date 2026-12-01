@@ -14,3 +14,13 @@ LINK = ROOT / "files" / "initrd" / "etc" / "resolv.conf"
 def test_initrd_points_libc_at_the_resolved_stub() -> None:
     assert LINK.is_symlink()
     assert os.readlink(LINK) == "../run/systemd/resolve/stub-resolv.conf"
+
+
+def test_the_initrd_config_element_ships_files_initrd_and_is_in_the_initrd_stack() -> None:
+    import yaml
+
+    elements = ROOT / "elements" / "bluefin-server" / "initrd"
+    config = yaml.safe_load((elements / "initrd-config.bst").read_text(encoding="utf-8"))
+    assert {"kind": "local", "path": "files/initrd"} in config["sources"]
+    stack = yaml.safe_load((elements / "initrd-stack.bst").read_text(encoding="utf-8"))["depends"]
+    assert "bluefin-server/initrd/initrd-config.bst" in stack

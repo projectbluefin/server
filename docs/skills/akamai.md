@@ -50,8 +50,11 @@ trusted unsigned, like an `ignition.config` credential; on BIOS the boot disk
 That is a deliberate exception to "the signature is the gate" in
 [booty-integration.md](booty-integration.md), limited to the opt-in. HTTP 404
 (no user data) falls through to the `bluefin-node.ign` lookup. A failing token
-request, any other status, or user data that is not base64 fails the boot
-instead of bringing the node up unconfigured. The image must carry the
+request (including an unreachable service), any other status, user data that
+is not base64, or a failed write of the staged config fails the boot instead
+of bringing the node up unconfigured: opting in declares that the Metadata
+service is there, so a Linode booted from a Booty server that relies on its
+signed `bluefin-node.ign` simply does not opt in. The image must carry the
 `cloud-init` capability and the region must offer Metadata. Ignition accepts
 Ignition JSON or Butane YAML, not `#cloud-config`.
 
