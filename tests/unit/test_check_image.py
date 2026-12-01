@@ -383,6 +383,30 @@ def test_main_fails_on_a_missing_program_in_any_tree(image_set, capsys, image, u
     )
 
 
+@pytest.mark.parametrize(
+    ("image", "lib_dir", "label"),
+    [
+        ("bluefin-server_26.10.1_abc.usr.raw", "lib", "usr"),
+        ("bluefin-server-26.10.1.efi", "usr/lib", "initrd"),
+        ("addon.raw", "usr/lib", "addon"),
+    ],
+)
+def test_main_fails_on_a_missing_library_in_any_tree(
+    image_set, monkeypatch, capsys, image, lib_dir, label
+):
+    dist, trees = image_set
+    write(trees / image / lib_dir / "broken.so", "\x7fELF")
+    monkeypatch.setattr(
+        check_image, "elf_needed", lambda paths: ({p: ["libgone.so.1"] for p in paths}, {})
+    )
+
+    assert check_image.main([str(dist)]) == 1
+    assert (
+        f"ERROR: {label}: /usr/lib/broken.so needs missing libgone.so.1"
+        in capsys.readouterr().err
+    )
+
+
 def test_main_diffs_usr_against_the_baseline(image_set, capsys):
     dist, trees = image_set
     write(trees / "old.usr.raw/bin/dropped")
