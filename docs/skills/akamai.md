@@ -31,9 +31,13 @@ repo: [idvoretskyi/bluefin-server-on-akamai](https://github.com/idvoretskyi/blue
 
 ## Ignition from the Metadata service
 
-`bluefin-ignition-credentials` stages the instance's user data when no
-`ignition.config` / `ignition.config.url` credential is set and
-`/sys/class/dmi/id/sys_vendor` is `Linode`:
+Opt-in. `bluefin-ignition-credentials` asks the Metadata service only when the
+`bluefin.ignition.platform` credential is `linode` and
+`/sys/class/dmi/id/sys_vendor` is `Linode`, and no `ignition.config` /
+`ignition.config.url` credential is set. The Akamai boot disk passes the
+credential on its kernel command line
+(`systemd.set_credential=bluefin.ignition.platform:linode`); a signed UKI never
+carries it, so no other node ever contacts the Metadata address.
 
 1. `PUT http://169.254.169.254/v1/token` (`Metadata-Token-Expiry-Seconds`).
 2. `GET /v1/user-data` with `Metadata-Token`. The body is the base64 the
@@ -41,10 +45,13 @@ repo: [idvoretskyi/bluefin-server-on-akamai](https://github.com/idvoretskyi/blue
    `/run/ignition/user.ign`.
 
 The Metadata service is a per-instance link-local channel, so the config is
-trusted unsigned, like an `ignition.config` credential. HTTP 404 (no user
-data) falls through to the `bluefin-node.ign` lookup. A failing token request,
-any other status, or user data that is not base64 fails the boot instead of
-bringing the node up unconfigured. The instance's image must carry the
+trusted unsigned, like an `ignition.config` credential; on BIOS the boot disk
+(kernel, initrd, command line) is the trust root, as there is no Secure Boot.
+That is a deliberate exception to "the signature is the gate" in
+[booty-integration.md](booty-integration.md), limited to the opt-in. HTTP 404
+(no user data) falls through to the `bluefin-node.ign` lookup. A failing token
+request, any other status, or user data that is not base64 fails the boot
+instead of bringing the node up unconfigured. The image must carry the
 `cloud-init` capability and the region must offer Metadata. Ignition accepts
 Ignition JSON or Butane YAML, not `#cloud-config`.
 

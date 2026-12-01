@@ -524,13 +524,16 @@ def _linode(tmp_path: Path, url: str, vendor: str = "Linode") -> dict[str, str]:
     return {"BLUEFIN_LINODE_METADATA": url, "BLUEFIN_DMI_VENDOR": str(dmi)}
 
 
+OPT_IN = {"bluefin.ignition.platform": "linode"}
+
+
 @needs_tools
 def test_linode_user_data_is_decoded_and_staged(tmp_path: Path, metadata) -> None:
     import base64
 
     handler, url = metadata
     handler.USER_DATA = base64.b64encode(CONFIG.encode())
-    rc, log, contents = run(tmp_path, extra_env=_linode(tmp_path, url))
+    rc, log, contents = run(tmp_path, creds=OPT_IN, extra_env=_linode(tmp_path, url))
     assert rc == 0, log
     assert contents == CONFIG
     assert "Linode Metadata service" in log
@@ -543,7 +546,7 @@ def test_a_credential_wins_over_linode_metadata(tmp_path: Path, metadata) -> Non
 
     handler, url = metadata
     handler.USER_DATA = base64.b64encode(b'{"ignition":{"version":"3.6.0"},"x":1}')
-    rc, log, contents = run(tmp_path, creds={"ignition.config": CONFIG}, extra_env=_linode(tmp_path, url))
+    rc, log, contents = run(tmp_path, creds={"ignition.config": CONFIG, **OPT_IN}, extra_env=_linode(tmp_path, url))
     assert rc == 0, log
     assert contents == CONFIG
     assert handler.SEEN == []
@@ -552,7 +555,7 @@ def test_a_credential_wins_over_linode_metadata(tmp_path: Path, metadata) -> Non
 @needs_tools
 def test_a_non_linode_host_never_contacts_the_metadata_service(tmp_path: Path, metadata) -> None:
     handler, url = metadata
-    rc, log, contents = run(tmp_path, extra_env=_linode(tmp_path, url, vendor="QEMU"))
+    rc, log, contents = run(tmp_path, creds=OPT_IN, extra_env=_linode(tmp_path, url, vendor="QEMU"))
     assert rc == 0, log
     assert contents is None
     assert handler.SEEN == []
@@ -561,7 +564,7 @@ def test_a_non_linode_host_never_contacts_the_metadata_service(tmp_path: Path, m
 @needs_tools
 def test_linode_without_user_data_is_nothing_to_apply(tmp_path: Path, metadata) -> None:
     _, url = metadata
-    rc, log, contents = run(tmp_path, extra_env=_linode(tmp_path, url))
+    rc, log, contents = run(tmp_path, creds=OPT_IN, extra_env=_linode(tmp_path, url))
     assert rc == 0, log
     assert contents is None
     assert "no user data" in log
@@ -571,7 +574,7 @@ def test_linode_without_user_data_is_nothing_to_apply(tmp_path: Path, metadata) 
 def test_linode_user_data_that_is_not_base64_is_refused(tmp_path: Path, metadata) -> None:
     handler, url = metadata
     handler.USER_DATA = b"{not base64!"
-    rc, log, contents = run(tmp_path, extra_env=_linode(tmp_path, url))
+    rc, log, contents = run(tmp_path, creds=OPT_IN, extra_env=_linode(tmp_path, url))
     assert rc != 0
     assert contents is None
     assert "not base64" in log
@@ -581,7 +584,26 @@ def test_linode_user_data_that_is_not_base64_is_refused(tmp_path: Path, metadata
 def test_a_failing_linode_token_request_fails_the_boot(tmp_path: Path, metadata) -> None:
     handler, url = metadata
     handler.TOKEN_STATUS = 500
-    rc, log, contents = run(tmp_path, extra_env=_linode(tmp_path, url))
+    rc, log, contents = run(tmp_path, creds=OPT_IN, extra_env=_linode(tmp_path, url))
     assert rc != 0
     assert contents is None
     assert "Metadata token" in log
+
+
+@needs_tools
+@pytest.mark.parametrize("creds", [{}, {"bluefin.ignition.platform": "aws"}, {"bluefin.ignition.platform": ""}])
+def test_a_linode_without_the_opt_in_never_contacts_the_metadata_service(tmp_path: Path, metadata, creds) -> None:
+    import base64
+
+    handler, url = metadata
+    handler.USER_DATA = base64.b64encode(CONFIG.encode())
+    rc, log, contents = run(tmp_path, creds=creds or None, extra_env=_linode(tmp_path, url))
+    assert rc == 0, log
+    assert contents is None
+    assert handler.SEEN == []
+
+
+def test_the_linode_opt_in_credential_is_imported_and_starts_the_service() -> None:
+    unit = UNIT.read_text(encoding="utf-8").splitlines()
+    assert "ImportCredential=bluefin.ignition.platform" in unit
+    assert "ConditionCredential=|bluefin.ignition.platform" in unit
