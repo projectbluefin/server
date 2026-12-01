@@ -2,6 +2,7 @@
 
 import importlib.util
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -275,3 +276,127 @@ def test_installer_image_rejects_oversized_sparse_file_before_extraction(tmp_pat
         handle.truncate(4 * 2**30)
     with pytest.raises(SystemExit, match="installer image.*4 GiB"):
         check_image.main([str(tmp_path)])
+
+
+def pe_image(*sections: tuple[str, bytes]) -> bytes:
+    """Minimal PE bytes: DOS header, COFF header, section table, section data."""
+    pe, optional = 0x80, 0x10
+    table = pe + 24 + optional
+    offset = table + 40 * len(sections)
+    head = bytearray(offset)
+    struct.pack_into("<I", head, 0x3C, pe)
+    struct.pack_into("<H", head, pe + 6, len(sections))
+    struct.pack_into("<H", head, pe + 20, optional)
+    data = b""
+    for index, (name, body) in enumerate(sections):
+        entry = table + 40 * index
+        head[entry : entry + 8] = name.encode().ljust(8, b"\x00")
+        struct.pack_into("<IIII", head, entry + 8, len(body), 0, 0, offset + len(data))
+        data += body
+    return bytes(head) + data
+
+
+def test_pe_section_returns_the_named_section(tmp_path):
+    uki = tmp_path / "x.efi"
+    uki.write_bytes(pe_image((".linux", b"kernel"), (".initrd", b"ramdisk")))
+
+    assert check_image.pe_section(uki, ".initrd") == b"ramdisk"
+    assert check_image.pe_section(uki, ".linux") == b"kernel"
+    with pytest.raises(SystemExit, match=r"x\.efi: no \.osrel section"):
+        check_image.pe_section(uki, ".osrel")
+
+
+def test_single_requires_exactly_one_match(tmp_path):
+    with pytest.raises(SystemExit, match=r"expected one \*\.raw"):
+        check_image.single(tmp_path, "*.raw")
+    first = write(tmp_path / "a.raw")
+    assert check_image.single(tmp_path, "*.raw") == first
+    write(tmp_path / "b.raw")
+    with pytest.raises(SystemExit, match=r"found \['a\.raw', 'b\.raw'\]"):
+        check_image.single(tmp_path, "*.raw")
+
+
+@pytest.fixture
+def image_set(tmp_path, monkeypatch):
+    """A dist/ whose images unpack to the trees under trees/<image name>/."""
+    dist, trees = tmp_path / "dist", tmp_path / "trees"
+    for name in (
+        "bluefin-server-installer_26.10.1.raw",
+        "bluefin-server_26.10.1_abc.usr.raw",
+        "bluefin-server-26.10.1.efi",
+        "addon.raw.zst",
+    ):
+        write(dist / name)
+    write(trees / "bluefin-server_26.10.1_abc.usr.raw/bin/base-tool")
+    write(trees / "bluefin-server-26.10.1.efi/usr/bin/init")
+    write(
+        trees / "addon.raw/usr/lib/systemd/system/addon.service",
+        "[Service]\nExecStart=/usr/bin/base-tool\n",
+    )
+
+    def unpack(image, dest):
+        shutil.copytree(trees / image.name, dest, dirs_exist_ok=True)
+
+    def decompress(*cmd, **kwargs):
+        assert cmd[0] == "zstd"
+        write(Path(cmd[-1]))
+
+    monkeypatch.setattr(check_image, "extract_erofs", unpack)
+    monkeypatch.setattr(check_image, "extract_initrd", unpack)
+    monkeypatch.setattr(check_image, "run", decompress)
+    monkeypatch.setattr(check_image.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.setattr(check_image, "KNOWN_BROKEN", set())
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    return dist, trees
+
+
+def test_main_checks_a_sysext_over_usr(image_set, tmp_path, monkeypatch, capsys):
+    dist, _ = image_set
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+
+    # addon.service runs a program only the base /usr ships.
+    assert check_image.main([str(dist)]) == 0
+
+    out = capsys.readouterr().out
+    assert "addon.raw.zst: 0 MiB unpacked, checked over /usr" in out
+    assert "changes vs baseline" not in out
+    assert "addon.raw.zst" in summary.read_text()
+
+
+@pytest.mark.parametrize(
+    ("image", "unit_dir", "label"),
+    [
+        ("bluefin-server_26.10.1_abc.usr.raw", "lib/systemd/system", "usr"),
+        ("bluefin-server-26.10.1.efi", "usr/lib/systemd/system", "initrd"),
+        ("addon.raw", "usr/lib/systemd/system", "addon"),
+    ],
+)
+def test_main_fails_on_a_missing_program_in_any_tree(image_set, capsys, image, unit_dir, label):
+    dist, trees = image_set
+    write(trees / image / unit_dir / "bad.service", "[Service]\nExecStart=/usr/bin/gone\n")
+
+    assert check_image.main([str(dist)]) == 1
+    assert (
+        f"ERROR: {label}: /usr/lib/systemd/system/bad.service runs missing /usr/bin/gone"
+        in capsys.readouterr().err
+    )
+
+
+def test_main_diffs_usr_against_the_baseline(image_set, capsys):
+    dist, trees = image_set
+    write(trees / "old.usr.raw/bin/dropped")
+
+    assert check_image.main([str(dist), "--baseline-usr", str(dist / "old.usr.raw")]) == 0
+
+    out = capsys.readouterr().out
+    assert "1 removed, 1 added" in out
+    assert "/bin/dropped" in out.split("Removed")[1].split("</details>")[0]
+    assert "/bin/base-tool" in out.split("Added")[1]
+
+
+def test_main_stops_when_a_tool_is_missing(image_set, monkeypatch):
+    dist, _ = image_set
+    monkeypatch.setattr(check_image.shutil, "which", lambda tool: None if tool == "cpio" else tool)
+    with pytest.raises(SystemExit, match="cpio not found on PATH"):
+        check_image.main([str(dist)])
