@@ -19,5 +19,5 @@
 # requests never edit adjacent lines and merge in any order.
 variables:
   # nvidia-open-595: production branch 595
-  nvidia-open-595-version: "595.112.07"
-  nvidia-open-595-sha256: "1a38ecd538a2da6232a7330184063af59e9fc946c908cca555bd07909848b9f0"
+  nvidia-open-595-version: "595.112.13"
+  nvidia-open-595-sha256: "786bdedcb2fee53dcac627cdbdee9a25fcac50c7ac7c660b2398334c25cc833f"
