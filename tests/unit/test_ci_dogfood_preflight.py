@@ -29,6 +29,7 @@ def test_build_waits_for_the_preflight() -> None:
     assert PREFLIGHT["if"] == "${{ !cancelled() && needs.changes.outputs.image == 'true' }}"
     assert PREFLIGHT["permissions"] == {"contents": "read"}
     assert PREFLIGHT["runs-on"] == "ubuntu-26.04"
+    assert 0 < PREFLIGHT["timeout-minutes"] <= 30
     runs = [s.get("run") for s in PREFLIGHT["steps"] if "run" in s]
     assert runs == ["bash scripts/ci/install-qemu-ovmf.sh", "bash scripts/ci/dogfood-preflight.sh"]
     build = JOBS["build"]
