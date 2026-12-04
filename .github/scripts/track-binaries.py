@@ -97,6 +97,7 @@ Stdlib only. GITHUB_TOKEN or GH_TOKEN, if set, is sent to api.github.com only.
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -106,11 +107,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from http.client import HTTPResponse
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 TIMEOUT = 60
@@ -134,7 +134,12 @@ class NotFound(TrackError):
     pass
 
 
-def _open(url: str, method: str = "GET", extra: dict[str, str] | None = None) -> HTTPResponse:
+def _request(
+    url: str,
+    read: Callable[[http.client.HTTPResponse], Any],
+    method: str = "GET",
+    extra: dict[str, str] | None = None,
+) -> Any:
     headers = {"User-Agent": "projectbluefin-server-track-binaries", **(extra or {})}
     if url.startswith("https://api.github.com/"):
         headers["Accept"] = "application/vnd.github+json"
@@ -145,12 +150,18 @@ def _open(url: str, method: str = "GET", extra: dict[str, str] | None = None) ->
             headers["Authorization"] = f"Bearer {token}"
     for attempt in range(RETRIES + 1):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers=headers, method=method), timeout=TIMEOUT)
+            with urllib.request.urlopen(
+                urllib.request.Request(url, headers=headers, method=method), timeout=TIMEOUT
+            ) as response:
+                return read(response)
         except urllib.error.HTTPError as err:
+            err.close()
             error: TrackError = (NotFound if err.code == 404 else TrackError)(f"{method} {url}: HTTP {err.code}")
             transient = err.code >= 500
         except urllib.error.URLError as err:
             error, transient = TrackError(f"{method} {url}: {err.reason}"), True
+        except (OSError, http.client.HTTPException) as err:
+            error, transient = TrackError(f"{method} {url}: {str(err) or type(err).__name__}"), True
         if not transient or attempt == RETRIES:
             raise error from None
         time.sleep(RETRY_DELAY * (attempt + 1))
@@ -158,25 +169,35 @@ def _open(url: str, method: str = "GET", extra: dict[str, str] | None = None) ->
 
 
 def _get(url: str) -> bytes:
-    with _open(url) as response:
-        return response.read()
+    body: bytes = _request(url, lambda response: response.read())
+    return body
 
 
 def _published(url: str) -> bool:
     """Whether `url` is there, asked with HEAD. Only a 404 means no; other failures raise."""
     try:
-        with _open(url, "HEAD"):
-            return True
+        _request(url, lambda _: None, "HEAD")
+        return True
     except NotFound:
         return False
 
 
 def _download_sha256(url: str) -> str:
-    digest = hashlib.sha256()
-    with _open(url) as response:
+    def _hash(response: http.client.HTTPResponse) -> str:
+        digest = hashlib.sha256()
+        read_bytes = 0
         while chunk := response.read(1 << 20):
             digest.update(chunk)
-    return digest.hexdigest()
+            read_bytes += len(chunk)
+        # HTTPResponse.read(amt) returns b"" instead of raising IncompleteRead on a
+        # truncated Content-Length body; check `length` so the retry restarts the hash.
+        remaining = getattr(response, "length", None)
+        if remaining:
+            raise http.client.HTTPException(f"incomplete read ({read_bytes} bytes read, {remaining} more expected)")
+        return digest.hexdigest()
+
+    result: str = _request(url, _hash)
+    return result
 
 
 class Tree:
@@ -794,9 +815,11 @@ class OrasComponent(Component):
         token = json.loads(_get(f"{self.REGISTRY}/token?{scope}")).get("token", "")
         if not token:
             raise TrackError(f"{self.REGISTRY}: no anonymous pull token for {self.IMAGE}")
-        with _open(url, extra={"Accept": self.INDEX_TYPES, "Authorization": f"Bearer {token}"}) as response:
-            manifest = response.read()
-            served = getattr(response, "headers", {}).get("Docker-Content-Digest")
+        manifest, served = _request(
+            url,
+            lambda response: (response.read(), getattr(response, "headers", {}).get("Docker-Content-Digest")),
+            extra={"Accept": self.INDEX_TYPES, "Authorization": f"Bearer {token}"},
+        )
         digest = "sha256:" + hashlib.sha256(manifest).hexdigest()
         if served and served != digest:
             raise TrackError(f"{url}: Docker-Content-Digest {served}, but the manifest hashes to {digest}")
