@@ -1,0 +1,65 @@
+name: Build aarch64 image set
+
+# Opt-in aarch64 image build. The release pipeline stays x86_64-only until the
+# aarch64 cache and dogfood paths exist (docs/skills/architecture-roadmap.md).
+# This workflow never publishes: it builds on a native ARM runner because
+# project.conf sets sandbox.build-arch to the requested arch, then uploads the
+# exported set as an artifact for manual testing. A cold build has no aarch64
+# artifacts in the shared cache and may outgrow the standard runner's 14 GB
+# disk; switch to a larger ARM runner or seed the cache first when it does.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-aarch64-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      # Justfile's bst recipe forwards BST_FLAGS before its arguments, so this
+      # selects the arch for every BuildStream invocation below, including the
+      # ones inside `just validate` and `just export-image`.
+      BST_FLAGS: -o arch aarch64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up just
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.59.0
+
+      - name: Set up runner disk space
+        run: bash scripts/ci-runner-disk.sh
+
+      - name: Set image version
+        id: version
+        run: |
+          set -euo pipefail
+          V="0.${GITHUB_RUN_NUMBER}"
+          just set-version "${V}"
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate the aarch64 element graph
+        run: just validate
+
+      - name: Build and export the aarch64 image set
+        run: just export-image
+
+      - name: Upload the aarch64 image set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bluefin-server-aarch64-${{ steps.version.outputs.version }}
+          path: dist/diskless/
+          if-no-files-found: error
+          retention-days: 7
