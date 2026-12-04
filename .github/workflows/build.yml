@@ -158,7 +158,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.image == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    # Package downloads can be slow even when the runner is otherwise healthy.
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
