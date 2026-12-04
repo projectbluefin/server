@@ -60,19 +60,20 @@ def installer(tmp_path: Path) -> Installer:
     return Installer(tmp_path)
 
 
-def test_default_home_profile_prepares_rootless_backend_without_cluster(installer: Installer) -> None:
+def test_default_home_profile_prepares_rootless_backend_with_cluster(installer: Installer) -> None:
     result = installer.run()
     assert result.returncode == 0, result.stderr
     assert "Enable Podman" in result.stdout
     assert installer.args() == [
         f"--definitions={installer.stick}/repart.d",
-        f"--load-credential=ignition.config:{installer.stick}/home-server.bu",
+        f"--load-credential=ignition.config:{installer.stick}/home-server-cluster.bu",
         *[f"--load-credential=bluefin.homebrew.{name}:{installer.out}/{name}"
           for name in ("profile", "podman", "docker", "cluster")],
     ]
     assert installer.value("profile") == "home-server"
     assert installer.value("podman") == "true"
-    assert all(installer.value(name) == "false" for name in ("docker", "cluster"))
+    assert installer.value("docker") == "false"
+    assert installer.value("cluster") == "true"
     assert "BLUEFIN_INSTALL_ARGS=" not in (installer.out / "sysinstall.env").read_text()
 
 
@@ -108,8 +109,27 @@ def test_unattended_credentials_do_not_prompt_or_leak(installer: Installer) -> N
     assert "Enable " not in result.stdout
     assert installer.value("docker") == "true"
     assert installer.value("podman") == "true"
-    assert installer.value("cluster") == "false"
+    assert installer.value("cluster") == "true"
     assert "private" not in result.stdout + result.stderr
+
+
+def test_cluster_opt_out_selects_non_cluster_template(tmp_path: Path) -> None:
+    cred_dir = tmp_path / "cred"
+    cred_dir.mkdir()
+    cred_installer = Installer(cred_dir)
+    cred_installer.credential("bluefin.homebrew.cluster", "false")
+    result = cred_installer.run("\n\n")
+    assert result.returncode == 0, result.stderr
+    assert cred_installer.value("cluster") == "false"
+    assert f"--load-credential=ignition.config:{cred_installer.stick}/home-server.bu" in cred_installer.args()
+
+    interactive_dir = tmp_path / "interactive"
+    interactive_dir.mkdir()
+    interactive_installer = Installer(interactive_dir)
+    result = interactive_installer.run("\n\nno\n")
+    assert result.returncode == 0, result.stderr
+    assert interactive_installer.value("cluster") == "false"
+    assert f"--load-credential=ignition.config:{interactive_installer.stick}/home-server.bu" in interactive_installer.args()
 
 
 @pytest.mark.parametrize(("name", "value"), [

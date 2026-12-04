@@ -372,11 +372,17 @@ def test_mcp_patch_replaces_the_config_and_hands_restarts_to_reloader() -> None:
 
 def test_console_patches_drop_helm_only_jobs() -> None:
     console = render.patch_console([
+        {"kind": "ClusterRole", "metadata": {"name": "kubestellar-console"}, "rules": [
+            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "list", "watch"]},
+        ]},
         {"kind": "Deployment", "metadata": {"name": "kubestellar-console"}},
         {"kind": "Job", "metadata": {"name": "kubestellar-console-pvc-migration-1"}},
     ])
-    assert [d["metadata"]["name"] for d in console] == ["kubestellar-console"]
-    assert console[0]["metadata"]["annotations"] == {"reloader.stakater.com/auto": "true"}
+    assert [d["metadata"]["name"] for d in console] == ["kubestellar-console", "kubestellar-console"]
+    assert console[1]["metadata"]["annotations"] == {"reloader.stakater.com/auto": "true"}
+    rules = console[0]["rules"]
+    assert "endpoints" in rules[0]["resources"]
+    assert any("metrics.k8s.io" in r["apiGroups"] for r in rules)
     full = render.patch_kubestellar_full([
         {"kind": "Job", "metadata": {"name": "kubeflex-install-postgresql"}},
         {"kind": "ConfigMap", "metadata": {"name": "install-postgresql-values"}},

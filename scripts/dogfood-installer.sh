@@ -770,9 +770,13 @@ FAILURE
         -drive "if=none,id=decoy,format=raw,file=${decoy}" -device virtio-blk-pci,drive=decoy,serial=bluefin-decoy \
         -nic none "${install_creds[@]}" "${console_creds[@]}"
     if [ "${profile}" = home-server ]; then
-        for option in 'Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster'; do
+        for option in 'Podman host engine' 'Docker host engine' 'Homelab/KubeStellar Console cluster'; do
             wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"
-            type_keys "${name}" $'\n'
+            if [ "${option}" = 'Homelab/KubeStellar Console cluster' ] && [ "${DOGFOOD_HOME_CLUSTER:-0}" != 1 ]; then
+                type_keys "${name}" $'no\n'
+            else
+                type_keys "${name}" $'\n'
+            fi
         done
     fi
     wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console

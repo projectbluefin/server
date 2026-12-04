@@ -114,6 +114,17 @@ seed() {
             freedesktop-sdk.bst:bootstrap/build/gcc-stage2.bst
             freedesktop-sdk.bst:components/ruby.bst
             freedesktop-sdk.bst:components/_private/systemd-base.bst
+            homebrew/seed.bst
+            oci/kubestellar-sysext.bst
+            oci/homelab-sysext.bst
+            oci/kubeadm-sysext.bst
+            oci/argo-workflows-sysext.bst
+            oci/mcp-sysext.bst
+            runtimes/podman-sysext.bst
+            runtimes/docker-sysext.bst
+            oci/nspawn-org-sysext.bst
+            oci/tailscale-sysext.bst
+            oci/netbird-sysext.bst
         )
     else
         elements=(
