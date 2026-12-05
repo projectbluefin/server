@@ -34,7 +34,7 @@ jobs:
           pip install -r .github/requirements-ci.txt
 
       # Ubuntu's AppArmor policy blocks unprivileged user namespaces; the
-      # os-justfile bats tests run the k8s recipe inside one.
+      # Ignition credential tests run inside one (unshare --user).
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -42,7 +42,7 @@ jobs:
           fi
 
       - name: Set up just
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: just@1.59.0
 

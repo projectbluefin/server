@@ -141,7 +141,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: just@1.59.0
 
@@ -202,7 +202,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: just@1.59.0
 
@@ -458,7 +458,8 @@ jobs:
         # What each bucket's scenarios read, so it downloads only that:
         # `image` the image-set parts for dist/diskless (dogfood-diskless.sh
         # and dogfood-install.sh boot netboot, dogfood-installer.sh the
-        # installer); outside releases `next` the image-next parts for
+        # installer, or netboot with DOGFOOD_INSTALL=diskless-console);
+        # outside releases `next` the image-next parts for
         # dist/diskless-next, `broken` dist/diskless-broken and `sigs`
         # dist/ignition-sigs.
         include:
@@ -473,7 +474,7 @@ jobs:
             broken: true
             sigs: false
           - scenario: installer
-            image: image-set-{core,installer}
+            image: image-set-{core,netboot,installer}
             next: image-next-*
             broken: false
             sigs: false
@@ -724,7 +725,7 @@ jobs:
       # the release the Justfile's oras_image names, by URL and checksum.
       - name: Set up oras
         if: steps.taggable.outputs.publish == 'true'
-        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
@@ -758,9 +759,12 @@ jobs:
           sbom-path: dist/diskless/bluefin-server_${{ env.VERSION }}.spdx.json
           push-to-registry: true
 
-      # Last: the tag is created once and never again, so everything that can
-      # fail runs before it. A failed run re-pushes the same files to the
-      # registry on retry; a GitHub Release created first would refuse the retry.
+      # Last: a published release is never touched again, so everything that
+      # can fail runs before it. The script creates the release as a draft,
+      # uploads the assets (retrying), checks them against the verified set and
+      # only then publishes it, so a failed run leaves no tag and no partial
+      # release: a re-run re-pushes the same files to the registry and replaces
+      # the draft.
       - name: Create GitHub Release
         if: steps.taggable.outputs.publish == 'true'
         env:
@@ -818,7 +822,7 @@ jobs:
       # setup-oras v2.0.1's built-in release table stops at ORAS 1.3.3, so pin
       # the release the Justfile's oras_image names, by URL and checksum.
       - name: Set up oras
-        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
