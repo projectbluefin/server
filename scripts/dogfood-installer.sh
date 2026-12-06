@@ -35,7 +35,9 @@
 #   instead installs the way a person at the monitor does (#311): no
 #   unattended credential; the test types on the guest keyboard (QEMU
 #   monitor sendkey) and reads the monitor (tty1, mirrored to a virtio port):
-#   2. pick the target among two disks by its number in the installer's disk
+#   2. stop the stock stick's systemd-boot countdown and pick the profile's
+#      entry with the arrow keys (screendumps of each step; #450), then
+#      pick the target among two disks by its number in the installer's disk
 #      list (size, model, by-id name), type "yes" at sysinstall's
 #      confirmation, and see "installed ... remove the USB stick" before the
 #      restart; the other disk stays untouched
@@ -235,10 +237,10 @@ truncate -s 16G "${target}"
 vars="${state}/vars.fd"
 cp "${vars_tmpl}" "${vars}"
 
-# Reuse the Homelab harness's stock default selection. Real boot-menu
-# navigation remains separate work under #450, inside this script.
-# Only the scratch stick changes; signed UKIs and release artifacts stay intact.
-if [ "${install_mode}" != diskless-console ]; then
+# Unattended runs reuse the Homelab harness's default selection on a scratch
+# copy of the stick; signed UKIs and release artifacts stay intact. Console
+# runs boot the stock stick and pick the profile in its menu (boot_menu).
+if [ "${install_mode}" = unattended ]; then
     cp --reflink=auto "${installer}" "${state}/installer.raw"
     installer="${state}/installer.raw"
     esp_offset="$(sfdisk --json "${installer}" | python3 -c 'import json,sys; print(next(p["start"] for p in json.load(sys.stdin)["partitiontable"]["partitions"] if p.get("name") == "bluefin-installer") * 512)')"
@@ -550,6 +552,69 @@ with socket.socket(socket.AF_UNIX) as s:
 PY
 }
 
+# monitor_send <name> <command>...: run QEMU monitor commands, one at a time.
+monitor_send() {
+    python3 - "${monitor_path:-${state}/$1.mon}" "${@:2}" <<'PY'
+import socket, sys, time
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(5)
+    s.connect(sys.argv[1])
+    for command in sys.argv[2:]:
+        s.sendall(command.encode() + b"\n")
+        time.sleep(0.3)
+    time.sleep(0.5)
+PY
+}
+
+# menu_capture <name> <step>: the firmware screen (QEMU keeps a framebuffer
+# without a display), as the monitor's screendump writes it, in
+# <name>.boot-menu-<step>.ppm.
+menu_capture() {
+    local f="${state}/$1.boot-menu-$2.ppm" n
+    rm -f "${f}"
+    monitor_send "$1" "screendump ${f}"
+    for (( n=0; n<20; n++ )); do
+        [ -s "${f}" ] && return 0
+        sleep 0.5
+    done
+    fail "$1: no screendump of the boot menu ($2)"
+}
+
+# boot_menu <name> <entry>: pick entry <entry> (from 0) of the stick's stock
+# systemd-boot menu the way a person does, within loader.conf's three-second
+# timeout (#450). OVMF mirrors the menu to the firmware console (ttyS0), so
+# its countdown says when the menu is up. End stops the countdown, pressed
+# twice in case the key that stops it is used up. The menu must then hold
+# still past the timeout, offer the installer's other profiles, and move
+# with Home and Down; Enter boots the highlighted entry. The pre-Linux menu
+# has no /dev/vcs, so each step is a screendump: <name>.boot-menu-*.ppm.
+boot_menu() {
+    local name="$1" entry="$2" raw="${state}/$1.ttyS0" deadline=$(( $(date +%s) + 120 )) keys=(home) n title
+    until grep -aq 'Boot in [0-9]' "${raw}" 2>/dev/null; do
+        kill -0 "${qemu_pid}" 2>/dev/null || fail "${name}: the machine exited before the boot menu"
+        [ "$(date +%s)" -lt "${deadline}" ] || fail "${name}: systemd-boot never counted down on the firmware console"
+        sleep 0.1
+    done
+    monitor_send "${name}" "sendkey end" "sendkey end"
+    menu_capture "${name}" stopped
+    # Past the timeout: a countdown still running would have booted by now.
+    sleep 4
+    menu_capture "${name}" held
+    cmp -s "${state}/${name}.boot-menu-stopped.ppm" "${state}/${name}.boot-menu-held.ppm" \
+        || fail "${name}: the boot menu did not stop its countdown"
+    for title in 'Bluefin Home Server' 'Homelab: control plane' 'Homelab: node'; do
+        grep -aqF "${title}" "${raw}" || fail "${name}: the boot menu does not offer '${title}'"
+    done
+    for (( n=0; n<entry; n++ )); do keys+=(down); done
+    monitor_send "${name}" "${keys[@]/#/sendkey }"
+    menu_capture "${name}" selected
+    ! cmp -s "${state}/${name}.boot-menu-held.ppm" "${state}/${name}.boot-menu-selected.ppm" \
+        || fail "${name}: the boot menu highlight did not move"
+    monitor_send "${name}" "sendkey ret"
+    printf 'PROBE boot-menu entry=%s keys=end,end,%s,ret\n' "${entry}" "$(IFS=,; echo "${keys[*]}")" \
+        | tee -a "${state}/${name}.console-proof.log"
+}
+
 # The monitor (the foreground VT: the installer's /dev/console, the installed
 # disk's tty1) as text on the dogfood.screen virtio port, whenever it changes.
 # Started early (sysinit.target), so it sees the first-boot prompt.
@@ -769,6 +834,8 @@ FAILURE
     boot_start "${name}" "${stick[@]}" "${disk[@]}" \
         -drive "if=none,id=decoy,format=raw,file=${decoy}" -device virtio-blk-pci,drive=decoy,serial=bluefin-decoy \
         -nic none "${install_creds[@]}" "${console_creds[@]}"
+    # The installer UKI's profiles, in menu order: minimal, Home Server, Homelab.
+    if [ "${profile}" = home-server ]; then boot_menu "${name}" 1; else boot_menu "${name}" 0; fi
     if [ "${profile}" = home-server ]; then
         for option in 'Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster'; do
             wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"

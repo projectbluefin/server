@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import socket
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -97,3 +99,90 @@ def test_console_frames_expose_geometry_without_changing_cursor_field() -> None:
     assert 'read -r rows cols x y < <(od -An -tu1 -N4 /dev/vcsa)' in TEXT
     assert 'screen="rows ${rows} cols ${cols} x ${x} cursor ${y}' in TEXT
     assert 'printf \'=== console %s printk=%s mute=%s noise=%s\\n\'' in TEXT
+
+
+class _MenuMonitor:
+    """A stand-in QEMU monitor in front of a four-entry systemd-boot menu:
+    sendkey moves the highlight, screendump writes the screen. With
+    <countdown>, the keys never stop the timeout, so every screen differs."""
+
+    def __init__(self, path: Path, countdown: bool = False) -> None:
+        self.commands: list[str] = []
+        self.highlight = 0
+        self.dumps = 0
+        self.countdown = countdown
+        self._srv = socket.socket(socket.AF_UNIX)
+        self._srv.bind(str(path))
+        self._srv.listen(4)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            with conn, conn.makefile("r") as lines:
+                for line in lines:
+                    self._run(line.strip())
+
+    def _run(self, command: str) -> None:
+        self.commands.append(command)
+        verb, _, arg = command.partition(" ")
+        if verb == "sendkey":
+            moves = {"home": 0, "end": 3, "down": min(self.highlight + 1, 3), "up": max(self.highlight - 1, 0)}
+            self.highlight = moves.get(arg, self.highlight)
+        elif verb == "screendump":
+            self.dumps += 1
+            tick = self.dumps if self.countdown else 0
+            Path(arg).write_text(f"P3 highlight={self.highlight} tick={tick}\n")
+
+    def close(self) -> None:
+        self._srv.close()
+
+
+def run_boot_menu(tmp_path: Path, entry: int, countdown: bool = False,
+                  menu: str = "Boot in 3 s.\nBluefin Server 0.1\nBluefin Home Server\n"
+                              "Homelab: control plane\nHomelab: node\n") -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
+    (tmp_path / "2-install.ttyS0").write_text(menu)
+    monitor = _MenuMonitor(tmp_path / "m.mon", countdown)
+    script = (
+        'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("monitor_send") + function("menu_capture") + function("boot_menu")
+        + 'sleep 60 & qemu_pid=$!; trap \'kill "${qemu_pid}"\' EXIT\n'
+        + f'boot_menu 2-install {entry}\n'
+    )
+    try:
+        result = subprocess.run(["bash", "-c", script, "menu", str(tmp_path), str(tmp_path / "m.mon")],
+                                capture_output=True, text=True, timeout=60)
+    finally:
+        monitor.close()
+    return result, monitor
+
+
+def test_boot_menu_stops_the_countdown_and_picks_the_entry(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 1)
+    assert result.returncode == 0, result.stderr
+    keys = [c.removeprefix("sendkey ") for c in monitor.commands if c.startswith("sendkey ")]
+    assert keys == ["end", "end", "home", "down", "ret"]
+    assert monitor.highlight == 1
+    assert [c.split("/")[-1] for c in monitor.commands if c.startswith("screendump ")] == [
+        f"2-install.boot-menu-{step}.ppm" for step in ("stopped", "held", "selected")]
+    assert "PROBE boot-menu entry=1 keys=end,end,home,down,ret" in result.stdout
+    # Console runs boot the stock stick; only unattended runs edit a copy.
+    assert 'if [ "${install_mode}" = unattended ]; then\n    cp --reflink=auto' in TEXT
+
+
+def test_boot_menu_fails_when_the_countdown_keeps_running(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 0, countdown=True)
+    assert result.returncode != 0
+    assert "did not stop its countdown" in result.stderr
+    assert "sendkey ret" not in monitor.commands
+
+
+def test_boot_menu_fails_without_the_installer_profiles(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 0, menu="Boot in 3 s.\nBluefin Server 0.1\n")
+    assert result.returncode != 0
+    assert "does not offer 'Bluefin Home Server'" in result.stderr
+    assert "sendkey ret" not in monitor.commands
