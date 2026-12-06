@@ -47,7 +47,10 @@ NVIDIA rules are in the Booty README's
 [NVIDIA GPU hosts](https://github.com/jeefy/booty#nvidia-gpu-hosts).
 
 A node with no `ignition.config` / `ignition.config.url` credential fetches
-`bluefin-node.ign` next to its boot origin. Only an HTTP 404 means nothing to
+`bluefin-node.ign` next to its boot origin (a Linode with the
+`bluefin.ignition.platform=linode` opt-in uses its Metadata user data first,
+and only then this lookup; see [akamai.md](akamai.md). Without the opt-in
+nothing changes). Only an HTTP 404 means nothing to
 apply; any other error or status (a 5xx, a 403, a 405, a timeout) fails the
 boot, so a flaky boot server never brings a node up unconfigured. If it is
 there, `bluefin-ignition-credentials` in the initrd applies it only if it is
