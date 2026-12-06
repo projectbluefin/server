@@ -7,6 +7,11 @@ Documentation=https://github.com/projectbluefin/server/issues/688
 # triggered later by the timer or by hand.
 Before=systemd-sysupdate.timer
 Before=systemd-sysupdate.service
+Wants=network-online.target
+After=network-online.target
+# Installed nodes only, like systemd-sysupdate.service.d/10-diskless.conf.
+ConditionPathExists=!/run/machines/rootdisk.raw
+ConditionKernelCommandLine=!root=tmpfs
 
 [Service]
 Type=oneshot

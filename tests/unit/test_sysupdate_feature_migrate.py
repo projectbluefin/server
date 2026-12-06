@@ -87,6 +87,12 @@ def test_migration_unit_runs_before_the_update_path() -> None:
         "the migration must run ahead of the update timer"
     )
     assert "Before=systemd-sysupdate.service" in service
+    assert "Wants=network-online.target" in service and "After=network-online.target" in service, (
+        "the helper fetches the remote SHA256SUMS, so it needs the network up"
+    )
+    assert "ConditionPathExists=!/run/machines/rootdisk.raw" in service and (
+        "ConditionKernelCommandLine=!root=tmpfs" in service
+    ), "installed nodes only, like systemd-sysupdate.service.d/10-diskless.conf"
     assert "WantedBy=multi-user.target" in service, (
         "the unit must be enabled so it runs at boot"
     )
