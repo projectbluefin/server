@@ -69,8 +69,10 @@ fi
 options=(podman docker cluster)
 values=()
 for option in "${options[@]}"; do
-    value=false
-    [ "${option}" != podman ] || value=true
+    case "${option}" in
+        podman|cluster) value=true ;;
+        *) value=false ;;
+    esac
     if [ -f "${creds}/bluefin.homebrew.${option}" ]; then
         supplied="$(credential "bluefin.homebrew.${option}")"
         value="$(boolean "${supplied}")" || die "bluefin.homebrew.${option} must be a boolean"
@@ -81,7 +83,7 @@ done
 if [ "${unattended}" != true ]; then
     printf '\nBluefin Home Server\n\nHomebrew is included in the base image.\n'
     printf 'Homebrew is seeded for the first regular user; accounts and keys are provisioned privately.\n'
-    labels=('Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster (full federation stays off)')
+    labels=('Podman host engine' 'Docker host engine' 'Homelab/KubeStellar Console cluster (full federation stays off)')
     for i in "${!options[@]}"; do
         [ ! -f "${creds}/bluefin.homebrew.${options[i]}" ] || continue
         while :; do
