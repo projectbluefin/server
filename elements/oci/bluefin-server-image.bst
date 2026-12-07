@@ -351,7 +351,7 @@ config:
     # identical across rebuilds; the real build time lives in the SLSA
     # provenance attestation, not here.
     # The junction is not an element the plugin lists, so record the exact
-    # FSDK point release (26.08.3) from its pinned ref. Fail if it is missing.
+    # FSDK point release (e.g. 26.08.3) from its pinned ref. Fail if it is missing.
     fsdk_ref="$(sed -n -E 's/^ *ref: *//p' /fsdk-junction/freedesktop-sdk.bst)"
     fsdk_version="$(printf '%s\n' "${fsdk_ref}" \
       | sed -n -E 's/^freedesktop-sdk-([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')"

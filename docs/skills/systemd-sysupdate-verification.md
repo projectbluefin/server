@@ -202,7 +202,11 @@ tell a human or a policy engine which commit and workflow run produced it.
   fsdk-containers pins its own FSDK, so its pcre2 has a different version
   from ours and appears under its own ID (#599). Build-only elements such as
   the signing keys are not runtime dependencies of that payload and never
-  appear. SPDX requires a `creationInfo.created`, which the plugin leaves to
+  appear. The FSDK junction is not an element the plugin lists, so the
+  image element adds one more package, `SPDXRef-freedesktop-sdk.bst-0`,
+  whose `versionInfo` is the exact FSDK point release parsed from the
+  junction's pinned ref (#777); the build fails if that ref cannot be
+  parsed. SPDX requires a `creationInfo.created`, which the plugin leaves to
   the build, so the image element stamps it from `SOURCE_DATE_EPOCH`. The
   build runs in a BuildStream sandbox that fixes `SOURCE_DATE_EPOCH` to
   BuildStream's own default (1321009871), so the field always reads
