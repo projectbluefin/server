@@ -108,6 +108,9 @@ build-depends:
 - filename: oci/bluefin-server-sbom.bst
   config:
     location: /sbom
+- filename: oci/fsdk-junction.bst
+  config:
+    location: /fsdk-junction
 - filename: homelab/homelab-templates.bst
   config:
     location: /homelab-templates
@@ -347,8 +350,29 @@ config:
     # so created is always 2011-11-11T11:11:11Z. That keeps the SBOM bit
     # identical across rebuilds; the real build time lives in the SLSA
     # provenance attestation, not here.
+    # The junction is not an element the plugin lists, so record the exact
+    # FSDK point release (26.08.3) from its pinned ref. Fail if it is missing.
+    fsdk_ref="$(sed -n -E 's/^ *ref: *//p' /fsdk-junction/freedesktop-sdk.bst)"
+    fsdk_version="$(printf '%s\n' "${fsdk_ref}" \
+      | sed -n -E 's/^freedesktop-sdk-([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')"
+    if [ -z "${fsdk_version}" ]; then
+      echo "cannot parse the FSDK release from the junction ref '${fsdk_ref}'" >&2
+      exit 1
+    fi
     jq --arg created "$(date -u -d "@${SOURCE_DATE_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)" \
+       --arg fsdk_version "${fsdk_version}" \
       '.creationInfo.created = $created
+       | if $fsdk_version == "" then . else
+           .packages += [{SPDXID: "SPDXRef-freedesktop-sdk.bst-0",
+                          filesAnalyzed: false,
+                          name: "freedesktop-sdk",
+                          downloadLocation: "https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git",
+                          versionInfo: $fsdk_version,
+                          sourceInfo: "git_repo",
+                          externalRefs: [{referenceCategory: "OTHER",
+                                          referenceType: "bst-element",
+                                          referenceLocator: "freedesktop-sdk.bst"}]}]
+         end
        | .packages |= (group_by(.SPDXID)
                        | map(. as $grp
                              | ($grp | unique_by(.versionInfo)) as $distinct
