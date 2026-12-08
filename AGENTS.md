@@ -69,20 +69,20 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 
 | Task | Skill |
 |---|---|
-| Boot / install / update architecture and local build + dogfood | [`docs/skills/ddi-installer.md`](docs/skills/ddi-installer.md), [`docs/skills/ddi-installer-build.md`](docs/skills/ddi-installer-build.md) |
-| Offline USB installer (unattended installs, install-time provisioning) | [`docs/skills/usb-installer.md`](docs/skills/usb-installer.md) |
+| Boot / install / update architecture and local build + dogfood | [`docs/skills/ddi-installer.md`](docs/skills/ddi-installer.md), [`docs/skills/updates-operations.md`](docs/skills/updates-operations.md), [`docs/skills/ddi-installer-build.md`](docs/skills/ddi-installer-build.md), [`docs/skills/ddi-installer-dogfood.md`](docs/skills/ddi-installer-dogfood.md) |
+| Offline USB installer (unattended installs, install-time provisioning) | [`docs/skills/usb-installer.md`](docs/skills/usb-installer.md), [`docs/skills/usb-installer-provisioning.md`](docs/skills/usb-installer-provisioning.md) |
 | Network boot at scale (Booty: HTTP boot, per-node Ignition) | [`docs/skills/booty-integration.md`](docs/skills/booty-integration.md) |
 | Diskless boot failures, RAM sizing, node logs, Ignition configs | [`docs/skills/diskless-troubleshooting.md`](docs/skills/diskless-troubleshooting.md) |
 | Factory role, k0s sysext rationale, lab integration | [`docs/skills/factory-integration.md`](docs/skills/factory-integration.md) |
-| Work with `systemd-sysext` / `systemd-confext` | [`docs/skills/systemd-sysext-extensions.md`](docs/skills/systemd-sysext-extensions.md) |
+| Work with `systemd-sysext` / `systemd-confext` | [`docs/skills/systemd-sysext-extensions.md`](docs/skills/systemd-sysext-extensions.md), [`docs/skills/sysext-kernel-modules.md`](docs/skills/sysext-kernel-modules.md) |
 | Build or run the kubeadm worker sysext | [`docs/skills/kubeadm-sysext.md`](docs/skills/kubeadm-sysext.md) |
 | Homelab Ignition templates, the installer's Homelab entries | [`docs/skills/homelab-profile.md`](docs/skills/homelab-profile.md) |
 | Build or ship the k0s sysext | [`docs/skills/k0s-sysext.md`](docs/skills/k0s-sysext.md), [`docs/skills/k0s-sysext-ops.md`](docs/skills/k0s-sysext-ops.md) |
-| NVIDIA driver / Container Toolkit sysexts | [`docs/skills/nvidia-sysext.md`](docs/skills/nvidia-sysext.md) |
+| NVIDIA driver / Container Toolkit sysexts | [`docs/skills/nvidia-sysext.md`](docs/skills/nvidia-sysext.md), [`docs/skills/nvidia-sysext-ops.md`](docs/skills/nvidia-sysext-ops.md) |
 | Update the FSDK pin / versioning | [`docs/skills/bump-fsdk-version.md`](docs/skills/bump-fsdk-version.md) |
-| CI workflows, action SHA pinning | [`docs/skills/ci-tooling.md`](docs/skills/ci-tooling.md) |
+| CI workflows, action SHA pinning | [`docs/skills/ci-conventions.md`](docs/skills/ci-conventions.md), [`docs/skills/ci-tooling.md`](docs/skills/ci-tooling.md) |
 | Merge queue, required checks, adding or renaming a gating CI job | [`docs/skills/merge-queue.md`](docs/skills/merge-queue.md) |
-| Release signing / sysupdate trust | [`docs/skills/systemd-sysupdate-verification.md`](docs/skills/systemd-sysupdate-verification.md) |
+| Release signing / sysupdate trust | [`docs/skills/systemd-sysupdate-verification.md`](docs/skills/systemd-sysupdate-verification.md), [`docs/skills/sysupdate-operations.md`](docs/skills/sysupdate-operations.md) |
 | Secure Boot / module / signing key inventory, rotation, CI secrets | [`docs/skills/secure-boot-keys.md`](docs/skills/secure-boot-keys.md) |
 | Node access (root / SSH) and credential sealing with TPM2 | [`docs/skills/tpm2-credential-sealing.md`](docs/skills/tpm2-credential-sealing.md) |
 | System containers (`machinectl`) | [`docs/skills/system-containers.md`](docs/skills/system-containers.md) |
