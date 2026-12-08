@@ -95,7 +95,7 @@ but never newer. Patch releases change neither constraint.
   registry `config_path = /etc/containerd/certs.d`.
 - The config `imports` two globs, `/usr/share/bluefin/containerd/conf.d/*.toml`
   (drop-ins other sysexts ship: the NVIDIA Container Toolkit's `nvidia`
-  runtime handler, [nvidia-sysext.md](nvidia-sysext.md)) and
+  runtime handler, [nvidia-sysext-ops.md](nvidia-sysext-ops.md)) and
   `/etc/containerd/conf.d/*.toml` (the node's own). containerd deep-merges
   plugin sections, so a drop-in adds a runtime without restating the rest;
   a glob that matches nothing imports nothing. `/etc/containerd/config.toml`
@@ -110,7 +110,7 @@ but never newer. Patch releases change neither constraint.
 - While `kubelet.service` runs (not while it waits to restart, as before
   `kubeadm join`), the base image's automatic reboot and the boot-deadline
   rollback reboot stand down and reboots belong to kured (the deadline flags
-  `/run/reboot-required`); see "Updates" in [ddi-installer.md](ddi-installer.md).
+  `/run/reboot-required`); see "Updates" in [updates-operations.md](updates-operations.md).
 
 ## Migration
 
@@ -147,7 +147,7 @@ seed and before `modprobe overlay`, so containerd loads its result:
 An installed node picks it up on its first containerd start after updating
 to a kubeadm sysext that ships the helper. The NVIDIA Container Toolkit's
 activate unit restarts containerd after merging
-([nvidia-sysext.md](nvidia-sysext.md)), so the `nvidia` runtime handler
+([nvidia-sysext-ops.md](nvidia-sysext-ops.md)), so the `nvidia` runtime handler
 reaches the GPU Operator on the boot that activates the toolkit sysext.
 
 ## Single-node control plane

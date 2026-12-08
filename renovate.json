@@ -72,7 +72,7 @@
       ]
     },
     {
-      "description": ".python-version is the minimum supported Python, kept equal to pyproject.toml's requires-python and ruff.toml's target-version and tied to the runners' system python3 (docs/skills/ci-tooling.md, \"Python lint\"). It is raised by hand, so the pyenv manager must not propose bumps.",
+      "description": ".python-version is the minimum supported Python, kept equal to pyproject.toml's requires-python and ruff.toml's target-version and tied to the runners' system python3 (docs/skills/ci-conventions.md, \"Python lint\"). It is raised by hand, so the pyenv manager must not propose bumps.",
       "matchManagers": ["pyenv"],
       "enabled": false
     },

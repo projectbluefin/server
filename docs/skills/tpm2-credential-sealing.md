@@ -66,7 +66,7 @@ node:
   `bluefin.prompt-root-password` credential the installer sets on it, and
   `bluefin-root-password-prompt.service` asks for a root password on tty1 on
   that disk's first boot, because the person who ran the installer is at the
-  console (see [usb-installer.md](usb-installer.md)). Either credential above
+  console (see [usb-installer-provisioning.md](usb-installer-provisioning.md)). Either credential above
   answers that prompt unattended, as given; without one it asks again until
   root has a password.
 
@@ -86,7 +86,7 @@ login: `systemd-sysinstall` runs on the console. Credentials placed in
 `/loader/credentials/` on the stick are copied onto the installed disk's ESP
 (`CopyFiles=` in the stick's ESP definition), so the installer's own boot and
 every boot of the installed node see the same set; see
-[usb-installer.md](usb-installer.md). Credentials can also be added to an
+[usb-installer-provisioning.md](usb-installer-provisioning.md). Credentials can also be added to an
 installed disk's ESP directly, before its first boot.
 
 With root locked, `emergency.target` and `rescue.target` on the booted system

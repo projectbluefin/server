@@ -14,7 +14,7 @@ branch = true
 # child Python whose environment keeps COVERAGE_PROCESS_CONFIG (a child given
 # a fresh env= dict is not measured). It implies parallel data files, which
 # pytest-cov combines with the xdist workers' data before reporting. See
-# docs/skills/ci-tooling.md, "Python lint".
+# docs/skills/ci-conventions.md, "Python lint".
 patch = subprocess
 [report]
 # A ratchet, enforced by pytest --cov and `coverage report`: the measured

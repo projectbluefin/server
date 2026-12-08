@@ -1,5 +1,5 @@
 # Lint for every Python file in the repository: `just lint-python`, run by the
-# unit-tests workflow (docs/skills/ci-tooling.md, "Python lint").
+# unit-tests workflow (docs/skills/ci-conventions.md, "Python lint").
 
 # The lowest Python that runs these files: setup-python 3.15 in the unit-tests
 # and docs-checks workflows, and the ubuntu-26.04 runners' system python3 (3.14)

@@ -18,7 +18,7 @@ metadata:
 ## When NOT to Use
 
 - Workflow conventions in general (pins, permissions, secrets): see
-  [ci-tooling.md](ci-tooling.md).
+  [ci-conventions.md](ci-conventions.md).
 
 ## Core Process
 
@@ -72,7 +72,7 @@ group that `github-actions` enqueued gets no checks and sits until the
 timeout. Prow (`tide.merge_queue: auto` in the org config) therefore acts
 with `PROW_TOKEN`, passed as the `token` secret of the `prow` job in
 `prow.yml`: a classic PAT with the `repo` scope, the one exception to the
-PAT ban in [ci-tooling.md](ci-tooling.md). `label-sync` and `authorize`
+PAT ban in [ci-conventions.md](ci-conventions.md). `label-sync` and `authorize`
 keep `GITHUB_TOKEN`.
 
 - It is a repository secret, not an environment one: a job that calls a
