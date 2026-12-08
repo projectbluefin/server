@@ -1,6 +1,7 @@
 """Behaviour of .github/scripts/track-binaries.py.
 
-No network: urllib.request.urlopen is replaced by a fake upstream serving the
+No external network: except for the dropped-connection tests, which use a
+loopback server, urllib.request.urlopen is replaced by a fake upstream serving the
 release listings, checksum files and assets each test registers. The fixture
 repository mirrors the layout of the real include/, elements/, Justfile and
 workflow files; the last tests read the real files, without network, so a
