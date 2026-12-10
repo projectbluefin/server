@@ -49,6 +49,9 @@ install_tools() {
     local tarball="${RUNNER_TEMP:-/tmp}/helm.tar.gz"
     sudo apt-get update
     sudo apt-get install -y --no-install-recommends swtpm swtpm-tools xfsprogs zstd
+    # An upgrade in this install can restart systemd-udevd, which puts
+    # /dev/kvm back to 0660 after install-qemu-ovmf.sh opened it.
+    sudo chmod 666 /dev/kvm
     curl -fsSL --retry 3 -o "${tarball}" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
     echo "${HELM_SHA256}  ${tarball}" | sha256sum -c -
     sudo tar -xzf "${tarball}" -C /usr/local/bin --strip-components=1 linux-amd64/helm
