@@ -243,6 +243,27 @@ console_oauth() {
 	[ -r "${ROOT}${CONSOLE_OAUTH}/github-client-id" ] && [ -r "${ROOT}${CONSOLE_OAUTH}/github-client-secret" ]
 }
 
+# Export only the public CA certificate (never tls.key) so a non-root owner
+# can scp /run/bluefin/homelab-ca.crt to trust HTTPS without sudo.
+export_homelab_ca() {
+	local ca_file=${ROOT}/run/bluefin/homelab-ca.crt ca_tmp ca_pem
+	ca_pem=$(k -n cert-manager get secret homelab-ca -o 'jsonpath={.data.ca\.crt}' 2>/dev/null | base64 -d 2>/dev/null) || return 0
+	[[ -n "${ca_pem}" && "${ca_pem}" == *"BEGIN CERTIFICATE"* ]] || return 0
+	if ! mkdir -p "${ca_file%/*}"; then
+		warn "homelab-ca: could not write ${ca_file}"
+		return 0
+	fi
+	ca_tmp=$(mktemp "${ca_file}.XXXXXX") || {
+		warn "homelab-ca: could not write ${ca_file}"
+		return 0
+	}
+	if printf '%s\n' "${ca_pem}" >"${ca_tmp}" && chmod 0644 "${ca_tmp}" && mv -f "${ca_tmp}" "${ca_file}"; then
+		return 0
+	fi
+	rm -f "${ca_tmp}"
+	warn "homelab-ca: could not write ${ca_file}"
+}
+
 # After the Console applied: its address and login on the local and serial
 # consoles, next to the join passphrase and like it (a 0600 /run/issue.d
 # file agetty shows); never in the journal.
@@ -252,8 +273,9 @@ console_ready() {
 	if console_oauth && [ -z "${HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS:-}" ]; then
 		warn "kubestellar-console: GitHub sign-in without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS: any GitHub account past the login password can sign in"
 	fi
+	export_homelab_ca
 	password=$(k -n kubestellar-console get secret kubestellar-console-login -o 'jsonpath={.data.password}' 2>/dev/null | base64 -d 2>/dev/null) || password=
-	if ! mkdir -p "${issue%/*}" || ! (umask 077 && printf 'KubeStellar Console: https://kubestellar.%s (user admin, password %s)\nThe password: %s\n\n' \
+	if ! mkdir -p "${issue%/*}" || ! (umask 077 && printf 'KubeStellar Console: https://kubestellar.%s (user admin, password %s)\nThe password: %s\nCA certificate: /run/bluefin/homelab-ca.crt\n\n' \
 		"$(input DOMAIN)" "${password:-unknown}" "${read}" >"${issue}" && chmod 0600 "${issue}"); then
 		warn "kubestellar-console: could not show the login on the console"
 	fi

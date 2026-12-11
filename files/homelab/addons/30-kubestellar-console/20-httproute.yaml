@@ -22,6 +22,23 @@ spec:
   hostnames:
   - "kubestellar.${HOMELAB_DOMAIN}"
   rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /auth/
+    backendRefs:
+    - name: kubestellar-console
+      port: 8080
+    filters:
+    - type: RequestHeaderModifier
+      requestHeaderModifier:
+        remove:
+        - Authorization
+    - type: ResponseHeaderModifier
+      responseHeaderModifier:
+        set:
+        - name: Strict-Transport-Security
+          value: "max-age=31536000"
   - backendRefs:
     - name: kubestellar-console
       port: 8080
