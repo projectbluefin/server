@@ -147,6 +147,7 @@ class Upstream:
         self.files: dict[str, bytes] = {}
         self.status: dict[str, int] = {}
         self.flaky: dict[str, list[int]] = {}
+        self.headers: dict[str, dict[str, str]] = {}
         self.requests: list[urllib.request.Request] = []
 
     def urlopen(self, request, timeout=None):
@@ -160,7 +161,9 @@ class Upstream:
             raise urllib.error.HTTPError(request.full_url, self.status[request.full_url], "Error", Message(), None)
         if request.full_url not in self.files:
             raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
-        return io.BytesIO(self.files[request.full_url])
+        response = io.BytesIO(self.files[request.full_url])
+        response.headers = self.headers.get(request.full_url, {})  # type: ignore[attr-defined]
+        return response
 
     def asset(self, url: str, sums_url: str | None = None, name: str | None = None) -> str:
         data = f"payload of {url}".encode()
@@ -393,6 +396,44 @@ def test_oras_image_that_is_not_an_index_writes_nothing(repo, upstream):
     assert snapshot(repo) == before
 
 
+def test_oras_index_served_under_a_different_digest_writes_nothing(repo, upstream):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    digest = oras_image(upstream)
+    upstream.headers[ORAS_INDEX] = {"Docker-Content-Digest": f"sha256:{sha(b'another index')}"}
+    before = snapshot(repo)
+
+    with pytest.raises(track.TrackError, match=f"Docker-Content-Digest sha256:{sha(b'another index')}, but the manifest hashes to sha256:{digest}"):
+        track.apply(repo, "oras", "1.3.5")
+
+    assert snapshot(repo) == before
+
+
+def test_oras_index_served_under_its_own_digest_is_pinned(repo, upstream):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    digest = oras_image(upstream)
+    upstream.headers[ORAS_INDEX] = {"Docker-Content-Digest": f"sha256:{digest}"}
+
+    track.apply(repo, "oras", "1.3.5")
+
+    assert f"ghcr.io/oras-project/oras:v1.3.5@sha256:{digest}\"" in (repo / "Justfile").read_text()
+
+
+def test_oras_registry_without_an_anonymous_token_writes_nothing(repo, upstream):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    oras_image(upstream)
+    upstream.files[ORAS_TOKEN] = json.dumps({"errors": [{"code": "DENIED"}]}).encode()
+    before = snapshot(repo)
+
+    with pytest.raises(track.TrackError, match="no anonymous pull token for oras-project/oras"):
+        track.apply(repo, "oras", "1.3.5")
+
+    assert snapshot(repo) == before
+    assert ORAS_INDEX not in [r.full_url for r in upstream.requests]
+
+
 def test_oras_pins_that_disagree_are_refused(repo, upstream):
     (repo / "Justfile").write_text(
         f'export oras_image := env("ORAS_IMAGE", "ghcr.io/oras-project/oras:v1.3.3@sha256:{OLD["oras-image"]}")\n'
@@ -418,6 +459,25 @@ def test_checksum_file_that_omits_the_asset_is_refused(repo, upstream):
     upstream.files[CONTAINERD + ".sha256sum"] = f"{sha(b'x')}  containerd-2.1.9-linux-amd64.tar.gz\n".encode()
     with pytest.raises(track.TrackError, match="lists 0 sha256 for containerd-static-2.1.9-linux-amd64.tar.gz"):
         track.apply(repo, "containerd", "2.1.9")
+
+
+@pytest.mark.parametrize(
+    "sums",
+    [
+        "<html><body>Release asset not found</body></html>\n",
+        f"{sha(b'a')}\n{sha(b'b')}\n",
+    ],
+    ids=["no-digest", "two-bare-digests"],
+)
+def test_checksum_file_without_one_digest_writes_nothing(repo, upstream, sums):
+    upstream.asset(CONTAINERD)
+    upstream.files[CONTAINERD + ".sha256sum"] = sums.encode()
+    before = snapshot(repo)
+
+    with pytest.raises(track.TrackError, match="is not a sha256 checksum file for containerd-static-2.1.9-linux-amd64.tar.gz"):
+        track.apply(repo, "containerd", "2.1.9")
+
+    assert snapshot(repo) == before
 
 
 def test_apply_is_a_no_op_when_the_pin_is_already_newest(repo, upstream, capsys):
