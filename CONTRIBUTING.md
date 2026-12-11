@@ -30,7 +30,7 @@ Pull requests merge through Prow (`.github/workflows/prow.yml`), not the merge b
 - Use `/hold` to block merging and `/hold cancel` to release it. Add a `/kind` label to classify the PR.
 - `OWNERS` is generated from `projectbluefin/.project`'s `maintainers.yaml` by its `sync-owners.yml`
   workflow. Do not edit it here: change `maintainers.yaml` in `projectbluefin/.project`.
-- See [`docs/skills/ci-tooling.md`](docs/skills/ci-tooling.md) ("Workflow Structure") for the Prow jobs.
+- See [`docs/skills/ci-conventions.md`](docs/skills/ci-conventions.md) ("Workflow Structure") for the Prow jobs.
 - Who sets each label (Prow, the hive, Renovate or a person) and what reads it is in the "Labels" table of
   [`docs/skills/ci-tooling.md`](docs/skills/ci-tooling.md).
 

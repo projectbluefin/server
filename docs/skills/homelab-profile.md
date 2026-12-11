@@ -249,4 +249,4 @@ installer, which installs kubeadm only.
   the Console's Service (NetworkPolicy), and the login is on the console,
   not in the journal. Needs guest internet.
 - `just dogfood-homelab-installer`: the same from the USB installer's Homelab
-  entries, offline installs ([usb-installer.md](usb-installer.md)).
+  entries, offline installs ([usb-installer-provisioning.md](usb-installer-provisioning.md)).
