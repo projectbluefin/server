@@ -1,0 +1,93 @@
+"""Contract for Quadlet and rootless user units in the Podman sysext."""
+
+import os
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PODMAN_FILES = ROOT / "files" / "runtimes" / "podman"
+RUNTIME_BST = ROOT / "elements" / "runtimes" / "podman-runtime.bst"
+SYSEXT_BST = ROOT / "elements" / "runtimes" / "podman-sysext.bst"
+
+NEW_USER_UNITS = (
+    "podman-auto-update.service",
+    "podman-auto-update.timer",
+    "podman-clean-transient.service",
+    "podman-kube@.service",
+    "podman-restart.service",
+    "podman-user-wait-network-online.service",
+)
+
+
+def test_podman_runtime_stages_quadlet():
+    text = RUNTIME_BST.read_text(encoding="utf-8")
+    assert "quadlet" in text
+    assert 'install -m0755 "/podman%{libexecdir}/podman/$b" "$root/libexec/podman/$b"' in text
+
+
+def test_podman_sysext_installs_user_units_and_generator():
+    text = SYSEXT_BST.read_text(encoding="utf-8")
+    for unit in NEW_USER_UNITS:
+        assert f"sysext-src/{unit}" in text
+    assert '"$lib/systemd/user/"' in text
+    assert 'install -m0755 sysext-src/podman-user-generator "$lib/systemd/user-generators/podman-user-generator"' in text
+
+
+def test_user_units_invoke_private_podman_wrapper():
+    for unit in NEW_USER_UNITS:
+        text = (PODMAN_FILES / unit).read_text(encoding="utf-8")
+        assert "/usr/bin/podman" not in text, f"{unit} must not reference /usr/bin/podman"
+        if unit.endswith(".service") and unit != "podman-user-wait-network-online.service":
+            assert "/usr/lib/bluefin/podman/podman" in text
+
+
+def test_preset_disables_all_non_template_podman_user_units():
+    preset = (PODMAN_FILES / "80-bluefin-podman.preset").read_text(encoding="utf-8").splitlines()
+    for unit in (
+        "bluefin-podman.socket",
+        "bluefin-podman.service",
+        "podman-auto-update.timer",
+        "podman-auto-update.service",
+        "podman-clean-transient.service",
+        "podman-restart.service",
+    ):
+        assert f"disable {unit}" in preset
+
+
+def test_podman_user_generator_rewrites_podman_binary_path(tmp_path: Path):
+    fake_quadlet = tmp_path / "quadlet"
+    fake_quadlet.write_text(
+        """#!/bin/sh
+set -eu
+[ "$1" = "-user" ]
+out="$2"
+cat > "$out/demo.service" <<'EOF'
+[Service]
+ExecStartPre=/usr/bin/podman image exists alpine
+ExecStart=/usr/bin/podman run --rm alpine
+ExecStop=/usr/bin/podman stop -t 10 demo
+EOF
+""",
+        encoding="utf-8",
+    )
+    fake_quadlet.chmod(0o755)
+
+    out_dir = tmp_path / "out"
+    early_dir = tmp_path / "early"
+    late_dir = tmp_path / "late"
+    for d in (out_dir, early_dir, late_dir):
+        d.mkdir()
+
+    env = os.environ.copy()
+    env["BLUEFIN_PODMAN_QUADLET"] = str(fake_quadlet)
+    subprocess.run(
+        [str(PODMAN_FILES / "podman-user-generator"), str(out_dir), str(early_dir), str(late_dir)],
+        env=env,
+        check=True,
+    )
+
+    generated = (out_dir / "demo.service").read_text(encoding="utf-8")
+    assert "/usr/bin/podman" not in generated
+    assert "ExecStartPre=/usr/lib/bluefin/podman/podman image exists alpine" in generated
+    assert "ExecStart=/usr/lib/bluefin/podman/podman run --rm alpine" in generated
+    assert "ExecStop=/usr/lib/bluefin/podman/podman stop -t 10 demo" in generated
