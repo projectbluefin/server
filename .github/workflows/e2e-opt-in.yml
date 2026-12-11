@@ -87,6 +87,24 @@ jobs:
       - name: Install the scenarios' other host tools
         run: bash scripts/ci/e2e-opt-in.sh --install-tools
 
+      # install-qemu-ovmf.sh opens /dev/kvm with a chmod, but the next step's
+      # apt-get upgrades libzstd1 on ubuntu-26.04 20261129, and needrestart
+      # then restarts systemd-udevd, which puts /dev/kvm back to 0660
+      # root:kvm: every guest failed with "Could not access KVM kernel module:
+      # Permission denied" (#692). A udev rule keeps the mode across later
+      # udev events. This lives here, not in the scripts, because the job runs
+      # the release tag's copy of them.
+      - name: Keep /dev/kvm usable
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "::error::/dev/kvm is not read-writable for $(id -un)"; exit 1; }
+
       - name: End to end (${{ matrix.scenario }})
         env:
           SCENARIO: ${{ matrix.scenario }}
