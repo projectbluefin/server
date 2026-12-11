@@ -35,8 +35,9 @@ def program() -> str:
     return match[1]
 
 
-def finalize(doc: dict) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["jq", "--arg", "created", "2011-11-11T11:11:11Z", program()],
+def finalize(doc: dict, fsdk_version: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["jq", "--arg", "created", "2011-11-11T11:11:11Z",
+                           "--arg", "fsdk_version", fsdk_version, program()],
                           input=json.dumps(doc), capture_output=True, text=True)
 
 
@@ -109,3 +110,28 @@ def test_identical_copies_collapse_to_one() -> None:
     out = json.loads(result.stdout)["packages"]
     assert out == [package("SPDXRef-a-0", "1"), package("SPDXRef-b-0", "3")]
     assert len({p["SPDXID"] for p in out}) == len(out)
+
+
+def test_fsdk_junction_release_is_listed_and_described() -> None:
+    doc = {"SPDXID": "SPDXRef-DOCUMENT", "packages": [package("SPDXRef-a-0")],
+           "relationships": [describes("SPDXRef-a-0")]}
+    result = finalize(doc, "26.08.3")
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    (fsdk,) = [p for p in out["packages"] if p["SPDXID"] == "SPDXRef-freedesktop-sdk.bst-0"]
+    assert fsdk == {
+        "SPDXID": "SPDXRef-freedesktop-sdk.bst-0", "filesAnalyzed": False, "name": "freedesktop-sdk",
+        "downloadLocation": "https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git",
+        "versionInfo": "26.08.3", "sourceInfo": "git_repo",
+        "externalRefs": [{"referenceCategory": "OTHER", "referenceType": "bst-element",
+                          "referenceLocator": "freedesktop-sdk.bst"}]}
+    assert describes("SPDXRef-freedesktop-sdk.bst-0") in out["relationships"]
+
+
+def test_fsdk_version_is_parsed_from_the_pinned_junction_ref() -> None:
+    (command,) = [c for c in yaml.safe_load(IMAGE.read_text(encoding="utf-8"))["config"]["commands"]
+                  if "/sbom/bluefin-server.spdx.json" in c]
+    assert "/fsdk-junction/freedesktop-sdk.bst" in command
+    assert "exit 1" in command
+    ref = re.search(r"^\s*ref:\s*(\S+)", (ROOT / "elements" / "freedesktop-sdk.bst").read_text(), re.M)
+    assert ref and re.match(r"freedesktop-sdk-(\d+\.\d+(?:\.\d+)?)", ref[1])
