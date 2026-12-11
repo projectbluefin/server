@@ -552,6 +552,7 @@ jobs:
             dist/dogfood-installer/*.log
             dist/dogfood-installer-*/*.log
             dist/dogfood-installer-console-failure/*.failure.screen.txt
+            dist/dogfood-installer-console*/*.boot-menu-*.ppm
             dist/installer-artifact-identity.txt
           if-no-files-found: ignore
           retention-days: 7
