@@ -3,6 +3,8 @@ name: Warm BuildStream cache
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "30 3 * * *"
   workflow_dispatch:
 
 # A seed must not occupy build.yml's serialized release queue.
@@ -20,7 +22,7 @@ jobs:
     # CASD_CLIENT_KEY lives in this environment, which only main may use.
     environment: bst-cache
     runs-on: ubuntu-26.04
-    timeout-minutes: 240
+    timeout-minutes: 360
     permissions:
       contents: read
     steps:
@@ -37,7 +39,7 @@ jobs:
       - name: Set up runner disk space
         run: bash scripts/ci-runner-disk.sh
 
-      - name: Build and push shared SDK and Brew outputs
+      - name: Build and push shared SDK, userspace, and runtime outputs
         id: seed
         env:
           CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}

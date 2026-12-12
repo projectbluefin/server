@@ -199,10 +199,42 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
             "nvidia/nvidia-open-595.bst",
         }),
         ("shared", {
+            "base/base-stack.bst",
             "freedesktop-sdk.bst:components/go.bst",
             "freedesktop-sdk.bst:bootstrap/build/gcc-stage2.bst",
             "freedesktop-sdk.bst:components/ruby.bst",
             "freedesktop-sdk.bst:components/_private/systemd-base.bst",
+            "freedesktop-sdk.bst:components/systemd.bst",
+            "freedesktop-sdk.bst:components/dbus.bst",
+            "freedesktop-sdk.bst:components/dbus-broker.bst",
+            "freedesktop-sdk.bst:components/openssh-systemd.bst",
+            "freedesktop-sdk.bst:components/cryptsetup.bst",
+            "freedesktop-sdk.bst:components/lvm2.bst",
+            "freedesktop-sdk.bst:components/tpm2-tss.bst",
+            "freedesktop-sdk.bst:components/open-iscsi.bst",
+            "freedesktop-sdk.bst:components/sudo.bst",
+            "freedesktop-sdk.bst:components/xfsprogs.bst",
+            "freedesktop-sdk.bst:components/e2fsprogs.bst",
+            "freedesktop-sdk.bst:components/dosfstools.bst",
+            "freedesktop-sdk.bst:components/erofs-utils.bst",
+            "freedesktop-sdk.bst:components/fakecap.bst",
+            "freedesktop-sdk.bst:components/gnupg.bst",
+            "freedesktop-sdk.bst:components/jq.bst",
+            "freedesktop-sdk.bst:components/git.bst",
+            "freedesktop-sdk.bst:components/util-linux-full.bst",
+            "freedesktop-sdk.bst:components/iproute2.bst",
+            "freedesktop-sdk.bst:components/curl.bst",
+            "freedesktop-sdk.bst:components/libarchive.bst",
+            "freedesktop-sdk.bst:components/mtools.bst",
+            "bluefin-server/nfs-utils.bst",
+            "bluefin-server/rpcbind.bst",
+            "bluefin-server/os-host.bst",
+            "homebrew/seed.bst",
+            "runtimes/podman-runtime.bst",
+            "runtimes/docker-bin.bst",
+            "kubeadm/kubeadm-bin.bst",
+            "oci/k0s-sysext.bst",
+            "oci/nvidia-container-toolkit-sysext.bst",
         }),
     ],
 )
@@ -221,7 +253,7 @@ def test_seed_pushes_with_the_client_certificate(
     assert build.deps is None, "normal builds must reuse cached parents, not reconstruct bootstrap ancestors"
     assert set(build.elements) == targets
     push = parser.parse_args((log / "pushed").read_text().split()[3:])
-    assert push.deps == "none", "selected publication must not require absent build-only ancestors"
+    assert push.deps == "run", "runtime dependencies are mirrored without requiring absent build-only ancestors"
     assert set(push.elements) == targets
     if variant == "shared":
         assert not staged(checkout)

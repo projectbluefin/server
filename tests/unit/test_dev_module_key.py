@@ -138,7 +138,7 @@ def test_release_builds_check_their_keys_after_staging_them() -> None:
 def test_kernel_seeders_are_release_only_and_have_no_signing_keys() -> None:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "cache-warm.yml").read_text())
     triggers = workflow.get("on", workflow.get(True))
-    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert set(triggers) == {"push", "schedule", "workflow_dispatch"}
     assert triggers["push"] == {"branches": ["main"]}
     jobs = workflow["jobs"]
     assert jobs["sdk-cache"]["if"] == "github.ref == 'refs/heads/main'"
