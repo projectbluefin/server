@@ -183,12 +183,14 @@ one of these environments is refused before its first step.
 | Environment | Secrets | Jobs |
 |---|---|---|
 | `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build`, only when `changes` says `release=true` |
-| `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repository variable) | `sdk-cache`, `kernel-cache` in `cache-warm.yml` (main only) |
+| `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repository variable) | `sdk-cache`, `kernel-cache` in `cache-warm.yml` (`main` only), and `build` in `build.yml` on `merge_group` (`gh-readonly-queue/main/*`) |
 | `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries`' `propose` |
 
 `build` serves releases and every other build, so it names the environment
-with `${{ needs.changes.outputs.release == 'true' && 'release' || '' }}`: an
-empty name means no environment, which is how pull requests, the nightly
+with `${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}`:
+`merge_group` builds use `bst-cache` to push key-free shared and dev-kernel
+outputs, while pull requests and the nightly build run with an empty
+environment name (no secrets).
 build and branch dispatches run. Inside the job, the `&& secrets.X || ''`
 gates stay as a second layer. `release` publishes with `github.token` alone
 and names no environment. `tests/unit/test_release_workflow.py` fails if a
