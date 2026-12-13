@@ -73,11 +73,14 @@ def test_no_checkout_persists_credentials() -> None:
 
 
 def test_signing_secrets_only_reach_main_only_environments() -> None:
-    # `release` and `bst-cache` accept only main; any other run asking for
-    # them is refused before its first step. Non-release builds get no
-    # environment at all, and the secrets stay gated inside the job too.
+    # `release` accepts only main; `bst-cache` accepts main and
+    # `gh-readonly-queue/main/*` (merge_group). Pull requests and nightly runs
+    # get no environment at all, and signing secrets stay gated on release==true.
     build = JOBS["build"]
-    assert build["environment"] == "${{ needs.changes.outputs.release == 'true' && 'release' || '' }}"
+    assert build["environment"] == (
+        "${{ needs.changes.outputs.release == 'true' && 'release' "
+        "|| (github.event_name == 'merge_group' && 'bst-cache' || '') }}"
+    )
     install = next(s for s in build["steps"] if s.get("name") == "Install signing keys")
     for secret in ("BOOT_KEYS_TARBALL", "SYSUPDATE_SIGNING_KEY"):
         assert install["env"][secret] == f"${{{{ needs.changes.outputs.release == 'true' && secrets.{secret} || '' }}}}"
