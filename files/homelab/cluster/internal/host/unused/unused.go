@@ -38,16 +38,22 @@ func Migrate(h *sys.Host, _ []string) int {
 		}
 	}
 	if failed {
-		// No stamp: try again next boot.
-		return 1
+		// No stamp: try again next boot. Exit 0 despite the failure: this
+		// runs on the first (boot-counted) boot into the new image, and a
+		// failed unit fails systemd-boot-check-no-failures, so the update
+		// is never blessed and systemd-boot rolls it back. The per-unit
+		// failures above are already logged; the missing stamp is the retry.
+		return 0
 	}
 	if err := sys.MkdirP(sys.Dir(stamp)); err != nil {
 		h.Eprintf("bluefin-disable-unused-migrate: %v\n", err)
-		return 1
+		// Exit 0 for the same boot-gate reason as above; no stamp, so the
+		// next boot retries.
+		return 0
 	}
 	if err := sys.Truncate(stamp); err != nil {
 		h.Eprintf("bluefin-disable-unused-migrate: %v\n", err)
-		return 1
+		return 0
 	}
 	h.Printf("bluefin-disable-unused-migrate: applied the preset to %d unit(s)\n", len(Units))
 	return 0
