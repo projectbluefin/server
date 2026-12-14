@@ -4,10 +4,14 @@ quadlet="${BLUEFIN_PODMAN_QUADLET:-/usr/lib/bluefin/podman/libexec/podman/quadle
 podman="/usr/lib/bluefin/podman/podman"
 if [ "$#" -ge 1 ] && [ -d "$1" ]; then
     out_dir="$1"
-    "$quadlet" -user "$@"
+    # Quadlet can exit non-zero after one bad unit while still writing the
+    # good ones; rewrite those, then propagate the failure.
+    rc=0
+    "$quadlet" -user "$@" || rc=$?
     find "$out_dir" -maxdepth 2 -type f -exec \
-        sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' {} +
+        sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' {} +
+    exit "$rc"
 else
     "$quadlet" -user "$@" | \
-        sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#'
+        sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#'
 fi
