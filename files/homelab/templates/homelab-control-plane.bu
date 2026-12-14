@@ -172,7 +172,8 @@ storage:
 
           # Add-ons are exposed on the homelab Gateway by host name: argo.<domain>,
           # mcp.<domain>, kubestellar.<domain>, over HTTPS (port 80 redirects) with a
-          # certificate from the homelab CA. Trust that CA once on your devices
+          # certificate from the homelab CA unless HOMELAB_GATEWAY_ISSUER names another
+          # issuer. Trust that CA once on your devices
           # (`kubectl -n cert-manager get secret homelab-ca -o
           # jsonpath='{.data.ca\.crt}' | base64 -d`), and point those names (or a
           # wildcard) at the Gateway's address.
