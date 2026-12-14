@@ -109,7 +109,7 @@ By default the certificate (`homelab-tls` in `envoy-gateway-system`, for
 ClusterIssuer: a self-signed CA that cert-manager creates once (ten years)
 and keeps in `cert-manager/homelab-ca`; the leaf renews by itself and Envoy
 picks it up. To sign it with a ClusterIssuer of your own, set
-`HOMELAB_GATEWAY_ISSUER` (below). Trust that CA once per device:
+`HOMELAB_GATEWAY_ISSUER` (below). With the default, trust `homelab-ca` once per device:
 
 ```bash
 kubectl -n cert-manager get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
@@ -128,11 +128,12 @@ that means DNS-01, and an ACME issuer publishes `argo.`, `mcp.` and
 why the Gateway does not use the bundled `acme`
 ClusterIssuer by default: its HTTP-01 needs every name reachable from the
 internet, which a LAN domain such as `home.arpa` never is, and a certificate
-that cannot be issued would leave the add-ons unreachable. While issuance
-from the named issuer is pending (or failing), the certificate already in
-`homelab-tls` keeps being served. `HOMELAB_CERT_MANAGER=no` does the same:
-the `https` listener has no certificate, and the applier warns for every
-add-on it applies behind it.
+that cannot be issued would leave the add-ons unreachable;
+`HOMELAB_CERT_MANAGER=no` does the same: the `https` listener has no
+certificate, and the applier warns for every add-on it applies behind it.
+While issuance from the named issuer is pending (or failing), the
+certificate already in `homelab-tls` keeps being served (on a fresh node
+there is none yet).
 
 **KubeStellar Console sign-in.** Without a GitHub OAuth app, the Console's
 `GET /auth/github` signs in as its built-in admin (`dev-user`; upstream
