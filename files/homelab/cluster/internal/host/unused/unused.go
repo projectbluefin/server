@@ -29,7 +29,18 @@ func Migrate(h *sys.Host, _ []string) int {
 	failed := false
 	for _, unit := range Units {
 		// If the unit file is not installed on this image version, nothing to disable.
-		if h.Exec(systemctl, "list-unit-files", "--no-legend", unit) != 0 {
+		// Decide from stdout, not the exit status: whether a missing unit
+		// makes list-unit-files exit non-zero varies by systemd version, and
+		// an exit-0 call with no output must not fall through to preset,
+		// which would fail and retry on every boot. A unit line means the
+		// unit is installed; no output means it is not, whatever the code.
+		out, code := h.Output(true, systemctl, "list-unit-files", "--no-legend", unit)
+		if sys.TrimSpace(out) == "" {
+			if code != 0 {
+				h.Eprintf("bluefin-disable-unused-migrate: systemctl list-unit-files --no-legend %s exited %d with no output; treating %s as not installed\n", unit, code, unit)
+			} else {
+				h.Eprintf("bluefin-disable-unused-migrate: systemctl list-unit-files --no-legend %s returned no output; treating %s as not installed\n", unit, unit)
+			}
 			continue
 		}
 		if h.Exec(systemctl, "preset", "--now", unit) != 0 {
