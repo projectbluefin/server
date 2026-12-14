@@ -59,7 +59,7 @@ def test_a_command_that_fails_twice_then_works_succeeds(tmp_path: Path) -> None:
 def test_a_command_that_keeps_failing_fails_with_its_own_status(tmp_path: Path) -> None:
     result = retry("sh", "-c", "exit 7", tmp=tmp_path)
     assert result.returncode == 7
-    assert "::error::sh failed after 3 attempts (exit 7)" in result.stderr
+    assert "::error::sh -c exit 7 failed after 3 attempts (exit 7)" in result.stderr
 
 
 def test_the_attempt_count_can_be_set(tmp_path: Path) -> None:

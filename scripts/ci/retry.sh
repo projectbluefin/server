@@ -29,7 +29,7 @@ while true; do
     "$@" || rc=$?
     [ "${rc}" -ne 0 ] || exit 0
     if [ "${n}" -ge "${attempts}" ]; then
-        echo "::error::$1 failed after ${attempts} attempts (exit ${rc})" >&2
+        echo "::error::$* failed after ${attempts} attempts (exit ${rc})" >&2
         exit "${rc}"
     fi
     echo "::warning title=Retrying::$* failed (exit ${rc}), attempt ${n} of ${attempts}" >&2
