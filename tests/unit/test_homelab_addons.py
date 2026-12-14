@@ -451,12 +451,34 @@ def test_envoy_patch_policy_switch_is_wired_through_the_controller_config() -> N
     # extensionApis: {} disabled and bluefin-homelab-apply reseeded every
     # boot. The controller config must carry the placeholder, the applier
     # must define it from HOMELAB_ENVOY_PATCH_POLICY (default false, like
-    # MCP_READ_ONLY), and the render script's patch must reproduce it.
+    # MCP_READ_ONLY), the render script's patch must reproduce it, and the
+    # gateway Deployment must carry the reloader annotation so flipping
+    # the switch rolls the controller (which reads its config only at
+    # start), like patch_mcp does for read_only.
     path = HOMELAB / "manifests" / "40-envoy-gateway" / "10-envoy-gateway.yaml"
     config_map = next(d for d in docs(path)
                       if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config")
     gateway = yaml.safe_load(config_map["data"]["envoy-gateway.yaml"])
     assert gateway["extensionApis"] == {"enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}"}
+    deployment = next(d for d in docs(path)
+                      if d["kind"] == "Deployment" and d["metadata"]["name"] == "envoy-gateway")
+    assert deployment["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
+    # The render patch reproduces both on a synthetic upstream-shaped pair.
+    spec = importlib.util.spec_from_file_location(
+        "render_homelab_manifests_addons", ROOT / "scripts" / "render-homelab-manifests.py")
+    assert spec and spec.loader
+    render = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = render
+    spec.loader.exec_module(render)
+    synthetic = [
+        {"kind": "ConfigMap", "metadata": {"name": "envoy-gateway-config"},
+         "data": {"envoy-gateway.yaml": yaml.safe_dump({"extensionApis": {}})} },
+        {"kind": "Deployment", "metadata": {"name": "envoy-gateway"}},
+    ]
+    patched = render.patch_envoy_gateway(synthetic)
+    patched_gateway = yaml.safe_load(patched[0]["data"]["envoy-gateway.yaml"])
+    assert patched_gateway["extensionApis"] == {"enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}"}
+    assert patched[1]["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
     applier = APPLIER.read_text()
     assert "[ENVOY_PATCH_POLICY]='^(true|false)$'" in applier
     assert "enabled HOMELAB_ENVOY_PATCH_POLICY off" in applier
@@ -464,7 +486,7 @@ def test_envoy_patch_policy_switch_is_wired_through_the_controller_config() -> N
 
 def test_homelab_conf_documents_the_addon_keys() -> None:
     example = EXAMPLE.read_text()
-    for key in ("DOMAIN", "ARGO_WORKFLOWS", "MCP_READ_WRITE", "KUBESTELLAR_FULL",
+    for key in ("DOMAIN", "ARGO_WORKFLOWS", "MCP_READ_WRITE", "ENVOY_PATCH_POLICY", "KUBESTELLAR_FULL",
                 "KUBESTELLAR_CONSOLE_ALLOWED_LOGINS", "KUBESTELLAR_CONSOLE_ADMIN_LOGINS"):
         assert f"#HOMELAB_{key}=" in example, key
     assert "/etc/bluefin/homelab.d/kubestellar-console/github-client-id" in example

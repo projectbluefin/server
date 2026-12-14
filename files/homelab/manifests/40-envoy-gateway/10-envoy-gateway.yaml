@@ -422,6 +422,8 @@ metadata:
     app.kubernetes.io/instance: eg
     app.kubernetes.io/version: v1.9.2
     app.kubernetes.io/managed-by: Helm
+  annotations:
+    reloader.stakater.com/auto: 'true'
 spec:
   replicas: 1
   selector:

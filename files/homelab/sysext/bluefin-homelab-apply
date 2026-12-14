@@ -175,8 +175,6 @@ substitutions() {
 input() {
 	local var=HOMELAB_$1 value
 	case $1 in
-	# Both follow the HOMELAB_MCP_READ_WRITE switch: the MCP server is
-	# read-only and its client's write grant absent unless it is on.
 	# EnvoyPatchPolicy stays off unless HOMELAB_ENVOY_PATCH_POLICY=yes
 	# (#770); always defined so the envoy-gateway-config placeholder is
 	# filled (false) rather than the file being skipped.
@@ -184,6 +182,8 @@ input() {
 		if enabled HOMELAB_ENVOY_PATCH_POLICY off >&2; then echo true; else echo false; fi
 		return 0
 		;;
+	# Both follow the HOMELAB_MCP_READ_WRITE switch: the MCP server is
+	# read-only and its client's write grant absent unless it is on.
 	MCP_READ_ONLY)
 		if enabled HOMELAB_MCP_READ_WRITE off >&2; then echo false; else echo true; fi
 		return 0

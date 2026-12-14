@@ -88,6 +88,11 @@
 # mcp-client gets the "edit" ClusterRole.
 #HOMELAB_MCP_READ_WRITE=yes
 
+# Envoy Gateway: EnvoyPatchPolicy stays disabled, which HTTP/3 (QUIC)
+# listeners need for prefer_gro; yes enables
+# extensionApis.enableEnvoyPatchPolicy in the gateway controller config.
+#HOMELAB_ENVOY_PATCH_POLICY=yes
+
 # KubeStellar Console (kubestellar sysext) at https://kubestellar.<domain>:
 # its sign-in asks for the login password (user admin; shown on the
 # console, or `kubectl -n kubestellar-console get secret

@@ -494,6 +494,12 @@ def patch_envoy_gateway(docs: list[dict]) -> list[dict]:
                 "enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}",
             }
             d["data"]["envoy-gateway.yaml"] = yaml.safe_dump(gateway, sort_keys=False)
+        if d["kind"] == "Deployment" and d["metadata"]["name"] == "envoy-gateway":
+            # The controller reads its config only at start; reloader rolls
+            # it when the applier flips enableEnvoyPatchPolicy, so the
+            # switch takes effect without a manual restart (patch_mcp does
+            # the same for read_only).
+            d["metadata"].setdefault("annotations", {})["reloader.stakater.com/auto"] = "true"
     return docs
 
 
