@@ -65,6 +65,15 @@ def test_the_matrix_runs_every_bucket() -> None:
     assert run["env"] == {"RELEASE": "${{ needs.changes.outputs.release }}", "SCENARIO": "${{ matrix.scenario }}"}
 
 
+def test_install_script_persists_kvm_access_with_a_udev_rule() -> None:
+    # A chmod 666 is undone by the next udevd restart; the shared install
+    # script must carry the durable 99-kvm4all rule instead (#781).
+    script_text = (ROOT / "scripts" / "ci" / "install-qemu-ovmf.sh").read_text(encoding="utf-8")
+    assert "99-kvm4all.rules" in script_text
+    assert "udevadm trigger --name-match=kvm" in script_text
+    assert "chmod 666 /dev/kvm" not in script_text
+
+
 def test_qemu_and_ovmf_come_from_the_one_install_script() -> None:
     assert "apt-get" not in str(JOB["steps"]) and "OVMF_RPM" not in BUILD_YML
     users = [name for name, job in JOBS.items()
