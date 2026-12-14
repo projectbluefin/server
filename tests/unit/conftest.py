@@ -74,6 +74,7 @@ HOST_HELPERS = (
     "repair-etc-modes",
     "sysext-fetch",
     "sysext-modules",
+    "sysupdate-migrate",
     "update-pending",
     "update-status",
     "update-status-migrate",

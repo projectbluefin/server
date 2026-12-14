@@ -22,6 +22,7 @@ import (
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/kube"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sysextfetch"
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sysupdatemigrate"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatepending"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatestatus"
 )
@@ -49,6 +50,7 @@ var helpers = map[string]command{
 	"repair-etc-modes":      etcmodes.Main,
 	"sysext-fetch":          sysextfetch.Main,
 	"sysext-modules":        kmods.Main,
+	"sysupdate-migrate":     sysupdatemigrate.Main,
 	"update-pending":        updatepending.Main,
 	"update-status":         updatestatus.Main,
 	"update-status-migrate": updatestatus.Migrate,

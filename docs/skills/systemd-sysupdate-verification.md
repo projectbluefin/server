@@ -4,7 +4,7 @@ description: Configure and operate GPG signature verification for Bluefin Server
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-10-17"
+  last_updated: "2026-12-14"
   context7-sources:
     - /systemd/systemd
 ---
@@ -67,9 +67,23 @@ the same names
 (`files/os/sysupdate.d/<name>.feature` and `3N-<name>.transfer`), enabled per
 node with `updatectl enable zfs` or a drop-in such as
 `/etc/sysupdate.d/zfs.feature.d/enable.conf` containing `[Feature] Enabled=true`.
-`bluefin-sysupdate-migrate` renames that drop-in directory to
-`zfs.feature.d.disabled` when the release stops shipping the feature, and
-restores it when a later release ships the feature again.
+`bluefin-sysupdate-migrate` (the `sysupdate-migrate` command of the shared
+`bluefin-host` binary, linked at `/usr/libexec/bluefin-sysupdate-migrate`)
+renames that drop-in directory to `zfs.feature.d.disabled` when the release
+stops shipping the feature, and restores it when a later release ships the
+feature again. It runs at boot and as an `ExecStartPre` of
+`systemd-sysupdate.service`, and trusts a manifest only after `gpgv` verifies
+`SHA256SUMS.gpg` against the same import keyring; an unreachable or
+unverifiable manifest leaves features alone. A direct
+`systemd-sysupdate update` or `updatectl update` bypasses both paths.
+
+A node already stalled before it carried the helper cannot install an image
+containing it, so recover it once by hand, then update normally:
+
+```bash
+sudo mv /etc/sysupdate.d/homebrew.feature.d /etc/sysupdate.d/homebrew.feature.d.disabled
+sudo systemctl start systemd-sysupdate.service
+```
 The k0s and NVIDIA Container Toolkit sysexts stay separate components
 (`files/os/sysupdate.k0s.d/`, `files/os/sysupdate.nvidia-container-toolkit.d/`;
 `systemd-sysupdate --component=<name> update`) with their own version axes.

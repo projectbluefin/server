@@ -7,25 +7,40 @@ systemd-sysupdate requires every enabled feature to be provided by a remote
 transfer set, that stale drop-in makes it report "No update needed" and the
 node silently stops updating (issue #688).
 
-These tests pin the shipped fix:
+These tests pin the shipped fix's packaging and wiring:
 
-* the ``bluefin-sysupdate-migrate`` helper exists, is executable, and lives at
-  ``/usr/bin/bluefin-sysupdate-migrate`` in the image
+* the helper is the ``sysupdate-migrate`` command of the shared
+  ``bluefin-host`` Go binary (``internal/host/sysupdatemigrate``), linked as
+  ``/usr/libexec/bluefin-sysupdate-migrate`` -- not a standalone script
 * the one-shot unit runs ahead of the update path (before the timer and the
   update unit itself) and is enabled by a /usr wants symlink
 * the ``systemd-sysupdate.service`` drop-in runs the helper as
-  ``ExecStartPre`` so every update -- timer- or hand-triggered -- is covered
-* the helper archives an enabled feature the release no longer ships, keeps a
-  feature a transfer still provides, is idempotent, and is a no-op when there
-  is nothing to do
+  ``ExecStartPre`` so timer-triggered updates (and ``systemctl start
+  systemd-sysupdate.service``) are covered; a direct
+  ``systemd-sysupdate update`` or ``updatectl update`` bypasses it
+
+The helper's behaviour (archiving, restoring, idempotence, offline and
+unverified-manifest handling) is covered by the Go tests in
+``internal/host/sysupdatemigrate/sysupdatemigrate_test.go``.
 """
 
-import os
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "files" / "os" / "sysupdate-migrate" / "bluefin-sysupdate-migrate"
+GO_PACKAGE = (
+    ROOT
+    / "files"
+    / "homelab"
+    / "cluster"
+    / "internal"
+    / "host"
+    / "sysupdatemigrate"
+    / "sysupdatemigrate.go"
+)
+HOST_MAIN = (
+    ROOT / "files" / "homelab" / "cluster" / "cmd" / "bluefin-host" / "main.go"
+)
+OS_HOST = ROOT / "elements" / "bluefin-server" / "os-host.bst"
 SERVICE = (
     ROOT / "files" / "os" / "systemd" / "system" / "bluefin-sysupdate-migrate.service"
 )
@@ -39,42 +54,31 @@ DROPIN = (
     / "05-bluefin-prune-deprecated-features.conf"
 )
 USR = ROOT / "elements" / "oci" / "bluefin-server-usr.bst"
-ELEMENT = ROOT / "elements" / "bluefin-server" / "os-sysupdate-feature-migrate.bst"
 STACK = ROOT / "elements" / "bluefin-server" / "os-stack.bst"
-
-
-def run_helper(etc_dir: Path, lib_dir: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [str(SCRIPT)],
-        env={
-            **os.environ,
-            "SYSUPDATE_ETC_DIR": str(etc_dir),
-            "SYSUPDATE_LIB_DIR": f"{etc_dir}:{lib_dir}",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 # ── Packaging contracts -----------------------------------------------------
 
 
-def test_helper_is_packaged_and_executable() -> None:
-    assert SCRIPT.is_file(), "the migration helper is missing"
-    assert os.access(SCRIPT, os.X_OK), (
-        "the helper must be executable so the systemd unit can run it"
+def test_helper_is_bluefin_host_subcommand() -> None:
+    assert GO_PACKAGE.is_file(), "the Go sysupdatemigrate package is missing"
+    # Registered as a bluefin-host helper, like diskless-update-check.
+    assert '"sysupdate-migrate":' in HOST_MAIN.read_text(encoding="utf-8")
+    # os-host.bst links /usr/libexec/bluefin-sysupdate-migrate to the binary.
+    os_host = OS_HOST.read_text(encoding="utf-8")
+    assert "sysupdate-migrate" in os_host, (
+        "os-host.bst must link bluefin-sysupdate-migrate into /usr/libexec"
     )
-    element = ELEMENT.read_text(encoding="utf-8")
-    assert "path: files/os/sysupdate-migrate" in element, (
-        "the helper must ship from files/os/sysupdate-migrate"
-    )
-    assert "target: /usr/bin" in element, (
-        "the helper must land at /usr/bin/bluefin-sysupdate-migrate"
-    )
-    assert (
-        "bluefin-server/os-sysupdate-feature-migrate.bst" in STACK.read_text("utf-8")
-    ), "the element must be part of the DDI stack"
+
+
+def test_no_standalone_bash_helper_or_element() -> None:
+    # The base OS's runtime helpers are one static Go binary; the earlier
+    # standalone bash script and its import element must not come back.
+    assert not (ROOT / "files" / "os" / "sysupdate-migrate").exists()
+    assert not (
+        ROOT / "elements" / "bluefin-server" / "os-sysupdate-feature-migrate.bst"
+    ).exists(), "the bash helper's element must stay dropped"
+    assert "os-sysupdate-feature-migrate.bst" not in STACK.read_text("utf-8")
 
 
 def test_migration_unit_runs_before_the_update_path() -> None:
@@ -82,7 +86,7 @@ def test_migration_unit_runs_before_the_update_path() -> None:
     assert "[Unit]" in service and "[Service]" in service and "[Install]" in service
     assert "Description=Bluefin: prune deprecated systemd-sysupdate features" in service
     assert "Type=oneshot" in service, "the migration is a one-shot helper"
-    assert "ExecStart=/usr/bin/bluefin-sysupdate-migrate" in service
+    assert "ExecStart=/usr/libexec/bluefin-sysupdate-migrate" in service
     assert "Before=systemd-sysupdate.timer" in service, (
         "the migration must run ahead of the update timer"
     )
@@ -98,13 +102,16 @@ def test_migration_unit_runs_before_the_update_path() -> None:
     )
 
 
-def test_update_unit_prunes_features_before_every_update() -> None:
+def test_update_unit_prunes_features_before_every_service_run() -> None:
     dropin = DROPIN.read_text(encoding="utf-8")
     assert "[Service]" in dropin
-    assert "ExecStartPre=-/usr/bin/bluefin-sysupdate-migrate" in dropin, (
-        "the prune must run before systemd-sysupdate itself, so timer- and "
-        "hand-triggered updates are both covered"
+    assert "ExecStartPre=-/usr/libexec/bluefin-sysupdate-migrate" in dropin, (
+        "the prune must run before systemd-sysupdate itself, so timer-triggered "
+        "updates are covered"
     )
+    # The bound is documented where operators will read it: a direct
+    # `systemd-sysupdate update` / `updatectl update` bypasses the drop-in.
+    assert "updatectl" in DROPIN.read_text(encoding="utf-8")
 
 
 def test_migration_unit_is_enabled_in_usr() -> None:
@@ -113,226 +120,16 @@ def test_migration_unit_is_enabled_in_usr() -> None:
     assert "multi-user.target.wants/bluefin-sysupdate-migrate.service" in usr
 
 
-# ── Behavioural contracts ---------------------------------------------------
-
-
-def _make_tree(
-    tmp_path: Path, remote: list[str], local: dict[str, str], enabled: list[str]
-) -> tuple[Path, Path]:
-    """Local transfers (feature -> file pattern) against a file:// remote."""
-    etc = tmp_path / "etc" / "sysupdate.d"
-    lib = tmp_path / "usr" / "lib" / "sysupdate.d"
-    rel = tmp_path / "release"
-    for d in (etc, lib, rel):
-        d.mkdir(parents=True)
-    (rel / "SHA256SUMS").write_text(
-        "".join(f"{'0' * 64} *{name}\n" for name in remote), encoding="utf-8"
-    )
-    for i, (feature, pattern) in enumerate(local.items()):
-        (lib / f"{10 + i}-{feature}.transfer").write_text(
-            f"[Transfer]\nFeatures={feature}\n\n[Source]\nType=url-file\n"
-            f"Path=file://{rel}/\nMatchPattern={pattern}\n",
-            encoding="utf-8",
-        )
-    for name in enabled:
-        (etc / f"{name}.feature.d").mkdir()
-    return etc, lib
-
-
-def test_feature_dropped_from_remote_is_archived_though_local_transfer_exists(
-    tmp_path: Path,
-) -> None:
-    # The stalled node still ships the homebrew transfer locally; only the
-    # remote release dropped it.
-    etc, lib = _make_tree(
-        tmp_path,
-        remote=["k0s_1.2.raw.zst", "bluefin_1.2.raw"],
-        local={"k0s": "k0s_@v.raw.zst", "homebrew": "homebrew_@v.raw.zst"},
-        enabled=["k0s", "homebrew"],
-    )
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "homebrew.feature.d.disabled").is_dir()
-    assert (etc / "k0s.feature.d").is_dir()
-    assert "not in the release manifest" in result.stdout
-
-
-def test_feature_without_local_transfer_is_archived(tmp_path: Path) -> None:
-    etc, lib = _make_tree(tmp_path, remote=[], local={}, enabled=["homebrew"])
-    assert run_helper(etc, lib).returncode == 0
-    assert (etc / "homebrew.feature.d.disabled").is_dir()
-
-
-def test_unreachable_manifest_leaves_features_alone(tmp_path: Path) -> None:
-    etc, lib = _make_tree(
-        tmp_path, remote=[], local={"homebrew": "homebrew_@v.raw.zst"}, enabled=["homebrew"]
-    )
-    for f in (tmp_path / "release").iterdir():
-        f.unlink()
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "homebrew.feature.d").is_dir(), "offline must never archive"
-
-
-def test_non_manifest_manifest_leaves_features_alone(tmp_path: Path) -> None:
-    # A 200 response that is not a SHA256SUMS (a captive portal or proxy error
-    # page) must never archive a working feature: it is treated as
-    # unreachable. `curl -f` only fails on HTTP >= 400, so a valid-looking
-    # status with an HTML body would otherwise set found=no for every transfer.
-    etc, lib = _make_tree(
-        tmp_path, remote=[], local={"homebrew": "homebrew_@v.raw.zst"}, enabled=["homebrew"]
-    )
-    (tmp_path / "release" / "SHA256SUMS").write_text(
-        "<html><title>Captive Login</title></html>\n", encoding="utf-8"
-    )
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "homebrew.feature.d").is_dir(), "a non-manifest 200 must never archive"
-
-
-def test_helper_is_idempotent_on_rerun(tmp_path: Path) -> None:
-    etc, lib = _make_tree(tmp_path, remote=[], local={}, enabled=["homebrew"])
-    assert run_helper(etc, lib).returncode == 0
-    second = run_helper(etc, lib)
-    assert second.returncode == 0, second.stderr
-    assert (etc / "homebrew.feature.d.disabled").is_dir()
-    assert not (etc / "homebrew.feature.d.disabled.disabled").exists()
-    assert "no deprecated sysupdate features found" in second.stdout
-
-
-def test_no_orphaned_feature_is_a_noop(tmp_path: Path) -> None:
-    etc, lib = _make_tree(
-        tmp_path,
-        remote=["k0s_1.raw.zst", "homebrew_1.raw.zst"],
-        local={"k0s": "k0s_@v.raw.zst", "homebrew": "homebrew_@v.raw.zst"},
-        enabled=["k0s", "homebrew"],
-    )
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "k0s.feature.d").is_dir()
-    assert (etc / "homebrew.feature.d").is_dir()
-    assert "no deprecated sysupdate features found" in result.stdout
-
-
-def test_missing_etc_directory_is_a_noop(tmp_path: Path) -> None:
-    lib = tmp_path / "usr" / "lib" / "sysupdate.d"
-    lib.mkdir(parents=True)
-    result = run_helper(tmp_path / "does-not-exist", lib)
-    assert result.returncode == 0, result.stderr
-    assert "nothing to do" in result.stdout
-
-
-def test_existing_archive_is_not_clobbered(tmp_path: Path) -> None:
-    etc, lib = _make_tree(tmp_path, remote=[], local={}, enabled=["homebrew"])
-    (etc / "homebrew.feature.d.disabled").mkdir()
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert "already archived" in result.stderr
-    assert not (etc / "homebrew.feature.d.disabled" / "homebrew.feature.d").exists()
-
-
-def test_features_list_accepts_spaces_and_commas(tmp_path: Path) -> None:
-    etc, lib = _make_tree(
-        tmp_path, remote=["x_1.raw"], local={}, enabled=["k0s", "homebrew"]
-    )
-    (lib / "10-example.transfer").write_text(
-        f"[Transfer]\nFeatures=k0s, homebrew\n[Source]\nType=url-file\n"
-        f"Path=file://{tmp_path}/release/\nMatchPattern=x_@v.raw\n",
-        encoding="utf-8",
-    )
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "k0s.feature.d").is_dir()
-    assert (etc / "homebrew.feature.d").is_dir()
-
-
-def test_archived_feature_is_restored_when_release_ships_it_again(
-    tmp_path: Path,
-) -> None:
-    etc, lib = _make_tree(
-        tmp_path,
-        remote=["zfs_1.3.raw.zst"],
-        local={"zfs": "zfs_@v.raw.zst"},
-        enabled=[],
-    )
-    (etc / "zfs.feature.d.disabled").mkdir()
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "zfs.feature.d").is_dir()
-    assert not (etc / "zfs.feature.d.disabled").exists()
-    assert "restored" in result.stdout
-
-
-def test_archived_feature_stays_archived_while_release_lacks_it(
-    tmp_path: Path,
-) -> None:
-    etc, lib = _make_tree(
-        tmp_path, remote=[], local={"zfs": "zfs_@v.raw.zst"}, enabled=[]
-    )
-    (etc / "zfs.feature.d.disabled").mkdir()
-    assert run_helper(etc, lib).returncode == 0
-    assert (etc / "zfs.feature.d.disabled").is_dir()
-    assert not (etc / "zfs.feature.d").exists()
-
-
-def test_manifest_is_fetched_once_per_url(tmp_path: Path) -> None:
-    etc, lib = _make_tree(
-        tmp_path,
-        remote=["a_1.raw"],
-        local={"a": "a_@v.raw", "b": "b_@v.raw", "c": "c_@v.raw"},
-        enabled=["a"],
-    )
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    log = tmp_path / "curl.log"
-    curl = bindir / "curl"
-    curl.write_text(f'#!/bin/sh\necho x >> {log}\nexec /usr/bin/curl "$@"\n')
-    curl.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "SYSUPDATE_ETC_DIR": str(etc),
-        "SYSUPDATE_LIB_DIR": str(lib),
-    }
-    subprocess.run([str(SCRIPT)], env=env, check=True, capture_output=True)
-    assert len(log.read_text().splitlines()) == 1
-
-
-def test_feature_with_transfer_in_etc_dir_is_not_archived(tmp_path: Path) -> None:
-    etc, lib = _make_tree(
-        tmp_path, remote=["homebrew_1.raw.zst"], local={}, enabled=["homebrew"]
-    )
-    rel = tmp_path / "release"
-    (etc / "50-homebrew.transfer").write_text(
-        f"[Transfer]\nFeatures=homebrew\n\n[Source]\nType=url-file\n"
-        f"Path=file://{rel}/\nMatchPattern=homebrew_@v.raw.zst\n",
-        encoding="utf-8",
-    )
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "homebrew.feature.d").is_dir()
-
-
 def test_default_search_path_covers_all_sysupdate_dirs() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
+    text = GO_PACKAGE.read_text(encoding="utf-8")
     for d in ("/etc/", "/run/", "/usr/local/lib/", "/usr/lib/"):
         assert f"{d}sysupdate.d" in text
 
 
-def test_higher_precedence_transfer_masks_same_name_below(tmp_path: Path) -> None:
-    etc, lib = _make_tree(
-        tmp_path, remote=["k0s_1.raw.zst"], local={}, enabled=["homebrew"]
-    )
-    rel = tmp_path / "release"
-    body = (
-        "[Transfer]\nFeatures=homebrew\n\n[Source]\nType=url-file\n"
-        f"Path=file://{rel}/\nMatchPattern=homebrew_@v.raw.zst\n"
-    )
-    (etc / "50-homebrew.transfer").write_text(body, encoding="utf-8")
-    (lib / "50-homebrew.transfer").write_text(
-        body.replace("homebrew_@v", "k0s_@v"), encoding="utf-8"
-    )
-    # etc copy wins: pattern matches nothing remote, so feature is archived.
-    result = run_helper(etc, lib)
-    assert result.returncode == 0, result.stderr
-    assert (etc / "homebrew.feature.d.disabled").is_dir()
+def test_helper_verifies_manifest_signature() -> None:
+    # The manifest is trusted only after gpgv verifies SHA256SUMS.gpg
+    # against the import keyring, like diskless.Check and
+    # systemd-sysupdate (Verify=yes) itself.
+    text = GO_PACKAGE.read_text(encoding="utf-8")
+    assert "SHA256SUMS.gpg" in text
+    assert "gpgv" in text
