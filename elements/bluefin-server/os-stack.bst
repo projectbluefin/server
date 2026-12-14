@@ -17,10 +17,9 @@ depends:
   - bluefin-server/os-countme.bst
 
   # A/B System Update Configurations
-  - bluefin-server/os-sysupdate.bst
+ - bluefin-server/os-sysupdate.bst
 
-
-  # Runtime helpers (bluefin-host): update status, reboot interlocks, boot
+ # Runtime helpers (bluefin-host): update status, reboot interlocks, boot
   # deadline, diskless update check, sysext fetch, first-boot naming
   - bluefin-server/os-host.bst
 
