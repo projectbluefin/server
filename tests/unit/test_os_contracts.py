@@ -99,7 +99,7 @@ RERUN_ON_PURPOSE = {
     "bluefin-sysext-activate.service",
     # systemd-sysupdate.service's OnSuccess=/OnFailure= refresh the banners.
     "bluefin-update-status.service",
-    # Triggered by path activation per user session.
+    # bluefin-homebrew-seed.path starts it again on /etc/passwd changes.
     "bluefin-homebrew-seed.service",
 }
 
