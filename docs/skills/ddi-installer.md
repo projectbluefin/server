@@ -44,22 +44,21 @@ GPT partition label with room to spare):
 | `efi-keys/` | PK/KEK/db enrollment payloads. |
 | `SHA256SUMS` / `SHA256SUMS.gpg` | One manifest over every file above, signed in-element with `files/boot-keys/sysupdate-signing.asc`; the image trusts the matching `import-pubring.pgp` (see `systemd-sysupdate-verification.md`). |
 
-A release publishes this directory as-is (GitHub Release `v<ver>` plus an ORAS
-OCI artifact); see the `release` job in [ci-tooling.md](ci-tooling.md).
-`just publish-oci REF [DIR] [PLAIN_HTTP]` pushes the same artifact to a local
-or personal registry through the same `scripts/publish-release.sh` `verify`
-and `oci` commands, which also check the pushed manifest against the files.
+A release publishes this directory as-is (GitHub Release `v<ver>` plus an ORAS OCI artifact); see the
+`release` job in [ci-tooling.md](ci-tooling.md). `just publish-oci REF [DIR] [PLAIN_HTTP]` pushes the same
+artifact to a local or personal registry (`scripts/publish-release.sh` `verify`/`oci` also check the manifest).
 
 The /usr image itself is built by `oci/bluefin-server-usr.bst` with an offline
 `systemd-repart`: an erofs partition (`bluefin_usr_<ver>`) plus its dm-verity
 hash partition (`bluefin_usr_verity_<ver>`), and the root hash is recorded in
 `bluefin-server_<ver>.usrhash`. `/etc` holds no image content: its defaults
-live in `/usr/share/factory/etc` and are copied in by `systemd-tmpfiles`. A
-diskless node keeps `/etc` on tmpfs, so it starts empty on every boot; a disk
+live in `/usr/share/factory/etc` and are copied in by `systemd-tmpfiles`. A diskless node keeps
+`/etc` on tmpfs, so it starts empty on every boot; a disk
 install keeps it on the root partition (`files/os/repart.d/50-root.conf`),
-where it persists across A/B updates. `systemd-tmpfiles` copies factory files
-only when missing, so vendor settings ship in `/usr`: read from `/usr/lib`
-(sysctl, journald) or linked via `L` (sshd). Older copies are migrated.
+where it persists across A/B updates. `systemd-tmpfiles` copies factory files only when missing, so vendor settings ship in `/usr`: read from `/usr/lib` (sysctl, journald), while
+sshd's drop-in stays a regular `/etc` file that `bluefin-migrate-etc-vendor` refreshes from
+`/usr/lib/bluefin` every boot while it is still a shipped version — never a link, which a fallback
+to the previous UKI would leave dangling in the persistent `/etc`, refusing sshd startup.
 
 ## The boot chain
 
@@ -158,9 +157,8 @@ firmware -> systemd-boot -> bluefin-server-<ver>.efi
   -> persistent xfs root found by systemd gpt-auto discovery
 ```
 
-Boot entries are counted (`bluefin-server-<ver>+3-0.efi`): after three failed
-boots of a new image systemd-boot falls back to the previous UKI. That is the
-automatic rollback path.
+Boot entries are counted (`bluefin-server-<ver>+3-0.efi`): after three failed boots of a new
+image systemd-boot falls back to the previous UKI. That is the automatic rollback path.
 
 ## Installing to disk
 
