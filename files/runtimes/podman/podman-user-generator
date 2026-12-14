@@ -8,6 +8,12 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
     find "$out_dir" -maxdepth 2 -type f -exec \
         sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' {} +
 else
-    "$quadlet" -user "$@" | \
-        sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#'
+    # POSIX sh has no pipefail: capture quadlet's status via a temp file so
+    # stdout mode reports quadlet failures instead of sed's (successful) one.
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' EXIT
+    rc=0
+    "$quadlet" -user "$@" >"$tmp" || rc=$?
+    sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' "$tmp"
+    exit "$rc"
 fi
