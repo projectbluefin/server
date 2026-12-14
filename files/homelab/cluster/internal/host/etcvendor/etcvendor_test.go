@@ -24,43 +24,143 @@ func write(t *testing.T, p, data string) {
 	}
 }
 
-func TestMigrateRemovesOnlyUnmodifiedShippedCopies(t *testing.T) {
-	dir := t.TempDir()
-	etc := filepath.Join(dir, "etc")
-	shipped := map[string][]string{
-		"a.conf":       {sum("old\n"), sum("older\n")},
-		"edited.conf":  {sum("old\n")},
-		"linked.conf":  {sum("old\n")},
-		"missing.conf": {sum("old\n")},
-		"d/b.conf":     {sum("b\n")},
-	}
-	write(t, filepath.Join(etc, "a.conf"), "older\n")
-	write(t, filepath.Join(etc, "edited.conf"), "old\n# mine\n")
-	write(t, filepath.Join(etc, "d", "b.conf"), "b\n")
-	write(t, filepath.Join(dir, "usr.conf"), "old\n")
-	if err := os.Symlink(filepath.Join(dir, "usr.conf"), filepath.Join(etc, "linked.conf")); err != nil {
-		t.Fatal(err)
-	}
-	stamp := filepath.Join(dir, "var", "lib", "bluefin", "stamp")
+// usrRoot lays down the /usr copy of the sshd drop-in with the given
+// content and returns the usr root.
+func usrRoot(t *testing.T, dir, content string) string {
+	t.Helper()
+	usr := filepath.Join(dir, "usr")
+	write(t, filepath.Join(usr, sshdUsrPath), content)
+	return usr
+}
 
-	removed, err := Migrate(etc, shipped, stamp)
+func read(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(removed)
-	if len(removed) != 2 || removed[0] != "a.conf" || removed[1] != "d/b.conf" {
-		t.Fatalf("removed %q; want [a.conf d/b.conf]", removed)
+	return string(b)
+}
+
+func TestSyncRefreshesUnmodifiedSSHDAndRemovesVendorCopies(t *testing.T) {
+	dir := t.TempDir()
+	etc := filepath.Join(dir, "etc")
+	usr := usrRoot(t, dir, "current\n")
+	shipped := map[string][]string{
+		SSHDPath:                         {sum("older\n"), sum("current\n")},
+		"sysctl.d/10-console.conf":       {sum("b\n")},
+		"systemd/journald.conf.d/x.conf": {sum("b\n")},
 	}
-	for _, kept := range []string{"edited.conf", "linked.conf"} {
-		if _, err := os.Lstat(filepath.Join(etc, kept)); err != nil {
-			t.Errorf("%s: %v; want it kept", kept, err)
-		}
+	write(t, filepath.Join(etc, SSHDPath), "older\n")
+	write(t, filepath.Join(etc, "sysctl.d/10-console.conf"), "b\n")
+	write(t, filepath.Join(etc, "systemd/journald.conf.d/x.conf"), "b\nmine\n")
+	write(t, filepath.Join(etc, "missing-sysctl.conf"), "b\n")
+
+	changed, err := Sync(etc, usr, shipped)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "usr.conf")); err != nil {
-		t.Errorf("the link target was touched: %v", err)
+	sort.Strings(changed)
+	want := []string{SSHDPath, "sysctl.d/10-console.conf"}
+	if len(changed) != len(want) || changed[0] != want[0] || changed[1] != want[1] {
+		t.Fatalf("changed %q; want %q", changed, want)
 	}
-	if _, err := os.Stat(stamp); err != nil {
-		t.Errorf("stamp: %v", err)
+	// The refreshed drop-in is a regular file with the /usr content, so an
+	// older image booted as a fallback finds a file it can read.
+	p := filepath.Join(etc, SSHDPath)
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("refreshed drop-in is not a regular file: %v %v", fi, err)
+	}
+	if got := read(t, p); got != "current\n" {
+		t.Errorf("refreshed drop-in is %q; want the /usr copy", got)
+	}
+	if _, err := os.Stat(filepath.Join(etc, "sysctl.d/10-console.conf")); !os.IsNotExist(err) {
+		t.Errorf("unmodified sysctl copy kept: %v", err)
+	}
+	if got := read(t, filepath.Join(etc, "systemd/journald.conf.d/x.conf")); got != "b\nmine\n" {
+		t.Errorf("operator-edited copy changed to %q", got)
+	}
+
+	// A second run on the same boot's layout changes nothing.
+	changed, err = Sync(etc, usr, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 0 {
+		t.Errorf("second Sync changed %q; want nothing", changed)
+	}
+}
+
+func TestSyncCreatesMissingSSHDAndReplacesVendorLink(t *testing.T) {
+	dir := t.TempDir()
+	usr := usrRoot(t, dir, "current\n")
+	shipped := map[string][]string{SSHDPath: {sum("older\n"), sum("current\n")}}
+
+	// Missing, parent directory included (a fresh or diskless /etc).
+	etc := filepath.Join(dir, "etc")
+	changed, err := Sync(etc, usr, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || changed[0] != SSHDPath {
+		t.Fatalf("changed %q; want [%s]", changed, SSHDPath)
+	}
+	p := filepath.Join(etc, SSHDPath)
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("created drop-in is not a regular file: %v %v", fi, err)
+	}
+	if got := read(t, p); got != "current\n" {
+		t.Errorf("created drop-in is %q; want the /usr copy", got)
+	}
+
+	// The link form an earlier version left in /etc, pointing at the /usr
+	// copy, becomes a regular file.
+	etc2 := filepath.Join(dir, "etc2")
+	write(t, filepath.Join(dir, "keep"), "keep\n")
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(etc2, SSHDPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(usr, sshdUsrPath), filepath.Join(etc2, SSHDPath)); err != nil {
+		t.Fatal(err)
+	}
+	changed, err = Sync(etc2, usr, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || changed[0] != SSHDPath {
+		t.Fatalf("changed %q; want [%s]", changed, SSHDPath)
+	}
+	if fi, err := os.Lstat(filepath.Join(etc2, SSHDPath)); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("replaced link is not a regular file: %v %v", fi, err)
+	}
+	if got := read(t, filepath.Join(etc2, SSHDPath)); got != "current\n" {
+		t.Errorf("converted link is %q; want the /usr copy", got)
+	}
+}
+
+func TestSyncKeepsEditedSSHDAndOperatorsLink(t *testing.T) {
+	dir := t.TempDir()
+	usr := usrRoot(t, dir, "current\n")
+	shipped := map[string][]string{SSHDPath: {sum("older\n"), sum("current\n")}}
+
+	etc := filepath.Join(dir, "etc")
+	write(t, filepath.Join(etc, SSHDPath), "older\n# mine\n")
+	write(t, filepath.Join(dir, "mine.conf"), "mine\n")
+	if err := os.MkdirAll(filepath.Join(etc, "ssh/sshd_config.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "mine.conf"), filepath.Join(etc, "ssh/sshd_config.d/operator.conf")); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := Sync(etc, usr, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 0 {
+		t.Fatalf("changed %q; want nothing", changed)
+	}
+	if got := read(t, filepath.Join(etc, SSHDPath)); got != "older\n# mine\n" {
+		t.Errorf("operator-edited drop-in changed to %q", got)
 	}
 }
 
