@@ -12,6 +12,12 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
         sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' {} +
     exit "$rc"
 else
-    "$quadlet" -user "$@" | \
-        sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#'
+    # POSIX sh has no pipefail: capture quadlet's status via a temp file so
+    # stdout mode propagates failures exactly like directory mode (#805).
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' EXIT
+    rc=0
+    "$quadlet" -user "$@" >"$tmp" || rc=$?
+    sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' "$tmp"
+    exit "$rc"
 fi

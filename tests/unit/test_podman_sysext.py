@@ -120,3 +120,28 @@ def test_podman_user_generator_rewrites_despite_quadlet_failure(tmp_path: Path):
     assert result.returncode == 3
     generated = (out_dir / "demo.service").read_text(encoding="utf-8")
     assert "ExecStart=-/usr/lib/bluefin/podman/podman run --rm alpine" in generated
+
+
+def test_podman_user_generator_stdout_mode_propagates_quadlet_failure(tmp_path: Path):
+    fake_quadlet = tmp_path / "quadlet"
+    fake_quadlet.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        '[ "$1" = "-user" ]\n'
+        "printf '%s\\n' '[Service]' 'ExecStart=-/usr/bin/podman run --rm alpine'\n"
+        "exit 3\n",
+        encoding="utf-8",
+    )
+    fake_quadlet.chmod(0o755)
+
+    env = os.environ.copy()
+    env["BLUEFIN_PODMAN_QUADLET"] = str(fake_quadlet)
+    result = subprocess.run(
+        [str(PODMAN_FILES / "podman-user-generator"), "-dryrun"],
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 3
+    assert "ExecStart=-/usr/lib/bluefin/podman/podman run --rm alpine" in result.stdout
