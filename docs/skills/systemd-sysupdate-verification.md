@@ -203,9 +203,10 @@ tell a human or a policy engine which commit and workflow run produced it.
   from ours and appears under its own ID (#599). Build-only elements such as
   the signing keys are not runtime dependencies of that payload and never
   appear. The FSDK junction is not an element the plugin lists, so the
-  image element adds one more package, `SPDXRef-freedesktop-sdk.bst-0`,
+  image element appends one more package, `SPDXRef-freedesktop-sdk.bst-0`,
   whose `versionInfo` is the exact FSDK point release parsed from the
-  junction's pinned ref (#777); the build fails if that ref cannot be
+  pinned `ref:` in `elements/freedesktop-sdk.bst` (staged by
+  `oci/fsdk-junction.bst`) (#777); the build fails if that ref cannot be
   parsed. SPDX requires a `creationInfo.created`, which the plugin leaves to
   the build, so the image element stamps it from `SOURCE_DATE_EPOCH`. The
   build runs in a BuildStream sandbox that fixes `SOURCE_DATE_EPOCH` to
