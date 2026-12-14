@@ -308,6 +308,35 @@ def test_status_jobs_hold_issues_write_only_and_run_the_shared_script(name: str)
         assert report["env"]["FAILED"] == "${{ contains(needs.*.result, 'failure') }}"
 
 
+def test_track_binaries_jobs_smoke_import_tracker_on_stock_python_before_running_it() -> None:
+    # track-binaries.yml intentionally runs on the runner's stock python3 (no
+    # setup-python step), unlike unit-tests.yml's pinned newer interpreter,
+    # where annotations are deferred anyway. So every job that runs the
+    # hyphenated tracker must first smoke-import it via importlib, as
+    # test_track_binaries.py does: an eager-annotation regression must fail
+    # there by name, not pass unit tests and fail only in the scheduled job.
+    # Jobs that never run the tracker (status, which sparse-checks out only
+    # tracking-issue.sh) are deliberately not covered.
+    wf = workflow("track-binaries.yml")
+    covered = set()
+    for job_name, job in wf["jobs"].items():
+        steps = job.get("steps", [])
+        runs = [step.get("run", "") for step in steps]
+        script_idx = [i for i, run in enumerate(runs) if "python3 .github/scripts/track-binaries.py" in run]
+        if not script_idx:
+            continue
+        covered.add(job_name)
+        smoke_idx = [
+            i
+            for i, run in enumerate(runs)
+            if "spec_from_file_location" in run and ".github/scripts/track-binaries.py" in run and "exec_module" in run
+        ]
+        assert smoke_idx, f"{job_name} runs track-binaries.py without a smoke-import step"
+        assert script_idx[0] - smoke_idx[-1] > 0, f"{job_name}: smoke-import must precede track-binaries.py runs"
+        assert not any("setup-python" in step.get("uses", "") for step in steps), job_name
+    assert covered == {"check", "propose"}, covered
+
+
 FAKE_GH = """#!/usr/bin/env bash
 args="$*"
 printf '%s\\n' "${args//$'\\n'/ }" >> "${GH_LOG}"

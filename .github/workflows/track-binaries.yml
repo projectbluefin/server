@@ -37,6 +37,16 @@ jobs:
           ref: main
           persist-credentials: false
 
+      # No setup-python step: this job intentionally uses the runner's stock
+      # python3. unit-tests.yml pins a newer interpreter, where annotations
+      # are deferred anyway, so an eager-annotation regression would pass
+      # there and only fail here. Import the hyphenated script the way
+      # tests/unit/test_track_binaries.py does, before running it.
+      - name: Smoke-import track-binaries.py on stock python3
+        run: |
+          set -euo pipefail
+          python3 -c "import importlib.util, sys; spec = importlib.util.spec_from_file_location('track_binaries', '.github/scripts/track-binaries.py'); assert spec is not None and spec.loader is not None; module = importlib.util.module_from_spec(spec); sys.modules['track_binaries'] = module; spec.loader.exec_module(module)"
+
       - name: Find newer patch releases
         id: check
         env:
@@ -71,6 +81,12 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+
+      # As in check: smoke-import on the runner's stock python3 first.
+      - name: Smoke-import track-binaries.py on stock python3
+        run: |
+          set -euo pipefail
+          python3 -c "import importlib.util, sys; spec = importlib.util.spec_from_file_location('track_binaries', '.github/scripts/track-binaries.py'); assert spec is not None and spec.loader is not None; module = importlib.util.module_from_spec(spec); sys.modules['track_binaries'] = module; spec.loader.exec_module(module)"
 
       - name: Apply the release and verify its checksums
         env:
