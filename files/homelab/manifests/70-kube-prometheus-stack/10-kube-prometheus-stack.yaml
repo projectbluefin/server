@@ -2061,6 +2061,8 @@ spec:
   logFormat: logfmt
   logLevel: info
   retention: 120h
+  alertmanagerConfigMatcherStrategy:
+    type: None
   alertmanagerConfigSelector: {}
   alertmanagerConfigNamespaceSelector: {}
   routePrefix: /

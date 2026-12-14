@@ -159,6 +159,23 @@ def test_images_embedded_in_config_text_are_pinned() -> None:
                 assert DIGEST.search(m.group(1)), f"{path.relative_to(ROOT)}:{number}: {m.group(1)}"
 
 
+def test_alertmanager_config_can_route_namespace_less_alerts() -> None:
+    # #789: with the operator default OnNamespace strategy an
+    # AlertmanagerConfig only matches alerts carrying its own namespace
+    # label, so namespace-less alerts (Watchdog, the dead man's switch)
+    # cannot be routed to any receiver. The homelab Alertmanager must use
+    # the None strategy so an operator-supplied AlertmanagerConfig can
+    # route any alert; bluefin-homelab-apply reseeds the base config, so
+    # this has to live in the vendored manifest (and the render values).
+    alertmanager = next(
+        d for d in docs(MANIFESTS / "70-kube-prometheus-stack" / "10-kube-prometheus-stack.yaml")
+        if d["kind"] == "Alertmanager"
+    )
+    assert alertmanager["spec"]["alertmanagerConfigMatcherStrategy"] == {"type": "None"}
+    render_text = RENDER.read_text()
+    assert '"alertmanagerConfigMatcherStrategy": {"type": "None"}' in render_text
+
+
 def test_no_secret_material_is_vendored() -> None:
     for path, doc in all_docs():
         assert "-----BEGIN" not in yaml.safe_dump(doc), path

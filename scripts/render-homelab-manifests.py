@@ -243,6 +243,15 @@ COMPONENTS = [
                                            "url": "http://loki-gateway.monitoring.svc",
                                            "access": "proxy"}],
             },
+            # None strategy (#789): an AlertmanagerConfig in any namespace can
+            # route any alert, including namespace-less ones like Watchdog.
+            # The operator default OnNamespace would match only alerts that
+            # carry the config's own namespace label, leaving Watchdog (the
+            # dead man's switch) unroutable. Acceptable on a single-operator
+            # homelab.
+            "alertmanager": {"alertmanagerSpec": {
+                "alertmanagerConfigMatcherStrategy": {"type": "None"},
+            }},
             "prometheus": {"prometheusSpec": {
                 "retention": "10d",
                 # Pick up every ServiceMonitor/PodMonitor/rule in the cluster.
