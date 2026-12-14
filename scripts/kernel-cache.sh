@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Key-free BuildStream cache of hot SDK, Brew and unsigned kernel/module outputs.
+# Key-free BuildStream cache of hot SDK, userspace, Brew, runtime and unsigned
+# kernel/module outputs (see the seed lists in seed() below).
 #
 #   CASD_CLIENT_CERT=<pem> CASD_CLIENT_KEY=<pem> kernel-cache.sh seed shared|release|dev
 #

@@ -247,8 +247,11 @@ console_oauth() {
 # can scp /run/bluefin/homelab-ca.crt to trust HTTPS without sudo.
 export_homelab_ca() {
 	local ca_file=${ROOT}/run/bluefin/homelab-ca.crt ca_tmp ca_pem
-	ca_pem=$(k -n cert-manager get secret homelab-ca -o 'jsonpath={.data.ca\.crt}' 2>/dev/null | base64 -d 2>/dev/null) || return 0
-	[[ -n "${ca_pem}" && "${ca_pem}" == *"BEGIN CERTIFICATE"* ]] || return 0
+	ca_pem=$(k -n cert-manager get secret homelab-ca -o 'jsonpath={.data.ca\.crt}' 2>/dev/null | base64 -d 2>/dev/null) || ca_pem=
+	if [[ -z "${ca_pem}" || "${ca_pem}" != *"BEGIN CERTIFICATE"* ]]; then
+		warn "homelab-ca: CA secret not readable yet; not exporting ${ca_file}"
+		return 0
+	fi
 	if ! mkdir -p "${ca_file%/*}"; then
 		warn "homelab-ca: could not write ${ca_file}"
 		return 0
@@ -275,8 +278,10 @@ console_ready() {
 	fi
 	export_homelab_ca
 	password=$(k -n kubestellar-console get secret kubestellar-console-login -o 'jsonpath={.data.password}' 2>/dev/null | base64 -d 2>/dev/null) || password=
-	if ! mkdir -p "${issue%/*}" || ! (umask 077 && printf 'KubeStellar Console: https://kubestellar.%s (user admin, password %s)\nThe password: %s\nCA certificate: /run/bluefin/homelab-ca.crt\n\n' \
-		"$(input DOMAIN)" "${password:-unknown}" "${read}" >"${issue}" && chmod 0600 "${issue}"); then
+	ca_line=""
+	[ -f "${ROOT}/run/bluefin/homelab-ca.crt" ] && ca_line="CA certificate: /run/bluefin/homelab-ca.crt\n"
+	if ! mkdir -p "${issue%/*}" || ! (umask 077 && printf 'KubeStellar Console: https://kubestellar.%s (user admin, password %s)\nThe password: %s\n%b\n' \
+		"$(input DOMAIN)" "${password:-unknown}" "${read}" "${ca_line}" >"${issue}" && chmod 0600 "${issue}"); then
 		warn "kubestellar-console: could not show the login on the console"
 	fi
 }
