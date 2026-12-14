@@ -271,7 +271,7 @@ export_homelab_ca() {
 # consoles, next to the join passphrase and like it (a 0600 /run/issue.d
 # file agetty shows); never in the journal.
 console_ready() {
-	local issue=${ROOT}/run/issue.d/51-kubestellar-console.issue password
+	local issue=${ROOT}/run/issue.d/51-kubestellar-console.issue password ca_line
 	local read="kubectl -n kubestellar-console get secret kubestellar-console-login -o jsonpath='{.data.password}' | base64 -d"
 	if console_oauth && [ -z "${HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS:-}" ]; then
 		warn "kubestellar-console: GitHub sign-in without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS: any GitHub account past the login password can sign in"

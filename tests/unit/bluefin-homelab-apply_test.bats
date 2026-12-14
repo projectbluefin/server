@@ -426,6 +426,11 @@ console_issue() {
     grep -q "get secret kubestellar-console-login -o jsonpath='{.data.password}' | base64 -d" "$(console_issue)"
     [[ "$output" != *0123456789abcdef0123456789abcdef* ]]
     [[ "$output" != *"without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS"* ]]
+    # No CA Secret yet (no HOMELAB_CA_CERT above): warn, export nothing, and
+    # leave the CA certificate line out of the console banner.
+    [[ "$output" == *"homelab-ca: CA secret not readable yet"* ]]
+    [ ! -e "${FAKE_ROOT}/run/bluefin/homelab-ca.crt" ]
+    ! grep -q "CA certificate:" "$(console_issue)"
 }
 
 @test "KubeStellar Console: exports public homelab-ca.crt with mode 0644" {
