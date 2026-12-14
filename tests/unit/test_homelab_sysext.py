@@ -212,6 +212,13 @@ def test_generated_placeholders_stay_strings() -> None:
             continue
         for line in text.splitlines():
             if "${HOMELAB_" in line:
+                # Inside the envoy-gateway-config ConfigMap's embedded
+                # EnvoyGateway YAML the placeholder must stay a bare
+                # boolean (#770): enableEnvoyPatchPolicy is typed bool in
+                # the CRD, so quoting it would survive substitution as a
+                # string and be rejected.
+                if "enableEnvoyPatchPolicy:" in line:
+                    continue
                 assert re.search(r'"[^"]*\$\{HOMELAB_[A-Z0-9_]+\}[^"]*"', line), line
 
 

@@ -56,6 +56,7 @@ declare -A PATTERN=(
 	[KURED_END_TIME]='^[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?$'
 	[KURED_REBOOT_DAYS]='^[a-z]{2}(,[a-z]{2})*$'
 	[DOMAIN]='^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$'
+	[ENVOY_PATCH_POLICY]='^(true|false)$'
 	[MCP_READ_ONLY]='^(true|false)$'
 	[MCP_READ_WRITE]='^yes$'
 	[KUBESTELLAR_CONSOLE_SIGN_IN]='^(github|password)$'
@@ -176,6 +177,13 @@ input() {
 	case $1 in
 	# Both follow the HOMELAB_MCP_READ_WRITE switch: the MCP server is
 	# read-only and its client's write grant absent unless it is on.
+	# EnvoyPatchPolicy stays off unless HOMELAB_ENVOY_PATCH_POLICY=yes
+	# (#770); always defined so the envoy-gateway-config placeholder is
+	# filled (false) rather than the file being skipped.
+	ENVOY_PATCH_POLICY)
+		if enabled HOMELAB_ENVOY_PATCH_POLICY off >&2; then echo true; else echo false; fi
+		return 0
+		;;
 	MCP_READ_ONLY)
 		if enabled HOMELAB_MCP_READ_WRITE off >&2; then echo false; else echo true; fi
 		return 0

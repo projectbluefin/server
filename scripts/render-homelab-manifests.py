@@ -480,6 +480,23 @@ def patch_console(docs: list[dict]) -> list[dict]:
     return [d for d in docs if not d["metadata"]["name"].startswith("kubestellar-console-pvc-migration")]
 
 
+def patch_envoy_gateway(docs: list[dict]) -> list[dict]:
+    # The controller config ships with extensionApis empty, which disables
+    # EnvoyPatchPolicy (#770): HTTP/3 (QUIC) listeners then cannot set
+    # prefer_gro, so GRO-coalesced datagrams are dropped. Carry the switch
+    # as a ${HOMELAB_ENVOY_PATCH_POLICY} placeholder (true/false, filled by
+    # bluefin-homelab-apply from HOMELAB_ENVOY_PATCH_POLICY, default false)
+    # so the setting survives the applier's force-apply on every boot.
+    for d in docs:
+        if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config":
+            gateway = yaml.safe_load(d["data"]["envoy-gateway.yaml"])
+            gateway["extensionApis"] = {
+                "enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}",
+            }
+            d["data"]["envoy-gateway.yaml"] = yaml.safe_dump(gateway, sort_keys=False)
+    return docs
+
+
 def patch_kubestellar_full(docs: list[dict]) -> list[dict]:
     return [d for d in docs if not (d["kind"] == "Job" and "install-postgresql" in d["metadata"]["name"])]
 
@@ -501,6 +518,7 @@ def patch_argocd(docs: list[dict]) -> list[dict]:
 
 
 PATCHES = {
+    "40-envoy-gateway": patch_envoy_gateway,
     "50-argocd": patch_argocd,
     "20-local-path-provisioner": lambda docs: patch_local_path(docs),
     "10-argo-workflows": patch_argo_workflows,

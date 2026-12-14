@@ -446,6 +446,22 @@ def test_applier_discovers_addons_after_the_base_set() -> None:
 
 
 
+def test_envoy_patch_policy_switch_is_wired_through_the_controller_config() -> None:
+    # #770: HTTP/3 needs EnvoyPatchPolicy (prefer_gro), which the shipped
+    # extensionApis: {} disabled and bluefin-homelab-apply reseeded every
+    # boot. The controller config must carry the placeholder, the applier
+    # must define it from HOMELAB_ENVOY_PATCH_POLICY (default false, like
+    # MCP_READ_ONLY), and the render script's patch must reproduce it.
+    path = HOMELAB / "manifests" / "40-envoy-gateway" / "10-envoy-gateway.yaml"
+    config_map = next(d for d in docs(path)
+                      if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config")
+    gateway = yaml.safe_load(config_map["data"]["envoy-gateway.yaml"])
+    assert gateway["extensionApis"] == {"enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}"}
+    applier = APPLIER.read_text()
+    assert "[ENVOY_PATCH_POLICY]='^(true|false)$'" in applier
+    assert "enabled HOMELAB_ENVOY_PATCH_POLICY off" in applier
+
+
 def test_homelab_conf_documents_the_addon_keys() -> None:
     example = EXAMPLE.read_text()
     for key in ("DOMAIN", "ARGO_WORKFLOWS", "MCP_READ_WRITE", "KUBESTELLAR_FULL",

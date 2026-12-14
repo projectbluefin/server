@@ -100,6 +100,8 @@ port 443 of its MetalLB address, see "TLS" below) by host name under
 | `30-kubestellar-console` (`kubestellar`) | on | KubeStellar Console v0.3.42, deployed as is: see "KubeStellar Console sign-in" below. |
 | `31-kubestellar-full` (`kubestellar`) | off | `HOMELAB_KUBESTELLAR_FULL=yes`: KubeStellar core chart 0.30.0 (KubeFlex and the PostCreateHooks that install the KubeStellar controllers into the ITS/WDS control planes you create), with a pinned Postgres in place of KubeFlex's runtime Helm install. Not covered by the QEMU check. |
 
+**EnvoyPatchPolicy.** HTTP/3 on the Gateway needs `prefer_gro` on the QUIC listener, which only an `EnvoyPatchPolicy` can set; the controller ships with that API disabled. Set `HOMELAB_ENVOY_PATCH_POLICY=yes` in `homelab.conf` to enable it (`extensionApis.enableEnvoyPatchPolicy`) durably across the applier's force-apply; it is off by default.
+
 **TLS.** The add-on HTTPRoutes take only the Gateway's `https` listener
 (`sectionName: https`), so a bearer token, the Console's login password and
 its session cookie never cross the LAN in cleartext; on port 80 the add-on
