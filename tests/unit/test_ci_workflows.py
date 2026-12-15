@@ -350,6 +350,23 @@ def test_nightly_status_script(tmp_path: Path, failed: str, open_issue: str, exp
         assert len(calls) == 2 and calls[1].startswith(expected), calls
 
 
+def test_track_binaries_apply_step_carries_the_read_only_token() -> None:
+    # The commit-pin lookup (NVIDIA Container Toolkit) queries api.github.com
+    # during apply; without GITHUB_TOKEN it runs anonymous, and a shared
+    # runner IP's rate limit fails the run with HTTP 403 (issue #827). The
+    # workflow-level `contents: read` keeps that token read-only, and the
+    # script sends it to api.github.com only.
+    wf = workflow("track-binaries.yml")
+    assert wf["permissions"] == {"contents": "read"}
+    steps = wf["jobs"]["propose"]["steps"]
+    apply_step = next(s for s in steps if s["name"] == "Apply the release and verify its checksums")
+    assert apply_step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+    # The app token must stay minted after apply, so upstream asset downloads
+    # never see a write credential.
+    token_step = next(s for s in steps if s.get("id") == "app-token")
+    assert steps.index(token_step) > steps.index(apply_step)
+
+
 def test_prow_token_reaches_only_the_prow_job() -> None:
     # PROW_TOKEN is the one repository secret outside a main-only environment
     # (docs/skills/merge-queue.md): only the prow job, which runs no
