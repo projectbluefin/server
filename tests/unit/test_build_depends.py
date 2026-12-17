@@ -118,7 +118,7 @@ def test_os_countme_depends_on_curl_and_jq():
     Regression test for projectbluefin/server#96: the curl dependency was
     inferred rather than verified, so a wrong path would fail to resolve and
     the minimal image (which ships neither curl nor jq) would not build.
-    Confirmed that the pinned freedesktop-sdk ref (freedesktop-sdk-26.08.0,
+    Confirmed that the pinned freedesktop-sdk ref (freedesktop-sdk-26.08.6,
     elements/freedesktop-sdk.bst) ships both elements/components/curl.bst and
     elements/components/jq.bst, so the dependency must stay on this exact path.
     """

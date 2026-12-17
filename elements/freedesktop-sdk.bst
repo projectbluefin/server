@@ -5,7 +5,7 @@ sources:
   url: gitlab:freedesktop-sdk/freedesktop-sdk.git
   track: freedesktop-sdk-26.08*
 # renovate: datasource=git-refs depName=https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
-  ref: freedesktop-sdk-26.08.6-0-gc5c56bafc5ffd18a979e91622533d0b6bc1b9406
+  ref: freedesktop-sdk-26.08.6-122-gf3747f83c180f2b47447afe314bba936aa6fa144
 - kind: patch_queue
   path: patches/freedesktop-sdk
 
