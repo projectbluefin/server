@@ -441,6 +441,7 @@ jobs:
 
       - name: Push key-free SDK and dev-kernel outputs to CAS
         if: github.event_name == 'merge_group' && needs.changes.outputs.release != 'true'
+        continue-on-error: true
         env:
           CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
           CASD_CLIENT_KEY: ${{ github.event_name == 'merge_group' && needs.changes.outputs.release != 'true' && secrets.CASD_CLIENT_KEY || '' }}
