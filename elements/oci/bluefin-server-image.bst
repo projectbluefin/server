@@ -335,8 +335,8 @@ config:
     # collapse to one; copies that genuinely differ are re-keyed to a fresh
     # SPDXID so every real copy survives in the SBOM instead of being hidden.
     # Without the re-key the first copy per ID wins, which hides fsdk-containers'
-    # pcre2 (FSDK 26.08.2) under our ID (FSDK 26.08.3) even though the image
-    # carries both. A relationship is a duplicate only if all three of its
+    # pcre2 (built from an older FSDK release) under our ID (the pinned FSDK
+    # release) even though the image carries both. A relationship is a duplicate only if all three of its
     # fields match.
     # collect_manifest emits a DESCRIBES from the document to each package, but
     # re-keying the second copy changes its SPDXID, so the old link points at a
