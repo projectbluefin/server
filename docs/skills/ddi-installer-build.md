@@ -179,11 +179,16 @@ attended run.
 The existing installer script owns console input and observations; there is
 no external console-driver handoff. Each run uses one private short `/tmp`
 monitor socket, independent of the state path length, and removes it on exit.
-USB runs still select the requested profile through the scratch stick's
-`loader.conf` default. They do **not** prove real boot-menu navigation. Under
-#450's approved direction, that navigation belongs in this script using QEMU
-monitor `sendkey` and `screendump` within the shipped three-second timeout,
-not in a separate driver. Signed UKIs and release artifacts stay unchanged.
+Unattended USB runs select the requested profile through a scratch copy of
+the stick's `loader.conf` default. Console runs (`DOGFOOD_INSTALL=console`)
+boot the stock stick and navigate its systemd-boot menu within the shipped
+three-second timeout: the countdown on the firmware console (OVMF mirrors it
+to ttyS0) says when the menu is up, QEMU monitor `sendkey` presses End to
+stop it, then Home, Down to the profile's entry and Enter. The menu must
+hold still past the timeout, list the Home Server and Homelab entries, and
+move with the keys; `screendump` captures each step as
+`<boot>.boot-menu-{stopped,held,selected}.ppm` in the state directory.
+Signed UKIs and release artifacts stay unchanged.
 
 Linux mirror frames start with
 `=== screen <guest-uptime> rows <rows> cols <cols> x <cursor-x> cursor <cursor-y>`
@@ -198,9 +203,9 @@ assert anything about a pre-Linux menu.
 The existing prompt-driven flow retains the sysinstall result, target/decoy
 partition, disk-choice and done-screen checks, followed by installed-disk
 boot/login checks. Evidence belongs in the disposable state directory; never
-capture or publish passwords. Real firmware/menu captures, repeated screenshots
-and hosted resource measurements remain open under #450. These harness
-improvements do not certify an exhaustive screenshot run or publication.
+capture or publish passwords. Repeated screenshots and hosted resource
+measurements remain open under #450. These harness improvements do not
+certify an exhaustive screenshot run or publication.
 
 `scripts/dogfood-diskless.sh <dir> [--check]` boots the way a PXE/HTTP-booted
 node would: signed systemd-boot -> signed netboot UKI -> initrd pulls
