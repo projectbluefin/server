@@ -147,6 +147,16 @@ seed() {
             kubeadm/kubeadm-bin.bst
             oci/k0s-sysext.bst
             oci/nvidia-container-toolkit-sysext.bst
+            oci/kubestellar-sysext.bst
+            oci/homelab-sysext.bst
+            oci/kubeadm-sysext.bst
+            oci/argo-workflows-sysext.bst
+            oci/mcp-sysext.bst
+            runtimes/podman-sysext.bst
+            runtimes/docker-sysext.bst
+            oci/nspawn-org-sysext.bst
+            oci/tailscale-sysext.bst
+            oci/netbird-sysext.bst
         )
     else
         elements=(

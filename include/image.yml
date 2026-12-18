@@ -8,4 +8,4 @@ variables:
   # below every published release: a local dogfood build must sort as
   # older than what the boot server or GitHub Releases offer, or an
   # installed test node would see it as an update.
-  image-version: "26.09.2"
+  image-version: "26.11.0"

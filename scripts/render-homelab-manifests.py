@@ -395,6 +395,11 @@ ADDON_COMPONENTS = [
                 {"name": "IGNORE_PERSISTED_OAUTH_CREDENTIALS", "value": "true"},
                 {"name": "CONSOLE_BOOTSTRAP_TOKEN", "valueFrom": {"secretKeyRef": {
                     "name": "kubestellar-console-bootstrap", "key": "bootstrap-token"}}},
+                # Sane OOTB homelab dashboard set: hide games, quantum demos, and enterprise/absent integrations.
+                {"name": "ENABLED_DASHBOARDS",
+                 "value": "dashboard,clusters,nodes,workloads,deployments,pods,services,storage,network,events,logs,gitops,security,alerts"},
+                {"name": "SUPPRESS_OPTIONAL_POLLERS", "value": "true"},
+                {"name": "QUANTUM_WORKLOAD_DISABLED", "value": "true"},
             ],
         },
         root=ADDONS,
@@ -470,8 +475,25 @@ def patch_mcp(docs: list[dict]) -> list[dict]:
     return docs
 
 
+CONSOLE_EXTRA_RBAC = [
+    {"apiGroups": ["discovery.k8s.io"], "resources": ["endpointslices"], "verbs": ["get", "list", "watch"]},
+    {"apiGroups": ["metrics.k8s.io"], "resources": ["nodes", "pods"], "verbs": ["get", "list", "watch"]},
+    {"apiGroups": ["argoproj.io"], "resources": ["applications", "applicationsets", "appprojects"], "verbs": ["get", "list", "watch"]},
+    {"apiGroups": ["storage.k8s.io"], "resources": ["storageclasses"], "verbs": ["get", "list", "watch"]},
+]
+
+
 def patch_console(docs: list[dict]) -> list[dict]:
     for d in docs:
+        if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "kubestellar-console":
+            rules = d.setdefault("rules", [])
+            for r in rules:
+                if r.get("apiGroups") == [""] and "services" in r.get("resources", []) and "endpoints" not in r["resources"]:
+                    r["resources"].append("endpoints")
+            existing_groups = {tuple(r.get("apiGroups", [])) for r in rules}
+            for extra in CONSOLE_EXTRA_RBAC:
+                if tuple(extra["apiGroups"]) not in existing_groups:
+                    rules.append(extra)
         if d["kind"] == "Deployment":
             # reloader restarts the pod when the operator's OAuth app changes.
             d["metadata"].setdefault("annotations", {})["reloader.stakater.com/auto"] = "true"

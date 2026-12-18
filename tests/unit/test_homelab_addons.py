@@ -184,8 +184,21 @@ def test_each_ui_is_routed_through_the_homelab_gateway(directory, namespace, hos
         {"name": "homelab", "namespace": "envoy-gateway-system", "sectionName": "https"}
     ]
     assert route["spec"]["hostnames"] == [f"{host}.${{HOMELAB_DOMAIN}}"]
-    assert route["spec"]["rules"] == [{"backendRefs": [{"name": service, "port": port}],
-                                       "filters": HSTS}]
+    if directory == "30-kubestellar-console":
+        assert route["spec"]["rules"] == [
+            {
+                "matches": [{"path": {"type": "PathPrefix", "value": "/auth/"}}],
+                "backendRefs": [{"name": service, "port": port}],
+                "filters": [
+                    {"type": "RequestHeaderModifier", "requestHeaderModifier": {"remove": ["Authorization"]}},
+                    *HSTS,
+                ],
+            },
+            {"backendRefs": [{"name": service, "port": port}], "filters": HSTS},
+        ]
+    else:
+        assert route["spec"]["rules"] == [{"backendRefs": [{"name": service, "port": port}],
+                                           "filters": HSTS}]
     # The login gate (kubestellar-console-login) carries the same HSTS
     # filter so the basic-auth prompt itself is upgraded on the next visit.
     if directory == "30-kubestellar-console":
@@ -303,6 +316,12 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
     # in the database is never used.
     assert env["CONSOLE_BOOTSTRAP_TOKEN"]["valueFrom"]["secretKeyRef"] == {
         "name": "kubestellar-console-bootstrap", "key": "bootstrap-token"}
+    assert env["NO_LOCAL_AGENT"]["value"] == "true"
+    assert env["SUPPRESS_OPTIONAL_POLLERS"]["value"] == "true"
+    assert env["QUANTUM_WORKLOAD_DISABLED"]["value"] == "true"
+    dashboards = set(env["ENABLED_DASHBOARDS"]["value"].split(","))
+    assert {"dashboard", "clusters", "nodes", "workloads", "pods", "services", "gitops"} <= dashboards
+    assert not ({"arcade", "quantum", "llm-d-benchmarks", "compliance"} & dashboards)
     assert env["IGNORE_PERSISTED_OAUTH_CREDENTIALS"]["value"] == "true"
     assert env["AUTH_ALLOWED_GITHUB_LOGINS"]["value"] == "${HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS}"
     assert env["AUTH_ADMIN_GITHUB_LOGINS"]["value"] == "${HOMELAB_KUBESTELLAR_CONSOLE_ADMIN_LOGINS}"
@@ -334,6 +353,13 @@ def test_console_cluster_role_reads_no_secrets() -> None:
     assert not [r for r in rules if "secrets" in r["resources"] or "*" in r["resources"] + r["verbs"]]
     writes = {g for r in rules for g in r["apiGroups"] if set(r["verbs"]) & {"create", "update", "patch", "delete"}}
     assert writes <= {"authorization.k8s.io", "console.kubestellar.io"}
+    by_group = {g: {res for r in rules if g in r["apiGroups"] for res in r["resources"]}
+                for g in ("", "metrics.k8s.io", "argoproj.io", "discovery.k8s.io", "storage.k8s.io")}
+    assert "endpoints" in by_group[""]
+    assert {"nodes", "pods"} <= by_group["metrics.k8s.io"]
+    assert "applications" in by_group["argoproj.io"]
+    assert "endpointslices" in by_group["discovery.k8s.io"]
+    assert "storageclasses" in by_group["storage.k8s.io"]
 
 
 GATE_PATHS = ["/auth/github", "/auth/manifest/setup", "/auth/manifest/callback"]
@@ -364,8 +390,9 @@ def test_console_sign_in_endpoints_are_behind_the_login_password() -> None:
         assert pattern.fullmatch(path), path
     for path in ["/", "/api/me", "/auth/github/callback", "/auth/refresh", "/auth/githubx", "/x/auth/github"]:
         assert not pattern.fullmatch(path), path
-    # Every route the Console's backend serves for these sits in the gate.
-    assert "rules" in main["spec"] and "matches" not in main["spec"]["rules"][0]
+    # Every route the Console's backend serves for these sits in the gate;
+    # the catch-all rule in main has no path match.
+    assert "rules" in main["spec"] and "matches" not in main["spec"]["rules"][-1]
     # Applied after the generated login, before the Console's own route.
     names = sorted(p.name for p in (ADDONS / CONSOLE).glob("*.yaml"))
     assert names.index("11-login-gate.yaml") < names.index("20-httproute.yaml")
