@@ -122,6 +122,23 @@ def test_helm_is_pinned_by_version_and_checksum() -> None:
     assert 'sha256sum -c -' in text
 
 
+def test_install_tools_reopens_kvm_after_apt(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "sudo.log"
+    for name, body in {"sudo": f'echo "$*" >> "{log}"', "curl": ":", "sha256sum": "cat > /dev/null",
+                       "helm": ":"}.items():
+        stub = bin_dir / name
+        stub.write_text(f"#!{BASH}\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path)}
+    out = subprocess.run([BASH, str(SCRIPT), "--install-tools"], env=env, capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stdout + out.stderr
+    calls = log.read_text().splitlines()
+    install = next(i for i, call in enumerate(calls) if call.startswith("apt-get install "))
+    assert "chmod 666 /dev/kvm" in calls[install + 1:]
+
+
 def test_workflow_tests_the_release_as_published() -> None:
     steps = JOBS["e2e"]["steps"]
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
