@@ -30,6 +30,7 @@ GITHUB_ACTIONS_APP_ID = 15368
 EXEMPT = {
     ("build.yml", "boot-test"): "a matrix; boot-test-result is its one result",
     ("build.yml", "release"): "pushes to main only",
+    ("build.yml", "post-release"): "pushes to main only, after release publishes",
     ("build.yml", "nightly-status"): "schedule only",
 }
 

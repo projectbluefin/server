@@ -5,10 +5,10 @@
 # the FSDK kernel (freedesktop-sdk.bst:components/linux.bst); the tarball
 # sha256 lives next to the source in elements/zfs/openzfs.bst.
 #
-#   %{zfs-version}   upstream release (tag zfs-<version>)   2.4.4
+#   %{zfs-version}   upstream release (tag zfs-<version>)   2.4.5
 #
 # Included by:
 #   elements/zfs/openzfs.bst   -> release tarball URL
 #   elements/oci/zfs-sysext.bst -> sysext asset name
 variables:
-  zfs-version: "2.4.4"
+  zfs-version: "2.4.5"

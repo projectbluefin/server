@@ -40,7 +40,7 @@ build-depends:
 sources:
 - kind: tar
   url: github:openzfs/zfs/releases/download/zfs-%{zfs-version}/zfs-%{zfs-version}.tar.gz
-  ref: 2a3c70d55a37cc71618a95a60e81ad66530201eb118d37741dc92efcf848c8b1
+  ref: d67b9492c4457e0825fe9265e5a5fd4d7563b0d0a75ca91e5bcf9674f1d3dfec
 
 config:
   configure-commands:

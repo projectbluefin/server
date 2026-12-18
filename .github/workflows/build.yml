@@ -141,7 +141,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: just@1.59.0
 
@@ -181,10 +181,11 @@ jobs:
     # Cache warming is advisory, never a release startup dependency.
     # A failed boot-test preflight still stops the image build.
     if: ${{ !cancelled() && needs.changes.outputs.image == 'true' && needs.boot-test-preflight.result == 'success' }}
-    # The signing secrets live in the `release` environment, which only main
-    # may use. Every other build runs with no environment (an empty name):
-    # a pull request asking for `release` would be refused before any step.
-    environment: ${{ needs.changes.outputs.release == 'true' && 'release' || '' }}
+    # The signing secrets live in `release` (main only). Merge-group builds
+    # use `bst-cache` (main and gh-readonly-queue/main/*) so they can push
+    # key-free shared and dev-kernel outputs to the CAS. Pull requests and
+    # nightly runs get no environment.
+    environment: ${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 300
     permissions:
@@ -202,7 +203,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: just@1.59.0
 
@@ -438,6 +439,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Push key-free SDK and dev-kernel outputs to CAS
+        if: github.event_name == 'merge_group' && needs.changes.outputs.release != 'true'
+        continue-on-error: true
+        env:
+          CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
+          CASD_CLIENT_KEY: ${{ github.event_name == 'merge_group' && needs.changes.outputs.release != 'true' && secrets.CASD_CLIENT_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CASD_CLIENT_KEY}" ]; then
+            echo "CASD_CLIENT_KEY is empty; skipping merge-queue cache push"
+            exit 0
+          fi
+          bash scripts/kernel-cache.sh seed shared
+          bash scripts/kernel-cache.sh seed dev
+
   # Secure Boot QEMU boots of the built images: diskless (network pull,
   # dm-verity /usr, tmpfs root), refusal of a tampered image or manifest,
   # UEFI HTTP boot, Ignition applying a config, diskless ->
@@ -666,6 +682,8 @@ jobs:
     needs: [changes, build, boot-test-result, image-check]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    outputs:
+      published: ${{ steps.taggable.outputs.publish }}
     permissions:
       contents: write # creates the GitHub Release and uploads its assets
       packages: write # pushes the OCI artifact and its attestations to ghcr.io
@@ -772,6 +790,44 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: bash scripts/publish-release.sh release dist/diskless "${VERSION}"
 
+  post-release:
+    name: Post-release dispatches (docs, website)
+    needs: [release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.published == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Get Mergeraptor token for downstream dispatches
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.MERGERAPTOR_APP_ID }}
+          private-key: ${{ secrets.MERGERAPTOR_PRIVATE_KEY }}
+          owner: projectbluefin
+          repositories: |
+            documentation
+            website
+          permission-contents: write
+
+      - name: Dispatch documentation rebuild in projectbluefin/documentation
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/projectbluefin/documentation/dispatches \
+            -f event_type=server-release
+
+      - name: Dispatch live data update in projectbluefin/website
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/projectbluefin/website/dispatches \
+            -f event_type=server-release
+
   # Rehearses `release` on every pull request and merge group that builds, with the same
   # scripts/publish-release.sh commands: verifies the release set against the
   # keyring the build trusted (a throwaway key on pull requests), pushes the
@@ -786,7 +842,7 @@ jobs:
       contents: read
     services:
       registry:
-        image: docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+        image: docker.io/library/registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
         ports:
           - 5000:5000
     env:
