@@ -796,6 +796,7 @@ jobs:
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.published == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    environment: release
     permissions:
       contents: read
     steps:
