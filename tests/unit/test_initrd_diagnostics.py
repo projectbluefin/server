@@ -52,6 +52,13 @@ def test_emergency_prints_the_summary_then_reboots() -> None:
     assert u["Service"]["Type"] == ["idle"]
 
 
+def test_first_boot_repart_skips_discard() -> None:
+    # Discarding a disk-sized root on a slow-discard disk outlasts the root
+    # device timeout and the failure handler reboots mid-repart (#786).
+    u = unit(UNITS / "systemd-repart.service.d" / "10-bluefin-no-discard.conf")
+    assert u["Service"]["ExecStart"] == ["", "systemd-repart --dry-run=no --discard=no"]
+
+
 def test_every_download_is_preceded_by_the_ram_check() -> None:
     u = unit(UNITS / "systemd-import@.service.d" / "10-bluefin-pull-check.conf")
     # Only the check's own OnFailure= may stop the boot; its failure never fails the download.
