@@ -86,9 +86,13 @@ def test_signing_secrets_only_reach_main_only_environments() -> None:
         assert install["env"][secret] == f"${{{{ needs.changes.outputs.release == 'true' && secrets.{secret} || '' }}}}"
     for seeder in ("sdk-cache", "kernel-cache"):
         assert CACHE_JOBS[seeder]["environment"] == "bst-cache"
+    post_release = JOBS["post-release"]
+    assert post_release["environment"] == "release"
+    assert "BOOT_KEYS_TARBALL" not in json.dumps(post_release)
+    assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(post_release)
     for jobs in (JOBS, CACHE_JOBS):
         for name, job in jobs.items():
-            if name not in ("build", "sdk-cache", "kernel-cache"):
+            if name not in ("build", "post-release", "sdk-cache", "kernel-cache"):
                 assert "secrets." not in json.dumps(job), name
                 assert "environment" not in job, name
 
