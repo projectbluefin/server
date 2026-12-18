@@ -43,6 +43,7 @@ jobs:
         oci/bluefin-server-boot.bst
         oci/bluefin-server-usr.bst
         oci/bluefin-server-sbom.bst
+        oci/fsdk-junction.bst
         oci/k0s-sysext.bst
         oci/kubestellar-sysext.bst
         oci/kubeadm-sysext.bst
