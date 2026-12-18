@@ -4,7 +4,7 @@ description: Build, ship and operate the opt-in kubeadm systemd-sysext (kubelet,
 metadata:
   type: how-to
   status: stable
-  last_updated: "2026-10-04"
+  last_updated: "2026-12-01"
 ---
 # kubeadm sysext
 
@@ -226,9 +226,13 @@ on the host and internet access from the guest.
 ## Host tools
 
 kubeadm v1.35 preflight requires only `losetup`, `mount` and `cp` in `PATH`
-(base image); `conntrack` stopped being required in v1.32. `iptables`,
-`ethtool`, `socat` and `conntrack` are not shipped: Cilium carries its own
-iptables, kube-proxy is replaced, and containerd 2 port-forwards in-process.
+(base image); `conntrack` stopped being required in v1.32. The base image
+ships FSDK's nft-compatible `iptables` (`xtables-nft-multi`) so host
+networking tools such as Tailscale share the `nf_tables` compatibility
+tables with Cilium's bundled `iptables` instead of falling back to
+incompatible native `nft` tables. `ethtool`, `socat` and `conntrack` are
+not shipped: kube-proxy is replaced and containerd 2 port-forwards
+in-process.
 
 ## Kernel options
 
