@@ -121,8 +121,8 @@ def test_fsdk_ref_re_extracts_point_release_from_ref(checker):
     assert match.group(1) == "26.08.0"
 
 
-def test_fsdk_ref_re_ignores_two_component_track_glob(checker):
-    assert checker.FSDK_REF_RE.search("  track: freedesktop-sdk-26.08*\n") is None
+def test_fsdk_ref_re_ignores_branch_track_without_point_release(checker):
+    assert checker.FSDK_REF_RE.search("  track: release/26.08\n") is None
 
 
 
@@ -172,7 +172,7 @@ def test_main_exits_when_junction_has_no_point_release(checker):
         encoding="utf-8",
     )
     checker.FSDK_JUNCTION.write_text(
-        "junction:\n  track: freedesktop-sdk-26.08*\n", encoding="utf-8"
+        "junction:\n  track: release/26.08\n", encoding="utf-8"
     )
     with pytest.raises(SystemExit) as excinfo:
         checker.main()
@@ -208,7 +208,7 @@ def test_print_fsdk_prints_only_the_pinned_point_release(checker, capsys):
 
 
 def test_print_fsdk_fails_without_a_point_release(checker):
-    checker.FSDK_JUNCTION.write_text("junction:\n  track: freedesktop-sdk-26.08*\n", encoding="utf-8")
+    checker.FSDK_JUNCTION.write_text("junction:\n  track: release/26.08\n", encoding="utf-8")
     with pytest.raises(SystemExit) as excinfo:
         checker.main(["--print-fsdk"])
     assert "no 'freedesktop-sdk-X.Y.Z' point release" in str(excinfo.value)

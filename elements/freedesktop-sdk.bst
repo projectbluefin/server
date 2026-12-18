@@ -3,7 +3,9 @@ kind: junction
 sources:
 - kind: git_repo
   url: gitlab:freedesktop-sdk/freedesktop-sdk.git
-  track: freedesktop-sdk-26.08*
+  # Follow the active release branch, not a version-tag glob: a tag glob
+  # resolves to the latest tag and would roll back commits pinned after it.
+  track: release/26.08
 # renovate: datasource=git-refs depName=https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git
   ref: freedesktop-sdk-26.08.6-122-gf3747f83c180f2b47447afe314bba936aa6fa144
 - kind: patch_queue

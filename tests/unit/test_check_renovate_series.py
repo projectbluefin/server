@@ -53,7 +53,7 @@ def junction(track):
 
 
 JUNCTIONS = {
-    "freedesktop-sdk.bst": junction("freedesktop-sdk-26.08*"),
+    "freedesktop-sdk.bst": junction("release/26.08"),
 }
 
 
@@ -115,6 +115,7 @@ def test_fails_when_the_junction_declares_no_track(tmp_path):
 
 def test_series_helpers_ignore_the_renovate_placeholder():
     assert check_renovate_series.series_of("freedesktop-sdk-26.08*") == "freedesktop-sdk-26.08"
+    assert check_renovate_series.series_of("release/26.08") == "release/26.08"
     assert check_renovate_series.series_of("stable") == "stable"
     assert check_renovate_series.digits(r"^freedesktop-sdk-(?<version>26\.08\.[0-9]+)$") == ["26", "08"]
     assert check_renovate_series.digits("freedesktop-sdk-26.08") == ["26", "08"]
@@ -124,3 +125,13 @@ def test_the_real_repo_is_consistent():
     """Runs the script against the checked-in tree, so drift fails CI."""
     result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_fsdk_tracks_the_release_branch_not_a_tag_glob():
+    """A tag glob rolls back commits pinned after the latest tag."""
+    junction = ROOT / "elements" / "freedesktop-sdk.bst"
+    match = check_renovate_series.TRACK_RE.search(junction.read_text(encoding="utf-8"))
+    assert match is not None
+    track = match.group(1)
+    assert track.startswith("release/"), track
+    assert "*" not in track, track
