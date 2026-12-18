@@ -123,7 +123,13 @@ An administrator must provision non-overlapping subordinate UID/GID ranges and
 enable lingering for the intended nonroot user. After enabling/fetching the
 chosen feature and merging its sysext, that user runs `systemctl --user daemon-reload`
 then `systemctl --user enable --now bluefin-podman.socket` or
-`systemctl --user enable --now bluefin-docker.service`. The private endpoints are
+`systemctl --user enable --now bluefin-docker.service`. The Podman sysext also
+ships the rootless Quadlet generator (`podman-user-generator`, wired to
+`/usr/lib/bluefin/podman/podman`) and opt-in user units
+(`podman-auto-update.{service,timer}`, `podman-clean-transient.service`,
+`podman-kube@.service`, `podman-restart.service`, and
+`podman-user-wait-network-online.service`), all disabled by default in
+`80-bluefin-podman.preset`. The private endpoints are
 `$XDG_RUNTIME_DIR/bluefin-podman/api.sock` and
 `$XDG_RUNTIME_DIR/bluefin-docker/api.sock`; no client or engine enters base `/usr`.
 

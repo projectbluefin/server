@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+quadlet="${BLUEFIN_PODMAN_QUADLET:-/usr/lib/bluefin/podman/libexec/podman/quadlet}"
+podman="/usr/lib/bluefin/podman/podman"
+if [ "$#" -ge 1 ] && [ -d "$1" ]; then
+    out_dir="$1"
+    # Quadlet can exit non-zero after one bad unit while still writing good
+    # units; rewrite those before propagating its failure.
+    rc=0
+    "$quadlet" -user "$@" || rc=$?
+    find "$out_dir" -maxdepth 2 -type f -exec \
+        sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' {} +
+    exit "$rc"
+else
+    # POSIX sh has no pipefail, so capture Quadlet's status before rewriting
+    # stdout. Preserve any valid output and then return the original status.
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' 0
+    rc=0
+    "$quadlet" -user "$@" >"$tmp" || rc=$?
+    sed -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' "$tmp"
+    exit "$rc"
+fi
