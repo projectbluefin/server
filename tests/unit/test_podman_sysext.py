@@ -66,6 +66,7 @@ cat > "$out/demo.service" <<'EOF'
 ExecStartPre=/usr/bin/podman image exists alpine
 ExecStart=/usr/bin/podman run --rm alpine
 ExecStop=/usr/bin/podman stop -t 10 demo
+ExecStopPost=-/usr/bin/podman rm -v -f -i demo
 EOF
 """,
         encoding="utf-8",
@@ -91,3 +92,56 @@ EOF
     assert "ExecStartPre=/usr/lib/bluefin/podman/podman image exists alpine" in generated
     assert "ExecStart=/usr/lib/bluefin/podman/podman run --rm alpine" in generated
     assert "ExecStop=/usr/lib/bluefin/podman/podman stop -t 10 demo" in generated
+    assert "ExecStopPost=-/usr/lib/bluefin/podman/podman rm -v -f -i demo" in generated
+
+
+def test_podman_user_generator_rewrites_despite_quadlet_failure(tmp_path: Path):
+    fake_quadlet = tmp_path / "quadlet"
+    fake_quadlet.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        '[ "$1" = "-user" ]\n'
+        'out="$2"\n'
+        "printf '%s\\n' '[Service]' 'ExecStart=-/usr/bin/podman run --rm alpine' > \"$out/demo.service\"\n"
+        "exit 3\n",
+        encoding="utf-8",
+    )
+    fake_quadlet.chmod(0o755)
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    env = os.environ.copy()
+    env["BLUEFIN_PODMAN_QUADLET"] = str(fake_quadlet)
+    result = subprocess.run(
+        [str(PODMAN_FILES / "podman-user-generator"), str(out_dir)],
+        env=env,
+        check=False,
+    )
+    assert result.returncode == 3
+    generated = (out_dir / "demo.service").read_text(encoding="utf-8")
+    assert "ExecStart=-/usr/lib/bluefin/podman/podman run --rm alpine" in generated
+
+
+def test_podman_user_generator_stdout_mode_propagates_quadlet_failure(tmp_path: Path):
+    fake_quadlet = tmp_path / "quadlet"
+    fake_quadlet.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        '[ "$1" = "-user" ]\n'
+        "printf '%s\\n' '[Service]' 'ExecStart=-/usr/bin/podman run --rm alpine'\n"
+        "exit 3\n",
+        encoding="utf-8",
+    )
+    fake_quadlet.chmod(0o755)
+
+    env = os.environ.copy()
+    env["BLUEFIN_PODMAN_QUADLET"] = str(fake_quadlet)
+    result = subprocess.run(
+        [str(PODMAN_FILES / "podman-user-generator"), "-dryrun"],
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 3
+    assert "ExecStart=-/usr/lib/bluefin/podman/podman run --rm alpine" in result.stdout
