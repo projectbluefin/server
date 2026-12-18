@@ -367,6 +367,23 @@ def test_prow_token_reaches_only_the_prow_job() -> None:
     assert "steps" not in job
 
 
+def test_prow_schedule_splits_reconciliation_and_label_sync() -> None:
+    wf = workflow("prow.yml")
+    crons = [entry["cron"] for entry in triggers(wf)["schedule"]]
+    assert crons == ["23 */4 * * *", "23 3 * * 0"]
+
+    assert wf["concurrency"]["cancel-in-progress"] is False
+    assert "github.event_name == 'schedule'" in wf["concurrency"]["group"]
+
+    prow = wf["jobs"]["prow"]
+    assert f"github.event.schedule == '{crons[0]}'" in prow["if"]
+    assert prow["with"]["jobs"] == "${{ github.event_name == 'schedule' && 'sweep lgtm' || 'lgtm' }}"
+
+    label_sync = wf["jobs"]["label-sync"]
+    assert f"github.event.schedule == '{crons[1]}'" in label_sync["if"]
+    assert label_sync["with"]["jobs"] == "label-sync"
+
+
 @pytest.mark.parametrize("path", ["docs/skills/ci-tooling.md", "docs/skills/index.md", "AGENTS.md", "README.md", "CONTRIBUTING.md"])
 def test_pre_commit_docs_checks_run_on_every_doc(path: str) -> None:
     # pre-commit matches `files` against each changed path with re.search, so
