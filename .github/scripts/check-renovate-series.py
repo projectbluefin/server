@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Keep Renovate's version filters on the same release series as the junctions.
 
-`elements/*.bst` pin a junction with a `track:` glob and a resolved `ref:`:
+`elements/*.bst` pin a junction with a `track:` and a resolved `ref:`:
 
-    track: freedesktop-sdk-26.08*
-    ref: freedesktop-sdk-26.08.0-0-gdb97cce...
+    track: release/26.08
+    ref: freedesktop-sdk-26.08.6-159-g54c4b504...
 
 `renovate.json` decides which upstream tags are candidates for a bump with a
 per-package `extractVersion` anchored to that same series:
@@ -19,7 +19,7 @@ resolve. That is not hypothetical: the freedesktop-sdk rule still read
 `25\\.08\\.` after the junction moved to `freedesktop-sdk-26.08.0`.
 
 This script fails closed on that drift. It reads the series out of each
-junction's `track:` glob and asserts the matching `extractVersion` in
+junction's `track:` and asserts the matching `extractVersion` in
 renovate.json is anchored to the same one.
 """
 
@@ -49,10 +49,11 @@ def read(path: Path) -> str:
 
 
 def series_of(track: str) -> str:
-    """The literal prefix of a track glob, with the trailing '*' removed.
+    """The literal prefix of a track pattern, with any trailing glob removed.
 
     `freedesktop-sdk-26.08*` -> `freedesktop-sdk-26.08`
-    `stable`                 -> `stable`     (no glob; the whole value)
+    `release/26.08`          -> `release/26.08`
+    `stable`                 -> `stable`
     """
     return track.split("*", 1)[0]
 

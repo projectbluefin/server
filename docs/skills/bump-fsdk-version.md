@@ -95,7 +95,7 @@ Before merging a bump:
 ## Automated Point-Release Bumps
 
 Point releases are delivered by the scheduled `track-junctions.yml` workflow.
-- **Trigger:** `track-junctions.yml` runs daily and resolves the junction's own `track: freedesktop-sdk-26.08*` glob; it does not wait on a Renovate PR.
+- **Trigger:** `track-junctions.yml` runs daily and resolves the junction's own `track: release/26.08` release branch; it does not wait on a Renovate PR. It tracks the branch, not a version-tag glob, because a tag glob resolves to the latest tag and proposes rolling back any commit pinned after that tag.
 - **Mechanism:** `track-junctions.yml` runs `just bst source track freedesktop-sdk.bst`, syncs `project.conf`'s `installer-version` to the tracked point release (`check-release-version.py --fix`), and opens or updates its own PR on `auto/track-junctions` through `.github/scripts/propose-pr.sh`, which leaves an open PR alone when it already proposes the same refs. It never runs on `pull_request`, so a junction bump can never be injected into an unrelated dependency PR.
 - **Build Loop:** When the PR is merged to `main`, GitHub Actions compiles the image set (OS DDI, UKIs, netboot ESP) and sysexts, and publishes them to a new GitHub Release tagged `v<image-version>`.
 
