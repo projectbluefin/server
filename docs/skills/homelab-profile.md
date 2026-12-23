@@ -4,7 +4,7 @@ description: The Bluefin Server Homelab profile, i.e. the Ignition templates tha
 metadata:
   type: how-to
   status: stable
-  last_updated: "2026-10-02"
+  last_updated: "2026-12-12"
 ---
 # Homelab profile
 
@@ -97,7 +97,7 @@ port 443 of its MetalLB address, see "TLS" below) by host name under
 |---|---|---|
 | `10-argo-workflows` (`argo-workflows`) | on | Argo Workflows v4.1.4, namespace-scoped install in `argo`; the server runs `--auth-mode=client --secure=false`: every API call carries a Kubernetes token, e.g. `kubectl -n argo create token argo-server` (bind a Role for your own account). |
 | `20-mcp` (`mcp`) | on | [kubernetes-mcp-server](https://github.com/containers/kubernetes-mcp-server) v0.0.67, Streamable HTTP at `https://mcp.<domain>/mcp`. Read-only (`read_only = true`, Secrets denied); `require_oauth` with token passthrough: a request without a bearer token gets 401, and the API server authenticates and authorizes every tool call. The client token is Kubernetes-generated, never logged: `kubectl -n mcp get secret mcp-client-token -o jsonpath='{.data.token}' \| base64 -d` (`mcp-client`, ClusterRole `view`). `HOMELAB_MCP_READ_WRITE=yes` turns the write tools on and binds `edit`; switching back hides the tools, and the binding stays until you delete `clusterrolebinding/mcp-client-edit`. |
-| `30-kubestellar-console` (`kubestellar`) | on | KubeStellar Console v0.3.42, deployed as is: see "KubeStellar Console sign-in" below. |
+| `30-kubestellar-console` (`kubestellar`) | on | KubeStellar Console v0.4.0, deployed as is: see "KubeStellar Console sign-in" below. |
 | `31-kubestellar-full` (`kubestellar`) | off | `HOMELAB_KUBESTELLAR_FULL=yes`: KubeStellar core chart 0.30.0 (KubeFlex and the PostCreateHooks that install the KubeStellar controllers into the ITS/WDS control planes you create), with a pinned Postgres in place of KubeFlex's runtime Helm install. Not covered by the QEMU check. |
 
 **TLS.** The add-on HTTPRoutes take only the Gateway's `https` listener
@@ -173,7 +173,7 @@ Mind that:
   of trusting the CA cannot tell the Gateway from an impostor on the LAN;
 - signing out ends the Console session, but the browser keeps the basic-auth
   login until it is closed, so signing in again does not ask for it;
-- the gate covers the session-creating endpoints of Console v0.3.42 (its
+- the gate covers the session-creating endpoints of Console v0.4.0 (its
   `/auth/*` routes, checked against its source): check them again, and run
   `just dogfood-homelab-templates`, when bumping the Console.
 
