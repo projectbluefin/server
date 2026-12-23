@@ -66,7 +66,7 @@ def test_patch_applies_after_0006() -> None:
     import tempfile
 
     # Build a synthetic fdsdk-config.sh: 2907 filler lines + the 6-line EOF
-    # block Linux 7.3.9 ships (its last 3 lines are 0006's pre-context).
+    # block the pinned FSDK ships (its last 3 lines are 0006's pre-context).
     # Apply 0006, then `git apply --check` 0007 against the modified tree —
     # exactly what bst-plugins-community's `patch_queue.stage` does.
     body = "\n".join(f"line {i}" for i in range(1, 2908)) + (
