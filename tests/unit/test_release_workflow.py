@@ -123,7 +123,11 @@ def test_tracker_app_key_only_reaches_the_trackers_environment() -> None:
                 assert mint[0]["with"]["permission-pull-requests"] == "write"
                 # Minted after every step that runs repository code.
                 names = [s.get("name") for s in job["steps"]]
-                assert names.index(mint[0]["name"]) == len(names) - 2, workflow
+                # The PR step follows it; track-binaries may add a trailing
+                # failure-report step that never sees the token.
+                trailing = {"Fail if any component could not be applied"}
+                tail = [n for n in names[names.index(mint[0]["name"]) + 1 :] if n not in trailing]
+                assert len(tail) == 1, workflow
             else:
                 assert "secrets." not in json.dumps(job), f"{workflow}:{name}"
 

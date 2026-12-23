@@ -212,8 +212,7 @@ def _published(url: str) -> bool:
 def _head_last_modified(url: str) -> tuple[bool, datetime | None]:
     """Return (exists, Last-Modified UTC timestamp) from a HEAD request."""
     try:
-        with _open(url, "HEAD") as response:
-            return True, _parse_http_date(response.headers.get("Last-Modified"))
+        return True, _request(url, lambda response: _parse_http_date(response.headers.get("Last-Modified")), "HEAD")
     except NotFound:
         return False, None
 
