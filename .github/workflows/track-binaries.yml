@@ -76,6 +76,9 @@ jobs:
         env:
           COMPONENT: ${{ matrix.component }}
           VERSION: ${{ matrix.latest }}
+          # Read-only (workflow permissions: contents: read); raises the API
+          # rate limit for the commit-pin lookup, which otherwise 403s.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 .github/scripts/track-binaries.py apply "$COMPONENT" --version "$VERSION" \
