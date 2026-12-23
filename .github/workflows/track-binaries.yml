@@ -27,7 +27,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    # A stalled api.github.com costs 210 s in each of ten components.
+    timeout-minutes: 40
     outputs:
       updates: ${{ steps.check.outputs.updates }}
     steps:
