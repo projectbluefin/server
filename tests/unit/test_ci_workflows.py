@@ -284,6 +284,7 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert len(docker_auto) == 1
     assert docker_auto[0]["minimumReleaseAge"] == "5 days"
     assert docker_auto[0]["automerge"] is True
+    assert docker_auto[0]["matchFileNames"] == ["Justfile"]
     assert docker_auto[0]["groupName"] == "ci-deps"
     assert docker_auto[0]["schedule"] == schedule
 
@@ -296,7 +297,8 @@ def test_track_binaries_batches_tuesday_post_release() -> None:
     assert '"kind": "single"' in check_run
     propose_run = "\n".join(s.get("run", "") for s in wf["jobs"]["propose"]["steps"])
     assert "auto/track-binaries/batch" in propose_run
-    assert "--auto-merge" in propose_run
+    assert "--auto-merge" not in propose_run
+    assert "failed.txt" in propose_run
 
 
 def test_renovate_tracks_the_ci_requirements() -> None:

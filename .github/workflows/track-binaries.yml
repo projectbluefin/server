@@ -100,19 +100,40 @@ jobs:
           : > "$RUNNER_TEMP/files.raw"
           : > "$RUNNER_TEMP/pr-body.md"
           first=1
+          : > "$RUNNER_TEMP/failed.txt"
+          applied=0
+          # One component failing its checksum verification must not block
+          # the rest of the batch: restore the tree to the state before it,
+          # record it, and carry on. The failure surfaces in the last step.
           while IFS=$'\t' read -r comp ver; do
             [ -n "${comp}" ] || continue
             part="$RUNNER_TEMP/part-${comp}.md"
-            python3 .github/scripts/track-binaries.py apply "$comp" --version "$ver" \
-              --summary "$part" >> "$RUNNER_TEMP/files.raw"
-            if [ -s "$part" ]; then
-              if [ "${first}" = 0 ]; then
-                printf '\n---\n\n' >> "$RUNNER_TEMP/pr-body.md"
+            out="$RUNNER_TEMP/out-${comp}.txt"
+            git diff > "$RUNNER_TEMP/snapshot.patch"
+            if python3 .github/scripts/track-binaries.py apply "$comp" --version "$ver" \
+                --summary "$part" > "$out"; then
+              applied=$((applied + 1))
+              cat "$out" >> "$RUNNER_TEMP/files.raw"
+              if [ -s "$part" ]; then
+                if [ "${first}" = 0 ]; then
+                  printf '\n---\n\n' >> "$RUNNER_TEMP/pr-body.md"
+                fi
+                cat "$part" >> "$RUNNER_TEMP/pr-body.md"
+                first=0
               fi
-              cat "$part" >> "$RUNNER_TEMP/pr-body.md"
-              first=0
+            else
+              echo "::error title=${comp} ${ver} not applied::apply or checksum verification failed"
+              echo "${comp} ${ver}" >> "$RUNNER_TEMP/failed.txt"
+              git checkout -- .
+              if [ -s "$RUNNER_TEMP/snapshot.patch" ]; then
+                git apply "$RUNNER_TEMP/snapshot.patch"
+              fi
             fi
           done < <(jq -r '.[] | "\(.component)\t\(.latest)"' <<< "${ITEMS_JSON}")
+          if [ "${applied}" = 0 ] && [ -s "$RUNNER_TEMP/failed.txt" ]; then
+            echo "No component could be applied." >&2
+            exit 1
+          fi
           sort -u "$RUNNER_TEMP/files.raw" > "$RUNNER_TEMP/files.txt"
 
       # GITHUB_TOKEN stays read-only. The push and the pull request use the
@@ -150,7 +171,7 @@ jobs:
           if [ "${KIND}" = batch ]; then
             summary="$(jq -r 'map("\(.component) \(.latest)") | join(", ")' <<< "${ITEMS_JSON}")"
             title="chore(deps): update upstream binaries (${summary})"
-            args=(--branch "auto/track-binaries/batch" --title "${title}" --body-file "$RUNNER_TEMP/pr-body.md" --skip-closed-title --auto-merge)
+            args=(--branch "auto/track-binaries/batch" --title "${title}" --body-file "$RUNNER_TEMP/pr-body.md" --skip-closed-title)
           else
             from="$(jq -r '.[0].current' <<< "${ITEMS_JSON}")"
             to="$(jq -r '.[0].latest' <<< "${ITEMS_JSON}")"
@@ -161,6 +182,15 @@ jobs:
             args=(--branch "auto/track-binaries/${NAME}" --title "${title}" --body-file "$RUNNER_TEMP/pr-body.md" --skip-closed-title)
           fi
           bash .github/scripts/propose-pr.sh "${args[@]}" -- "${files[@]}"
+
+      # The PR above carries the components that applied; fail the job so the
+      # status job still reports the ones that did not.
+      - name: Fail if any component could not be applied
+        run: |
+          if [ -s "$RUNNER_TEMP/failed.txt" ]; then
+            echo "::error::Not applied: $(paste -sd, "$RUNNER_TEMP/failed.txt")"
+            exit 1
+          fi
 
   # Scheduled runs block nothing, so a failure is invisible unless this says
   # so: same shared script and semantics as build.yml's nightly-status.

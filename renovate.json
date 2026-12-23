@@ -113,6 +113,7 @@
     {
       "description": "Auto-merge Justfile container tool image bumps batched Tuesday post-release after 5-day cooldown (ORAS tag bumps stay disabled above).",
       "matchDatasources": ["docker"],
+      "matchFileNames": ["Justfile"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "ci-deps",
       "schedule": ["after 2pm and before 6pm on tuesday"],
