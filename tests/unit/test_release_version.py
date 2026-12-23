@@ -121,8 +121,15 @@ def test_fsdk_ref_re_extracts_point_release_from_ref(checker):
     assert match.group(1) == "26.08.0"
 
 
-def test_fsdk_ref_re_ignores_branch_track_without_point_release(checker):
-    assert checker.FSDK_REF_RE.search("  track: release/26.08\n") is None
+@pytest.mark.parametrize(
+    "line",
+    [
+        "  track: release/26.08\n",
+        "  track: freedesktop-sdk-26.08*\n",
+    ],
+)
+def test_fsdk_ref_re_ignores_track_lines_without_point_release(checker, line):
+    assert checker.FSDK_REF_RE.search(line) is None
 
 
 

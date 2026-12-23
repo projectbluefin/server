@@ -119,6 +119,7 @@ def test_series_helpers_ignore_the_renovate_placeholder():
     assert check_renovate_series.series_of("stable") == "stable"
     assert check_renovate_series.digits(r"^freedesktop-sdk-(?<version>26\.08\.[0-9]+)$") == ["26", "08"]
     assert check_renovate_series.digits("freedesktop-sdk-26.08") == ["26", "08"]
+    assert check_renovate_series.digits("release/26.08") == ["26", "08"]
 
 
 def test_the_real_repo_is_consistent():
