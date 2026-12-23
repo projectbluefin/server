@@ -247,6 +247,56 @@ def test_renovate_automerges_through_the_merge_queue() -> None:
     # off, so Renovate would merge directly, which the merge queue refuses.
     # GitHub's auto-merge enqueues instead (docs/skills/merge-queue.md).
     assert RENOVATE["platformAutomerge"] is True
+    assert RENOVATE["internalChecksFilter"] == "strict"
+
+
+def test_renovate_cooldown_is_scoped_and_never_global() -> None:
+    # Global minimumReleaseAge would freeze git-refs (no release timestamps).
+    assert "minimumReleaseAge" not in RENOVATE
+    assert RENOVATE["timezone"] == "UTC"
+    schedule = ["after 2pm and before 6pm on tuesday"]
+
+    by_manager = {
+        tuple(r["matchManagers"]): r
+        for r in RENOVATE["packageRules"]
+        if "matchManagers" in r
+    }
+    assert by_manager[("github-actions",)]["minimumReleaseAge"] == "5 days"
+    assert by_manager[("github-actions",)]["automerge"] is False
+    assert by_manager[("github-actions",)]["groupName"] == "ci-workflows"
+    assert by_manager[("github-actions",)]["schedule"] == schedule
+    assert by_manager[("pip_requirements",)]["minimumReleaseAge"] == "5 days"
+    assert by_manager[("pip_requirements",)]["automerge"] is True
+    assert by_manager[("pip_requirements",)]["groupName"] == "ci-deps"
+    assert by_manager[("pip_requirements",)]["schedule"] == schedule
+
+    just_rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["casey/just"]]
+    assert len(just_rules) == 1
+    assert just_rules[0]["minimumReleaseAge"] == "5 days"
+    assert just_rules[0]["automerge"] is False
+    assert just_rules[0]["groupName"] == "ci-workflows"
+    assert just_rules[0]["schedule"] == schedule
+
+    docker_auto = [
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchDatasources") == ["docker"] and "matchPackageNames" not in r
+    ]
+    assert len(docker_auto) == 1
+    assert docker_auto[0]["minimumReleaseAge"] == "5 days"
+    assert docker_auto[0]["automerge"] is True
+    assert docker_auto[0]["groupName"] == "ci-deps"
+    assert docker_auto[0]["schedule"] == schedule
+
+
+def test_track_binaries_batches_tuesday_post_release() -> None:
+    wf = workflow("track-binaries.yml")
+    assert triggers(wf)["schedule"] == [{"cron": "0 14 * * 2"}]
+    check_run = "\n".join(s.get("run", "") for s in wf["jobs"]["check"]["steps"])
+    assert '"kind": "batch"' in check_run
+    assert '"kind": "single"' in check_run
+    propose_run = "\n".join(s.get("run", "") for s in wf["jobs"]["propose"]["steps"])
+    assert "auto/track-binaries/batch" in propose_run
+    assert "--auto-merge" in propose_run
 
 
 def test_renovate_tracks_the_ci_requirements() -> None:
@@ -277,7 +327,7 @@ STATUS_JOBS = {
     "build.yml": ("nightly-status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
     "track-junctions.yml": ("status", "${{ !cancelled() }}"),
     "track-binaries.yml": ("status", "${{ !cancelled() }}"),
-    "e2e-opt-in.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
+    "promote-stable.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
 }
 
 

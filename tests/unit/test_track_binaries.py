@@ -1634,3 +1634,26 @@ def test_real_netbird_element_pins_the_include_atoms():
         assert (pins[key].path, pins[key].url) == (NB_INCLUDE, nb_url(version, arch))
         assert pins[key].sums == nb_sums_url(version)
         assert f'"%{{{key}}}"' in tree[NB_ELEMENT]
+
+
+def test_select_newest_enforces_min_age_days_fail_closed(repo, netbird):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    r_new = nb_release("0.81.6")
+    r_new["published_at"] = "2026-12-21T12:00:00Z"  # 2 days old (cooling)
+    r_missing = nb_release("0.81.5")  # no published_at (fail closed)
+    r_old = nb_release("0.81.4")
+    r_old["published_at"] = "2026-12-15T12:00:00Z"  # 8 days old (eligible)
+    netbird.releases(NB_REPO, [r_new, r_missing, r_old])
+
+    latest, cooling = track.select_newest(
+        track.COMPONENTS["netbird"], track.Tree(repo), min_age_days=5, now=now
+    )
+    assert latest == "0.81.4"
+    assert cooling == [("0.81.5", None), ("0.81.6", 2.0)]
+
+
+def test_check_rejects_negative_min_age_days(repo, capsys):
+    assert track.main(["check", "--min-age-days", "-1"], root=repo) == 2
+    assert "non-negative" in capsys.readouterr().err

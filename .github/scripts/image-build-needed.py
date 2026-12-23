@@ -50,6 +50,7 @@ SKIP_FILES = frozenset(
         ".github/workflows/docs-checks.yml",
         ".github/workflows/e2e-opt-in.yml",
         ".github/workflows/lint-actions.yml",
+        ".github/workflows/promote-stable.yml",
         ".github/workflows/prow.yml",
         ".github/workflows/reproducibility.yml",
         ".github/workflows/unit-tests.yml",

@@ -750,3 +750,124 @@ def test_the_image_stages_and_signs_every_homelab_template() -> None:
     assert templates == sorted(HOMELAB_TEMPLATES)
     listed = re.search(r"for t in ([a-z0-9 -]+); do", SCRIPT.read_text(encoding="utf-8"))
     assert listed is not None and sorted(listed[1].split()) == templates
+
+
+def test_release_prerelease_never_passes_latest(release: Path, signers, tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "gh.calls"
+    gh = bin_dir / "gh"
+    gh.write_text("#!/usr/bin/env bash\necho \"$*\" >> \"$GH_CALLS\"\n")
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_CALLS": str(calls),
+        "GITHUB_SHA": "a" * 40,
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "release", str(release), VERSION, "--prerelease", "--dry-run"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--prerelease --latest=false" in result.stdout
+    assert " --latest " not in result.stdout
+
+
+def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "output"
+    gh = bin_dir / "gh"
+    # v26.12.100 is 72h old (eligible), v26.12.101 is 6h old (still soaking).
+    releases = json.dumps([
+        {"tagName": "v26.12.101", "isPrerelease": True, "publishedAt": "2026-12-23T15:00:00Z"},
+        {"tagName": "v26.12.100", "isPrerelease": True, "publishedAt": "2026-12-20T21:00:00Z"},
+        {"tagName": "v26.12.90", "isPrerelease": False, "publishedAt": "2026-12-15T09:00:00Z"},
+    ])
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "issue list") echo "${FAKE_ISSUES}" ;;\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "${FAKE_RELEASES}"; fi ;;\n'
+        'esac\n'
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_REPO": "projectbluefin/server",
+        "FAKE_RELEASES": releases,
+        "FAKE_ISSUES": "[]",
+        # 2026-12-23T21:00:00Z
+        "NOW_EPOCH": "1798059600",
+        "GITHUB_OUTPUT": str(out),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    text = out.read_text()
+    assert "promote=true\n" in text
+    assert "version=26.12.100\n" in text
+    assert "previous_tag=v26.12.90\n" in text
+
+    # Open promotion-hold issue blocks promotion.
+    out.write_text("")
+    env["FAKE_ISSUES"] = json.dumps([{"title": "Hold", "labels": [{"name": "promotion-hold"}]}])
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "promote=false\n"
+
+
+def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    out = tmp_path / "output"
+    digest = "sha256:" + "1" * 64
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "gh $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "published"; fi ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    (bin_dir / "oras").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "oras $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        f'  "resolve "*) echo "{digest}" ;;\n'
+        '  "manifest fetch")\n'
+        '    if [[ "$*" == *"@sha256:"* ]]; then\n'
+        '      echo \'{"annotations":{"org.opencontainers.image.version":"26.12.100"}}\'\n'
+        '    else\n'
+        '      echo \'{"annotations":{"org.opencontainers.image.version":"26.12.90"}}\'\n'
+        '    fi ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "oras").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "GH_REPO": "projectbluefin/server",
+        "GITHUB_OUTPUT": str(out),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-stable", "26.12.100", "ghcr.io/projectbluefin/bluefin-server"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    log = calls.read_text()
+    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in log
+    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in log
+    assert "gh release edit v26.12.100 --repo projectbluefin/server --prerelease=false --latest" in log

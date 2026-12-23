@@ -4,6 +4,8 @@
     "config:recommended"
   ],
   "platformAutomerge": true,
+  "internalChecksFilter": "strict",
+  "timezone": "UTC",
   "customManagers": [
     {
       "customType": "regex",
@@ -82,6 +84,40 @@
       "matchPackageNames": ["ghcr.io/oras-project/oras"],
       "matchUpdateTypes": ["major", "minor", "patch"],
       "enabled": false
+    },
+    {
+      "description": "GitHub Actions edits live in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release, and keep human review.",
+      "matchManagers": ["github-actions"],
+      "groupName": "ci-workflows",
+      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "minimumReleaseAge": "5 days",
+      "automerge": false
+    },
+    {
+      "description": "just is pinned in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release, and keep human review.",
+      "matchPackageNames": ["casey/just"],
+      "groupName": "ci-workflows",
+      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "minimumReleaseAge": "5 days",
+      "automerge": false
+    },
+    {
+      "description": "Auto-merge CI Python requirement bumps batched Tuesday post-release after 5-day cooldown.",
+      "matchManagers": ["pip_requirements"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "ci-deps",
+      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "minimumReleaseAge": "5 days",
+      "automerge": true
+    },
+    {
+      "description": "Auto-merge Justfile container tool image bumps batched Tuesday post-release after 5-day cooldown (ORAS tag bumps stay disabled above).",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "ci-deps",
+      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "minimumReleaseAge": "5 days",
+      "automerge": true
     }
   ]
 }

@@ -49,10 +49,23 @@ def test_both_jobs_publish_through_the_script_only() -> None:
 
 
 def test_oras_is_pinned_identically_in_both_jobs() -> None:
-    pins = [json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True) for job in (RELEASE, DRY_RUN) for s in steps(job, "oras-project/setup-oras@")]
-    assert len(pins) == 2
-    assert pins[0] == pins[1]
+    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))["jobs"]["promote"]
+    pins = [
+        json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True)
+        for job in (RELEASE, DRY_RUN, promote)
+        for s in steps(job, "oras-project/setup-oras@")
+    ]
+    assert len(pins) == 3
+    assert len(set(pins)) == 1
     assert "checksum" in json.loads(pins[0])["with"]
+
+
+def test_build_and_dry_run_publish_to_testing_channel() -> None:
+    for job in (RELEASE, DRY_RUN):
+        oci_runs = [s["run"] for s in job["steps"] if "publish-release.sh oci" in s.get("run", "")]
+        rel_runs = [s["run"] for s in job["steps"] if "publish-release.sh release" in s.get("run", "")]
+        assert oci_runs and "--channel testing" in oci_runs[0]
+        assert rel_runs and "--prerelease" in rel_runs[0]
 
 
 def test_build_boot_test_and_dry_run_check_out_the_triggering_commit() -> None:

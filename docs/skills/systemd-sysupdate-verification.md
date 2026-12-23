@@ -224,18 +224,23 @@ tell a human or a policy engine which commit and workflow run produced it.
   `image-check` writes after the build (see `ci-tooling.md`), is published
   unlisted: information for humans that no signature covers and no transfer
   matches, so `verify` only checks that it reports this version.
-  `oci` pushes the ORAS artifact, then checks the registry manifest layer
+  `oci` pushes the ORAS artifact with `--channel <tag>` (default `latest`;
+  CI passes `--channel testing`), then checks the registry manifest layer
   by layer against the local files. `release` then creates the GitHub
   Release at the built commit, last: with the assets uploaded under it, with
   retries, checks the uploaded digests against the verified set, and only
-  then publishes it, because a published release is never touched again. A
-  failed run leaves at most an unpublished release (no tag, nothing nodes
-  read), which the next run replaces, re-pushing the same files to the registry. Neither moves `latest` backwards: `release`
-  passes `--latest` only when no published release sorts above the version
+  then publishes it, because a published release is never touched again. On
+  `main`, CI passes `--prerelease`, publishing with `--prerelease --latest=false`
+  so `releases/latest/download/` stays on the current `stable` release. Every
+  Tuesday, `promote-stable.yml` promotes the newest soaked pre-release (≥48h)
+  via `promote-stable`, tagging `:stable` and `:latest` on the exact digest
+  and flipping the release to `--prerelease=false --latest` without rebuilding.
+  Neither moves `latest` backwards: `release` and `promote-stable` pass
+  `--latest` only when no published non-prerelease sorts above the version
   (`sort -V`, which orders `YY.MM.<run>` as `strverscmp()` does) and
-  `--latest=false` otherwise, and `oci` tags `latest` only when the version
-  in the current `latest`'s `org.opencontainers.image.version` annotation
-  is not newer. Re-running an older release leaves both where they are. On main the `release` job verifies against the
+  `--latest=false` otherwise, and `oci`/`promote-stable` move a channel tag
+  only when the version in the current tag's `org.opencontainers.image.version`
+  annotation is not newer. Re-running an older release leaves both where they are. On main the `release` job verifies against the
   committed `files/os/sysupdate-keys/import-pubring.gpg`. On pull requests
   `release-dry-run` verifies against the throwaway keyring the build
   exported in `sysupdate-keys/`, pushes to a local registry and pulls the

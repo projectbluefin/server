@@ -13,9 +13,14 @@ name: Track upstream binaries
 # that they get CI.
 on:
   schedule:
-    # After track-junctions (08:00 UTC).
-    - cron: '30 8 * * *'
+    # Tuesday post-release batch (after 09:00 UTC promote-stable.yml).
+    - cron: '0 14 * * 2'
   workflow_dispatch:
+    inputs:
+      min_age_days:
+        description: Minimum upstream release age in days (0 to bypass cooldown)
+        required: false
+        default: '5'
 
 permissions:
   contents: read
@@ -43,14 +48,24 @@ jobs:
         env:
           # Read-only; only raises the API rate limit for the release listings.
           GITHUB_TOKEN: ${{ github.token }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days || '5' }}
         run: |
           set -euo pipefail
+          [[ "${MIN_AGE_DAYS}" =~ ^[0-9]+$ ]] || { echo "::error::invalid min_age_days: ${MIN_AGE_DAYS}"; exit 1; }
           # A component whose upstream cannot be read fails this job, but only
           # after the other components' updates are recorded: one outage must
           # neither pass as "nothing to track" nor hold back the rest.
           status=0
-          python3 .github/scripts/track-binaries.py check --json > "$RUNNER_TEMP/updates.json" || status=$?
-          echo "updates=$(cat "$RUNNER_TEMP/updates.json")" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/track-binaries.py check --min-age-days "${MIN_AGE_DAYS}" --json > "$RUNNER_TEMP/updates.json" || status=$?
+          # Partition into one auto-merged batch plus separate human-reviewed
+          # PRs for oras (edits build.yml) and nvidia-open-* (HTTP Last-Modified).
+          jq -c '
+            (map(select(.component != "oras" and (.component | startswith("nvidia-open-") | not))) | sort_by(.component)) as $auto
+            | (map(select(.component == "oras" or (.component | startswith("nvidia-open-")))) | sort_by(.component)) as $manual
+            | (if ($auto | length) > 0 then [{"kind": "batch", "name": "batch", "items": $auto}] else [] end)
+              + ($manual | map({"kind": "single", "name": .component, "items": [.]}))
+          ' "$RUNNER_TEMP/updates.json" > "$RUNNER_TEMP/proposals.json"
+          echo "updates=$(cat "$RUNNER_TEMP/proposals.json")" >> "$GITHUB_OUTPUT"
           exit "$status"
 
   propose:
@@ -75,15 +90,30 @@ jobs:
 
       - name: Apply the release and verify its checksums
         env:
-          COMPONENT: ${{ matrix.component }}
-          VERSION: ${{ matrix.latest }}
+          KIND: ${{ matrix.kind }}
+          ITEMS_JSON: ${{ toJSON(matrix.items) }}
           # Read-only (workflow permissions: contents: read); raises the API
           # rate limit for the commit-pin lookup, which otherwise 403s.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/track-binaries.py apply "$COMPONENT" --version "$VERSION" \
-            --summary "$RUNNER_TEMP/pr-body.md" > "$RUNNER_TEMP/files.txt"
+          : > "$RUNNER_TEMP/files.raw"
+          : > "$RUNNER_TEMP/pr-body.md"
+          first=1
+          while IFS=$'\t' read -r comp ver; do
+            [ -n "${comp}" ] || continue
+            part="$RUNNER_TEMP/part-${comp}.md"
+            python3 .github/scripts/track-binaries.py apply "$comp" --version "$ver" \
+              --summary "$part" >> "$RUNNER_TEMP/files.raw"
+            if [ -s "$part" ]; then
+              if [ "${first}" = 0 ]; then
+                printf '\n---\n\n' >> "$RUNNER_TEMP/pr-body.md"
+              fi
+              cat "$part" >> "$RUNNER_TEMP/pr-body.md"
+              first=0
+            fi
+          done < <(jq -r '.[] | "\(.component)\t\(.latest)"' <<< "${ITEMS_JSON}")
+          sort -u "$RUNNER_TEMP/files.raw" > "$RUNNER_TEMP/files.txt"
 
       # GITHUB_TOKEN stays read-only. The push and the pull request use the
       # mergeraptor app token (pushes made with GITHUB_TOKEN never trigger CI),
@@ -100,29 +130,37 @@ jobs:
           # The ORAS pins live in .github/workflows/build.yml, and pushing a
           # change to a workflow file needs the Workflows permission. An empty
           # value requests nothing.
-          permission-workflows: ${{ matrix.component == 'oras' && 'write' || '' }}
+          permission-workflows: ${{ matrix.name == 'oras' && 'write' || '' }}
 
       - name: Create or update the pull request
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          COMPONENT: ${{ matrix.component }}
-          FROM: ${{ matrix.current }}
-          TO: ${{ matrix.latest }}
+          KIND: ${{ matrix.kind }}
+          NAME: ${{ matrix.name }}
+          ITEMS_JSON: ${{ toJSON(matrix.items) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           if [ ! -s "$RUNNER_TEMP/files.txt" ]; then
-            echo "${COMPONENT} needs no change."
+            echo "${NAME} needs no change."
             exit 0
           fi
           printf '\n---\n*Generated by [Track upstream binaries](%s)*\n' "$RUN_URL" >> "$RUNNER_TEMP/pr-body.md"
           mapfile -t files < "$RUNNER_TEMP/files.txt"
-          # One pull request per component. A closed one with this exact title
-          # was turned down (or reverted); the next release brings a new title.
-          bash .github/scripts/propose-pr.sh --branch "auto/track-binaries/${COMPONENT}" \
-            --title "chore(deps): update ${COMPONENT} ${FROM} -> ${TO}" \
-            --body-file "$RUNNER_TEMP/pr-body.md" --skip-closed-title \
-            -- "${files[@]}"
+          if [ "${KIND}" = batch ]; then
+            summary="$(jq -r 'map("\(.component) \(.latest)") | join(", ")' <<< "${ITEMS_JSON}")"
+            title="chore(deps): update upstream binaries (${summary})"
+            args=(--branch "auto/track-binaries/batch" --title "${title}" --body-file "$RUNNER_TEMP/pr-body.md" --skip-closed-title --auto-merge)
+          else
+            from="$(jq -r '.[0].current' <<< "${ITEMS_JSON}")"
+            to="$(jq -r '.[0].latest' <<< "${ITEMS_JSON}")"
+            title="chore(deps): update ${NAME} ${from} -> ${to}"
+            # oras edits .github/workflows/build.yml and nvidia-open-* uses
+            # HTTP Last-Modified rather than a release published_at timestamp,
+            # so both stay human-reviewed.
+            args=(--branch "auto/track-binaries/${NAME}" --title "${title}" --body-file "$RUNNER_TEMP/pr-body.md" --skip-closed-title)
+          fi
+          bash .github/scripts/propose-pr.sh "${args[@]}" -- "${files[@]}"
 
   # Scheduled runs block nothing, so a failure is invisible unless this says
   # so: same shared script and semantics as build.yml's nightly-status.

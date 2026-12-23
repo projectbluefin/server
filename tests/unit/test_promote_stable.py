@@ -1,0 +1,71 @@
+"""Contract checks for .github/workflows/promote-stable.yml."""
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))
+JOBS = WORKFLOW["jobs"]
+
+
+def triggers(wf: dict) -> dict:
+    return wf.get("on", wf.get(True))
+
+
+def test_triggers_are_tuesday_schedule_and_dispatch_only() -> None:
+    on = triggers(WORKFLOW)
+    assert set(on) == {"schedule", "workflow_dispatch"}
+    assert on["schedule"] == [{"cron": "0 9 * * 2"}]
+
+
+def test_permissions_are_least_privilege_and_secret_free() -> None:
+    assert WORKFLOW["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(WORKFLOW)
+    assert JOBS["verify-provenance"]["permissions"] == {"contents": "read", "packages": "read"}
+    assert JOBS["promote"]["permissions"] == {"contents": "write", "packages": "write"}
+    assert JOBS["status"]["permissions"] == {"issues": "write"}
+    for name in ("select", "e2e", "e2e-upgrade"):
+        assert "permissions" not in JOBS[name], name
+
+
+def test_all_actions_are_sha_pinned_and_checkouts_drop_credentials() -> None:
+    for name, job in JOBS.items():
+        assert isinstance(job.get("timeout-minutes"), int), name
+        for step in job.get("steps", []):
+            uses = step.get("uses", "")
+            if uses:
+                assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses), f"{name}: {uses}"
+            if uses.startswith("actions/checkout@"):
+                assert step.get("with", {}).get("persist-credentials") is False, name
+
+
+def test_dispatch_inputs_pass_through_env_only() -> None:
+    step = next(s for s in JOBS["select"]["steps"] if s.get("id") == "pick")
+    assert "inputs." not in step["run"]
+    assert step["env"]["REQUESTED"] == "${{ inputs.release }}"
+    assert step["env"]["SOAK_HOURS"] == "${{ inputs.soak_hours || '48' }}"
+    assert step["env"]["FORCE"] == "${{ inputs.force && 'true' || 'false' }}"
+
+
+def test_provenance_verification_pins_workflow_and_main_ref() -> None:
+    run = "\n".join(s.get("run", "") for s in JOBS["verify-provenance"]["steps"])
+    assert "gh attestation verify" in run
+    assert '--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/build.yml"' in run
+    assert "--source-ref refs/heads/main" in run
+
+
+def test_promote_gates_on_provenance_e2e_and_upgrade() -> None:
+    promote = JOBS["promote"]
+    assert promote["needs"] == ["select", "verify-provenance", "e2e", "e2e-upgrade"]
+    cond = promote["if"]
+    for part in (
+        "!cancelled()",
+        "needs.select.outputs.promote == 'true'",
+        "needs.verify-provenance.result == 'success'",
+        "needs.e2e.result == 'success'",
+        "needs.e2e-upgrade.result == 'success'",
+    ):
+        assert part in cond
