@@ -111,7 +111,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any, NamedTuple
 
