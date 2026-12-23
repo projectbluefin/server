@@ -1657,3 +1657,82 @@ def test_select_newest_enforces_min_age_days_fail_closed(repo, netbird):
 def test_check_rejects_negative_min_age_days(repo, capsys):
     assert track.main(["check", "--min-age-days", "-1"], root=repo) == 2
     assert "non-negative" in capsys.readouterr().err
+
+
+def test_timestamp_parsers_reject_malformed_and_naive_values():
+    assert track._parse_iso_utc(None) is None
+    assert track._parse_iso_utc("not a date") is None
+    assert track._parse_iso_utc("2026-12-21T12:00:00") is None  # naive: no zone, fail closed
+    assert track._parse_iso_utc("2026-12-21T14:00:00+02:00").hour == 12
+    assert track._parse_http_date(None) is None
+    assert track._parse_http_date("garbage") is None
+    assert track._parse_http_date("Mon, 21 Dec 2026 12:00:00 GMT").hour == 12
+    assert track._parse_http_date("Mon, 21 Dec 2026 12:00:00 -0000").tzinfo is not None
+
+
+def test_head_last_modified_reports_presence_and_timestamp(upstream):
+    url = "https://example.test/a"
+    assert track._head_last_modified(url) == (False, None)
+    upstream.files[url] = b"x"
+    exists, modified = track._head_last_modified(url)
+    assert exists and modified is None
+    upstream.headers[url] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
+    exists, modified = track._head_last_modified(url)
+    assert exists and modified.day == 21
+
+
+def test_kubernetes_cooldown_reads_the_release_date_from_github(repo, upstream):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    upstream.files["https://dl.k8s.io/release/stable-1.34.txt"] = b"v1.34.12\n"
+    component = track.COMPONENTS["kubernetes"]
+    api = "https://api.github.com/repos/kubernetes/kubernetes/releases/tags/v1.34.12"
+
+    assert component.release_date("1.34.12") is None  # 404
+    upstream.files[api] = b"not json"
+    assert component.release_date("1.34.12") is None
+
+    upstream.files[api] = json.dumps({"published_at": "2026-12-22T12:00:00Z"}).encode()
+    latest, cooling = track.select_newest(component, track.Tree(repo), min_age_days=3, now=now)
+    assert latest == "1.34.3" and cooling == [("1.34.12", 1.0)]
+
+    upstream.files[api] = json.dumps({"published_at": "2026-12-01T12:00:00Z"}).encode()
+    latest, cooling = track.select_newest(component, track.Tree(repo), min_age_days=3, now=now)
+    assert latest == "1.34.12" and cooling == []
+
+    del upstream.files[api]
+    latest, cooling = track.select_newest(component, track.Tree(repo), min_age_days=3, now=now)
+    assert latest == "1.34.3" and cooling == [("1.34.12", None)]
+
+
+def test_release_date_without_a_repo_is_unknown(repo):
+    component = track.COMPONENTS["nvidia-open-595"]
+    assert component.release_date("595.105.00") is None
+
+
+def test_nvidia_cooldown_uses_the_last_modified_header(repo, nvidia):
+    from datetime import UTC, datetime
+
+    nvidia.files[NVIDIA_INDEX] = nvidia_index("595.104.02", "595.105.00")
+    nvidia_release(nvidia, "595.105.00")
+    run_url = f"{NVIDIA_INDEX}595.105.00/NVIDIA-Linux-x86_64-595.105.00.run"
+    nvidia.headers[run_url] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    latest, cooling = track.select_newest(track.COMPONENTS["nvidia-open-595"], track.Tree(repo), min_age_days=5, now=now)
+    assert latest == "595.104.02" and cooling == [("595.105.00", 2.0)]
+
+
+def test_check_reports_cooling_state_without_leaking_it_into_json(repo, nvidia, capsys):
+    nvidia.files[NVIDIA_INDEX] = nvidia_index("595.104.02", "595.105.00")
+    nvidia_release(nvidia, "595.105.00")  # no Last-Modified: fail closed
+
+    assert track.main(["check", "--json", "--min-age-days", "5"], root=repo) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out) == []
+    assert "cooling (595.105.00: no timestamp)" in err
+
+    row = {"latest": "1", "current": "1", "cooling": [{"version": "2", "age_days": 1.5}]}
+    assert track._format_state(row, 5) == "cooling (2: 1.5d/5d)"
+    assert track._format_state({"latest": "2", "current": "1"}, 5) == "update"
+    assert track._format_state({"latest": "1", "current": "1"}, 5) == "current"
