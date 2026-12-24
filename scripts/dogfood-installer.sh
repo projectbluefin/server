@@ -610,6 +610,8 @@ else:
 if maxval != 255:
     rgb = bytes((b * 255) // maxval for b in rgb)
 stride = w * 3
+if len(rgb) != stride * h:
+    raise SystemExit(f"truncated PPM: {len(rgb)} of {stride * h} bytes")
 raw_rows = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride] for y in range(h))
 
 def chunk(tag: bytes, payload: bytes) -> bytes:
