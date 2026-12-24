@@ -42,12 +42,12 @@
 #      confirmation, and see "installed ... remove the USB stick" before the
 #      restart; the other disk stays untouched. Each of these screens is
 #      also a screendump while it waits for its answer (#876):
-#      <name>.screen-{disk-question,install-summary,install-done}.ppm
+#      <name>.screen-{disk-question,install-summary,install-done}.png
 #   3. the first boot asks for a root password on tty1: an empty answer is
 #      refused and asked again, then a password typed twice; the tty1 login
 #      banner shows the hostname and IP address, a wrong password is refused,
 #      and root logs in at tty1 with the password typed; screendumps
-#      <name>.screen-{root-password,login-prompt,first-login}.ppm (#876)
+#      <name>.screen-{root-password,login-prompt,first-login}.png (#876)
 #   DOGFOOD_CONSOLE_NOISE=1 adds bounded concurrent kernel/userspace errors
 #   during the disk, summary and done prompts. DOGFOOD_CONSOLE_FAILURE=kernel
 #   instead selects a nonexistent guest disk UKI: the real sysinstall fails
@@ -70,7 +70,7 @@
 #      in the disk list, erase, register in the firmware, and "yes" after
 #      the summary; then power off. The target must hold exactly the ESP and
 #      usr slot A (+ verity), and the other disk stay blank; screendumps
-#      <name>.screen-{diskless-install,diskless-summary}.ppm (#876)
+#      <name>.screen-{diskless-install,diskless-summary}.png (#876)
 #   3. boot the target on its own, as step 3 above
 #   <next> is an image set with a higher version signed by the same key (dev
 #   keys locally, as in CI), or "release": the transfers stay on the image's
@@ -571,29 +571,68 @@ PY
 }
 
 # framebuffer_capture <name> <file> <what>: the machine's screen (QEMU keeps
-# a framebuffer without a display), as the monitor's screendump writes it, in
-# <file>; no file is a failure.
+# a framebuffer without a display), dumped as PPM by the monitor and saved as
+# a PNG in <file> (the temporary PPM is removed); no file is a failure.
 framebuffer_capture() {
-    local f="$2" n
-    rm -f "${f}"
-    monitor_send "$1" "screendump ${f}"
+    local f="$2" raw="${2%.png}.ppm" n
+    rm -f "${f}" "${raw}"
+    monitor_send "$1" "screendump ${raw}"
     for (( n=0; n<20; n++ )); do
-        [ -s "${f}" ] && return 0
+        [ -s "${raw}" ] && break
         sleep 0.5
     done
-    fail "$1: no screendump of $3"
+    [ -s "${raw}" ] || fail "$1: no screendump of $3"
+    python3 - "${raw}" "${f}" <<'PY'
+import struct, sys, zlib
+
+data = open(sys.argv[1], "rb").read()
+i, n, tokens = 0, len(data), []
+while len(tokens) < 4:
+    while i < n and data[i] in b" \t\r\n":
+        i += 1
+    if i < n and data[i] == ord("#"):
+        while i < n and data[i] != ord("\n"):
+            i += 1
+        continue
+    j = i
+    while j < n and data[j] not in b" \t\r\n#":
+        j += 1
+    tokens.append(data[i:j])
+    i = j
+magic, w, h, maxval = tokens[0], int(tokens[1]), int(tokens[2]), int(tokens[3])
+i += 1 if i < n and data[i] in b" \t\r\n" else 0
+if magic == b"P6":
+    rgb = data[i:i + w * h * 3]
+elif magic == b"P3":
+    rgb = bytes(int(v) for v in data[i:].split()[:w * h * 3])
+else:
+    raise SystemExit(f"unsupported PPM format: {magic!r}")
+if maxval != 255:
+    rgb = bytes((b * 255) // maxval for b in rgb)
+stride = w * 3
+raw_rows = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride] for y in range(h))
+
+def chunk(tag: bytes, payload: bytes) -> bytes:
+    return struct.pack("!I", len(payload)) + tag + payload + struct.pack("!I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+ihdr = struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw_rows, 9)) + chunk(b"IEND", b"")
+open(sys.argv[2], "wb").write(png)
+PY
+    rm -f "${raw}"
+    [ -s "${f}" ] || fail "$1: no screendump of $3"
 }
 
 # menu_capture <name> <step>: the firmware's boot menu in
-# <name>.boot-menu-<step>.ppm.
+# <name>.boot-menu-<step>.png.
 menu_capture() {
-    framebuffer_capture "$1" "${state}/$1.boot-menu-$2.ppm" "the boot menu ($2)"
+    framebuffer_capture "$1" "${state}/$1.boot-menu-$2.png" "the boot menu ($2)"
 }
 
 # screen_capture <name> <step>: the screen while it waits for an answer, in
-# <name>.screen-<step>.ppm, a picture of each installer step for the guide.
+# <name>.screen-<step>.png, a picture of each installer step for the guide.
 screen_capture() {
-    framebuffer_capture "$1" "${state}/$1.screen-$2.ppm" "the screen ($2)"
+    framebuffer_capture "$1" "${state}/$1.screen-$2.png" "the screen ($2)"
 }
 
 # boot_menu <name> <entry>: pick entry <entry> (from 0) of the stick's stock
@@ -603,7 +642,7 @@ screen_capture() {
 # twice in case the key that stops it is used up. The menu must then hold
 # still past the timeout, offer the installer's other profiles, and move
 # with Home and Down; Enter boots the highlighted entry. The pre-Linux menu
-# has no /dev/vcs, so each step is a screendump: <name>.boot-menu-*.ppm.
+# has no /dev/vcs, so each step is a screendump: <name>.boot-menu-*.png.
 boot_menu() {
     local name="$1" entry="$2" raw="${state}/$1.ttyS0" deadline=$(( $(date +%s) + 120 )) keys=(home) n title
     until grep -aq 'Boot in [0-9]' "${raw}" 2>/dev/null; do
@@ -616,7 +655,7 @@ boot_menu() {
     # Past the timeout: a countdown still running would have booted by now.
     sleep 4
     menu_capture "${name}" held
-    cmp -s "${state}/${name}.boot-menu-stopped.ppm" "${state}/${name}.boot-menu-held.ppm" \
+    cmp -s "${state}/${name}.boot-menu-stopped.png" "${state}/${name}.boot-menu-held.png" \
         || fail "${name}: the boot menu did not stop its countdown"
     for title in 'Bluefin Home Server' 'Homelab: control plane' 'Homelab: node'; do
         grep -aqF "${title}" "${raw}" || fail "${name}: the boot menu does not offer '${title}'"
@@ -624,7 +663,7 @@ boot_menu() {
     for (( n=0; n<entry; n++ )); do keys+=(down); done
     monitor_send "${name}" "${keys[@]/#/sendkey }"
     menu_capture "${name}" selected
-    ! cmp -s "${state}/${name}.boot-menu-held.ppm" "${state}/${name}.boot-menu-selected.ppm" \
+    ! cmp -s "${state}/${name}.boot-menu-held.png" "${state}/${name}.boot-menu-selected.png" \
         || fail "${name}: the boot menu highlight did not move"
     monitor_send "${name}" "sendkey ret"
     printf 'PROBE boot-menu entry=%s keys=end,end,%s,ret\n' "${entry}" "$(IFS=,; echo "${keys[*]}")" \
