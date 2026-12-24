@@ -64,6 +64,9 @@ Key environment variables:
 - `DOGFOOD_CONSOLE_NOISE=1` / `DOGFOOD_CONSOLE_FAILURE=kernel` — console prompt noise & pre-write failure checks.
 - `DOGFOOD_INSTALL=diskless-console` — interactive tty1 diskless install.
 - `DOGFOOD_PROFILE=home-server` — USB installer Home Server profile check.
+- `DOGFOOD_RETRY_OK=<ERE>` — `--check` ignores matching `[FAILED]` console lines for a retrying unit (`Restart=on-failure`); the probe's own `failed=0` must still hold.
+
+A `--check` boot that prints `BLUEFIN: BOOT FAILED` twice has rebooted into the same failure and stops early instead of waiting out `DOGFOOD_TIMEOUT`.
 
 Installer screendumps capture the boot menu (`<boot>.boot-menu-{stopped,held,selected}.png`) and each interactive prompt (`<boot>.screen-<step>.png`: `disk-question`, `install-summary`, `install-done`, `root-password`, `login-prompt`, `first-login`, `diskless-install`, `diskless-summary`). A missing screendump fails the run.
 
