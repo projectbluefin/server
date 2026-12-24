@@ -13,6 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))
 CACHE_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "cache-warm.yml").read_text(encoding="utf-8"))["jobs"]
+PROMOTE_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))["jobs"]
 JOBS = WORKFLOW["jobs"]
 RELEASE = JOBS["release"]
 DRY_RUN = JOBS["release-dry-run"]
@@ -49,7 +50,7 @@ def test_both_jobs_publish_through_the_script_only() -> None:
 
 
 def test_oras_is_pinned_identically_in_both_jobs() -> None:
-    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))["jobs"]["promote"]
+    promote = PROMOTE_JOBS["promote"]
     pins = [
         json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True)
         for job in (RELEASE, DRY_RUN, promote)
@@ -99,11 +100,14 @@ def test_signing_secrets_only_reach_main_only_environments() -> None:
         assert install["env"][secret] == f"${{{{ needs.changes.outputs.release == 'true' && secrets.{secret} || '' }}}}"
     for seeder in ("sdk-cache", "kernel-cache"):
         assert CACHE_JOBS[seeder]["environment"] == "bst-cache"
-    post_release = JOBS["post-release"]
+    assert "post-release" not in JOBS
+    post_release = PROMOTE_JOBS["post-release"]
     assert post_release["environment"] == "release"
+    assert post_release["needs"] == ["promote"]
+    assert post_release["if"] == "${{ !cancelled() && needs.promote.result == 'success' }}"
     assert "BOOT_KEYS_TARBALL" not in json.dumps(post_release)
     assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(post_release)
-    for jobs in (JOBS, CACHE_JOBS):
+    for jobs in (JOBS, CACHE_JOBS, PROMOTE_JOBS):
         for name, job in jobs.items():
             if name not in ("build", "post-release", "sdk-cache", "kernel-cache"):
                 assert "secrets." not in json.dumps(job), name
