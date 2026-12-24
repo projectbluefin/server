@@ -66,7 +66,7 @@ Both trackers open PRs through `.github/scripts/propose-pr.sh` (skips no-op upda
 Canonical figures:
 - **Full `build` on `main`**: median ~50 min, p90 ~2 h (slow runs compile the kernel).
 - **Cold FSDK kernel**: ~1 h 43 min build + ~6 min fetch (junction override `linux-module-cert.bst` and `patches/freedesktop-sdk/0006-*` change its cache key).
-- **Boot test buckets**: `diskless` (~9 min), `install` (~10 min), `installer` (~5 min), `installer-disks` (~4 min), plus ~1–2.5 min setup each.
+- **Boot test buckets**: `diskless` (~9 min), `install` (~10 min), `installer` (~5 min), `installer-disks` (~6 min), `sysexts` (~5 min), plus ~1–2.5 min setup each.
 - **Version-only change**: ~2 min local warm cache; <10 min CI.
 - **NVIDIA driver sysext**: ~400 MB `.run`, ~1 min build, adds ~183 MB per image set.
 

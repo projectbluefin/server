@@ -95,7 +95,12 @@ jobs:
       - name: End to end (${{ matrix.scenario }})
         env:
           SCENARIO: ${{ matrix.scenario }}
-        run: bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release
+        run: |
+          if ! grep -qx "${SCENARIO}" < <(bash scripts/ci/e2e-opt-in.sh --scenarios); then
+            echo "::notice::this release predates the ${SCENARIO} scenario; skipped"
+            exit 0
+          fi
+          bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release
 
       - name: Upload the guests' logs
         if: ${{ always() }}

@@ -1,7 +1,10 @@
 """The batched offline sysext QEMU check stays tied to what the image ships."""
 
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "dogfood-sysexts.sh"
@@ -53,3 +56,40 @@ def test_covers_all_five_runtime_cli_and_vpn_sysexts_and_recipe_exists() -> None
     assert "dogfood-sysexts:\n    bash scripts/dogfood-sysexts.sh dist/diskless" in JUSTFILE.read_text(
         encoding="utf-8"
     )
+
+
+def _extract_version_block(script: Path) -> str:
+    text = script.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if 'uki="$(ls ' in line)
+    return "\n".join(lines[start : start + 3])
+
+
+@pytest.mark.parametrize("script_path", [DISKLESS, SCRIPT], ids=["dogfood-diskless", "dogfood-sysexts"])
+@pytest.mark.parametrize(
+    ("stub_name", "expected_ver"),
+    [
+        ("bluefin-server-netboot_0.42.esp.raw", "0.42"),
+        ("bluefin-server-1.42.2.efi", "1.42.2"),
+        (None, None),
+    ],
+    ids=["ci-netboot-esp", "broken-disk-uki", "empty-dir"],
+)
+def test_version_resolution_handles_ci_broken_and_empty_dirs(
+    tmp_path: Path, script_path: Path, stub_name: str | None, expected_ver: str | None
+) -> None:
+    if stub_name is not None:
+        (tmp_path / stub_name).touch()
+    snippet = _extract_version_block(script_path)
+    out = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", f'dir="{tmp_path}"\n{snippet}\necho "VER=$ver"'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if expected_ver is None:
+        assert out.returncode != 0
+        assert "ERROR:" in out.stderr
+    else:
+        assert out.returncode == 0, out.stderr
+        assert f"VER={expected_ver}" in out.stdout.splitlines()

@@ -64,11 +64,13 @@ boot="${DOGFOOD_BOOT:-netboot}"
 esp=""
 if [ "${boot}" = disk ]; then
     # Disk boots never read the netboot ESP or OS DDI, so derive the version
-    # from the disk UKI (trimmed image-broken sets omit the netboot files).
+    # from the disk UKI or fall back to the netboot ESP name (trimmed
+    # image-broken sets omit the netboot files; CI install/sysexts buckets
+    # omit image-set-sysupdate).
     # shellcheck disable=SC2012 # release file names have no odd characters
-    uki="$(ls "${dir}"/bluefin-server-[0-9]*.efi 2>/dev/null | tail -n1)"
-    [ -f "${uki}" ] || { echo "ERROR: bluefin-server-<ver>.efi missing in ${dir}" >&2; exit 1; }
-    ver="${uki##*/bluefin-server-}"; ver="${ver%.efi}"
+    uki="$(ls "${dir}"/bluefin-server-[0-9]*.efi "${dir}"/bluefin-server-netboot_*.esp.raw 2>/dev/null | tail -n1 || true)"
+    [ -f "${uki}" ] || { echo "ERROR: no bluefin-server-<ver>.efi or netboot ESP in ${dir}" >&2; exit 1; }
+    ver="${uki##*/bluefin-server-}"; ver="${ver#netboot_}"; ver="${ver%.efi}"; ver="${ver%.esp.raw}"
     image="bluefin-server_${ver}.raw"
 else
     # shellcheck disable=SC2012 # release file names have no odd characters

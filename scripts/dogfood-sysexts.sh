@@ -18,9 +18,9 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dir="$(realpath "${1:?usage: $0 <dir>}")"
 # shellcheck disable=SC2012 # release file names have no odd characters
-uki="$(ls "${dir}"/bluefin-server-[0-9]*.efi 2>/dev/null | tail -n1)"
-[ -f "${uki}" ] || { echo "ERROR: no bluefin-server-<ver>.efi in ${dir}" >&2; exit 1; }
-ver="${uki##*/bluefin-server-}"; ver="${ver%.efi}"
+uki="$(ls "${dir}"/bluefin-server-[0-9]*.efi "${dir}"/bluefin-server-netboot_*.esp.raw 2>/dev/null | tail -n1 || true)"
+[ -f "${uki}" ] || { echo "ERROR: no bluefin-server-<ver>.efi or netboot ESP in ${dir}" >&2; exit 1; }
+ver="${uki##*/bluefin-server-}"; ver="${ver#netboot_}"; ver="${ver%.efi}"; ver="${ver%.esp.raw}"
 
 sysexts=(podman docker nspawn-org tailscale netbird)
 export DOGFOOD_STATE="${DOGFOOD_STATE:-dist/dogfood-sysexts}"
@@ -114,6 +114,7 @@ for _ in \$(seq 30); do
     [ "\${dk_active}" = active ] && [ -S /run/user/1000/bluefin-docker/api.sock ] && break
     sleep 1
 done
+[ "\${dk_active}" = active ] || journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=bluefin-docker.service | tail -n 40 | sed 's/^/PROBE-LOG docker: /'
 dk_srv="\$(su -s /bin/bash bluefin -c 'DOCKER_HOST=unix:///run/user/1000/bluefin-docker/api.sock /usr/lib/bluefin/docker/bin/docker version --format "{{.Server.Version}}"' 2>/dev/null || true)"
 dk_rootful="\$(test -e /run/docker.sock && echo present || echo absent)"
 echo "PROBE docker=ver:\${dk_ver:+ok} active:\${dk_active} server:\${dk_srv:+ok} rootful:\${dk_rootful}"
