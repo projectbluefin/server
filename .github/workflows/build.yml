@@ -428,6 +428,8 @@ jobs:
           path: |
             dist/diskless-broken/
             !dist/diskless-broken/bluefin-server-installer_*.raw
+            !dist/diskless-broken/bluefin-server_1.${{ github.run_number }}.2.raw
+            !dist/diskless-broken/bluefin-server-netboot_*
           if-no-files-found: error
           retention-days: 1
 
@@ -471,11 +473,12 @@ jobs:
       # Every bucket reports, so one failure does not hide another.
       fail-fast: false
       matrix:
-        scenario: [diskless, install, installer, installer-disks]
+        scenario: [diskless, install, installer, installer-disks, sysexts]
         # What each bucket's scenarios read, so it downloads only that:
         # `image` the image-set parts for dist/diskless (dogfood-diskless.sh
         # and dogfood-install.sh boot netboot, dogfood-installer.sh the
-        # installer, or netboot with DOGFOOD_INSTALL=diskless-console);
+        # installer, or netboot with DOGFOOD_INSTALL=diskless-console, and
+        # dogfood-sysexts.sh netboot + sysexts);
         # outside releases `next` the image-next parts for
         # dist/diskless-next, `broken` dist/diskless-broken and `sigs`
         # dist/ignition-sigs.
@@ -497,6 +500,11 @@ jobs:
             sigs: false
           - scenario: installer-disks
             image: image-set-{core,installer}
+            next: ""
+            broken: false
+            sigs: false
+          - scenario: sysexts
+            image: image-set-{core,netboot,sysexts}
             next: ""
             broken: false
             sigs: false
@@ -554,6 +562,7 @@ jobs:
       - name: Boot test (${{ matrix.scenario }})
         env:
           RELEASE: ${{ needs.changes.outputs.release }}
+          NIGHTLY: ${{ github.event_name == 'schedule' }}
           SCENARIO: ${{ matrix.scenario }}
         run: bash scripts/ci/boot-test.sh "${SCENARIO}"
 
@@ -566,8 +575,10 @@ jobs:
           path: |
             dist/*/dogfood-*.log
             dist/dogfood-install/*.log
+            dist/dogfood-install-deadline/*.log
             dist/dogfood-installer/*.log
             dist/dogfood-installer-*/*.log
+            dist/dogfood-sysexts/*.log
             dist/dogfood-installer-console-failure/*.failure.screen.txt
             dist/dogfood-installer-console*/*.boot-menu-*.png
             dist/dogfood-installer-*/*.screen-*.png
@@ -642,7 +653,7 @@ jobs:
       - name: Check image references
         run: |
           set -euo pipefail
-          args=(dist/diskless)
+          args=(dist/diskless --unpack-dir "${RUNNER_TEMP}/unpacked-image")
           base="$(find baseline -name '*.usr.raw' | head -n1)"
           [ -n "${base}" ] && args+=(--baseline-usr "${base}")
           python3 .github/scripts/check-image.py "${args[@]}"
@@ -662,6 +673,28 @@ jobs:
           if [ -n "${report}" ]; then args+=(--baseline-json "${report}"); fi
           mkdir -p size-report
           python3 scripts/ci/image-sizes.py "${args[@]}" > "size-report/bluefin-server_${VERSION}.size.json"
+
+      # Advisory vulnerability scan over the unpacked /usr, initrds and sysexts
+      # (reads Go BuildInfo directly; never blocks releases on upstream CVEs).
+      - name: Scan unpacked image (advisory)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          trivy_out="${RUNNER_TEMP}/trivy.txt"
+          podman run --rm --security-opt label=disable \
+            -v "${RUNNER_TEMP}/unpacked-image:/scan:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            rootfs --scanners vuln --severity CRITICAL,HIGH --skip-dirs '**/baseline' --format table --quiet /scan \
+            > "${trivy_out}" 2>&1 || true
+          {
+            echo ""
+            echo "<details><summary>Advisory Trivy scan (CRITICAL/HIGH)</summary>"
+            echo ""
+            echo '```text'
+            head -n 200 "${trivy_out}"
+            echo '```'
+            echo "</details>"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload the size report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -16,8 +16,9 @@
 # which artifacts each bucket downloads.
 set -euo pipefail
 
-buckets=(diskless install installer installer-disks)
+buckets=(diskless install installer installer-disks sysexts)
 release="${RELEASE:-false}"
+nightly="${NIGHTLY:-false}"
 list=false
 
 # scenario <name> [VAR=value ...] -- <script> [<arg> ...]
@@ -98,6 +99,11 @@ bucket_install() {
     else
         scenario "Install, A/B update and boot-counted rollback" DOGFOOD_SYSEXT=zfs,nvidia \
             -- scripts/dogfood-install.sh dist/diskless dist/diskless-next dist/diskless-broken
+        if [ "${nightly}" = true ]; then
+            scenario "Boot-deadline rollback on a failed unit" DOGFOOD_BROKEN=unit DOGFOOD_SYSEXT=zfs \
+                DOGFOOD_STATE=dist/dogfood-install-deadline \
+                -- scripts/dogfood-install.sh dist/diskless dist/diskless-next dist/diskless-broken
+        fi
     fi
 }
 
@@ -130,7 +136,8 @@ bucket_installer() {
 }
 
 # The offline USB installer onto disks that are not empty (#359): over a
-# Bluefin install, and over another OS's GPT disk (ESP, ext4, swap).
+# Bluefin install, over another OS's GPT disk (ESP, ext4, swap), and with
+# the Home Server profile.
 bucket_installer-disks() {
     scenario "Install from the offline USB installer, boot it, reinstall over it" \
         DOGFOOD_TARGET=prior-install DOGFOOD_STATE=dist/dogfood-installer-prior-install \
@@ -138,6 +145,15 @@ bucket_installer-disks() {
     scenario "Install from the offline USB installer over another OS's disk" \
         DOGFOOD_TARGET=foreign-gpt DOGFOOD_STATE=dist/dogfood-installer-foreign-gpt \
         -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Install from the offline USB installer with the Home Server profile" \
+        DOGFOOD_PROFILE=home-server DOGFOOD_STATE=dist/dogfood-installer-home-server \
+        -- scripts/dogfood-installer.sh dist/diskless
+}
+
+# Offline smoke check of the runtime, CLI and VPN sysexts plus Homebrew seed.
+bucket_sysexts() {
+    scenario "Opt-in runtime, CLI and VPN sysexts" \
+        -- scripts/dogfood-sysexts.sh dist/diskless
 }
 
 usage() { echo "usage: $0 <bucket> | --list [<bucket>] | --buckets (buckets: ${buckets[*]})" >&2; exit 2; }

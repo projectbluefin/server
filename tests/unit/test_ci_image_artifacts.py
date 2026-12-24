@@ -157,14 +157,15 @@ def test_full_set_consumers_download_every_image_set_part(job: str) -> None:
 # source, read whole. DOGFOOD_INSTALL=diskless-console makes the installer
 # check boot the netboot ESP and pull the OS DDI instead of the stick.
 BOOTS = {
-    "scripts/dogfood-diskless.sh": "netboot",
-    "scripts/dogfood-install.sh": "netboot",
-    "scripts/dogfood-installer.sh": "installer",
+    "scripts/dogfood-diskless.sh": {"netboot"},
+    "scripts/dogfood-install.sh": {"netboot"},
+    "scripts/dogfood-installer.sh": {"installer"},
+    "scripts/dogfood-sysexts.sh": {"netboot", "sysexts"},
 }
 
 
-def set_args(bucket: str) -> list[tuple[str, list[str]]]:
-    """(part of the set the call boots, its set arguments) for each call."""
+def set_args(bucket: str) -> list[tuple[set[str], list[str]]]:
+    """(parts of the set the call boots, its set arguments) for each call."""
     calls = []
     for release in (False, True):
         out = subprocess.run(
@@ -175,7 +176,7 @@ def set_args(bucket: str) -> list[tuple[str, list[str]]]:
         for line in out.stdout.splitlines():
             words = line.split(": ", 1)[1].split()
             script = next(w for w in words if w.startswith("scripts/dogfood-"))
-            boots = "netboot" if "DOGFOOD_INSTALL=diskless-console" in words else BOOTS[script]
+            boots = {"netboot"} if "DOGFOOD_INSTALL=diskless-console" in words else BOOTS[script]
             calls.append((boots, [w for w in words if w.startswith("dist/diskless")]))
     return calls
 
@@ -190,7 +191,7 @@ def test_a_bucket_downloads_the_parts_its_scripts_read(bucket: str) -> None:
     every = {"core", "netboot", "installer", "sysupdate", "sysexts"}
     need: dict[str, set[str]] = {"dist/diskless": set(), "dist/diskless-next": set(), "dist/diskless-broken": set()}
     for boots, sets in set_args(bucket):
-        need[sets[0]] |= {"core", boots}
+        need[sets[0]] |= {"core", *boots}
         for later in sets[1:]:
             need[later] |= every
     assert selected(INCLUDE[bucket]["image"], list(UPLOADS)) == {f"image-set-{p}" for p in need["dist/diskless"]}
@@ -201,3 +202,33 @@ def test_a_bucket_downloads_the_parts_its_scripts_read(bucket: str) -> None:
         assert got_next == {"image-next-boot"}
     else:
         assert got_next == set(parts_of("image-next"))
+
+
+def test_image_broken_keeps_sysupdate_sources_and_drops_boot_files() -> None:
+    step = UPLOADS["image-broken"]
+    run_number = "42"
+    ver = f"1.{run_number}.2"
+    raw_paths = [p.replace("${{ github.run_number }}", run_number) for p in paths(step)]
+    inc = [p for p in raw_paths if not p.startswith("!")]
+    exc = [p[1:] for p in raw_paths if p.startswith("!")]
+
+    def kept(rel: str) -> bool:
+        full = f"dist/diskless-broken/{rel}"
+        return any(matches(full, p) for p in inc) and not any(matches(full, p) for p in exc)
+
+    for rel in (
+        f"bluefin-server_{ver}_f7ec003a-f0a4-930d-c165-f0e8d9eef3ff.usr.raw",
+        f"bluefin-server_{ver}_ad0e16ea-f571-bf1b-a2a1-205ded9b1e16.usr-verity.raw",
+        f"bluefin-server-{ver}.efi",
+        "SHA256SUMS",
+        "SHA256SUMS.gpg",
+        f"zfs_{ver}.raw.zst",
+    ):
+        assert kept(rel), f"image-broken must keep {rel}"
+    for rel in (
+        f"bluefin-server_{ver}.raw",
+        f"bluefin-server-installer_{ver}.raw",
+        f"bluefin-server-netboot_{ver}.efi",
+        f"bluefin-server-netboot_{ver}.esp.raw",
+    ):
+        assert not kept(rel), f"image-broken must drop {rel}"

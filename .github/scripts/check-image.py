@@ -317,10 +317,62 @@ def single(dist: Path, pattern: str) -> Path:
     return matches[0]
 
 
+def check_image_set(
+    dist: Path, work: Path, baseline_usr: Path | None
+) -> tuple[list[str], list[str]]:
+    usr_root = work / "usr-root"
+    extract_erofs(single(dist, "bluefin-server_*_*.usr.raw"), usr_root / "usr")
+    initrd_root = work / "initrd"
+    disk_uki = single(dist, "bluefin-server-[0-9]*.efi")
+    extract_initrd(disk_uki, initrd_root)
+    netboot_initrd_root = work / "netboot-initrd"
+    netboot_uki = single(dist, "bluefin-server-netboot_*.efi")
+    extract_initrd(netboot_uki, netboot_initrd_root)
+
+    report = [
+        f"/usr unpacked: {du(usr_root) / 2**20:.0f} MiB",
+        f"initrd unpacked: {du(initrd_root) / 2**20:.0f} MiB",
+        f"{disk_uki.name}: {disk_uki.stat().st_size / 2**20:.0f} MiB",
+        f"netboot initrd unpacked: {du(netboot_initrd_root) / 2**20:.0f} MiB",
+        f"{netboot_uki.name}: {netboot_uki.stat().st_size / 2**20:.0f} MiB",
+    ]
+
+    errors = check_libraries("usr", [usr_root], usr_root)
+    errors += check_programs("usr", [usr_root], usr_root)
+    errors += check_libraries("initrd", [initrd_root], initrd_root)
+    errors += check_programs("initrd", [initrd_root], initrd_root)
+    errors += check_libraries("netboot-initrd", [netboot_initrd_root], netboot_initrd_root)
+    errors += check_programs("netboot-initrd", [netboot_initrd_root], netboot_initrd_root)
+
+    for sysext in sorted(dist.glob("*.raw.zst")):
+        raw = work / sysext.name.removesuffix(".zst")
+        run("zstd", "-dqf", str(sysext), "-o", str(raw))
+        root = work / f"sysext-{raw.stem}"
+        extract_erofs(raw, root)
+        raw.unlink()
+        name = sysext.name.removesuffix(".raw.zst")
+        layers = [root, usr_root]
+        errors += check_libraries(name, layers, root)
+        errors += check_programs(name, layers, root)
+        report.append(f"{sysext.name}: {du(root) / 2**20:.0f} MiB unpacked, checked over /usr")
+
+    if baseline_usr:
+        base_root = work / "baseline"
+        extract_erofs(baseline_usr, base_root)
+        report.append(diff_report(manifest(base_root), manifest(usr_root / "usr")))
+
+    return report, errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("dist", type=Path, help="exported image set, e.g. dist/diskless")
     parser.add_argument("--baseline-usr", type=Path, help="previous release's *.usr.raw")
+    parser.add_argument(
+        "--unpack-dir",
+        type=Path,
+        help="keep the unpacked /usr, initrds and sysexts in this directory for later scanners",
+    )
     args = parser.parse_args(argv)
     installer = single(args.dist, "bluefin-server-installer_*.raw")
     if installer.stat().st_size >= 4 * 2**30:
@@ -330,41 +382,12 @@ def main(argv: list[str] | None = None) -> int:
         if shutil.which(tool) is None:
             raise SystemExit(f"{tool} not found on PATH")
 
-    with tempfile.TemporaryDirectory(prefix="check-image-") as tmp:
-        work = Path(tmp)
-        usr_root = work / "usr-root"
-        extract_erofs(single(args.dist, "bluefin-server_*_*.usr.raw"), usr_root / "usr")
-        initrd_root = work / "initrd"
-        disk_uki = single(args.dist, "bluefin-server-[0-9]*.efi")
-        extract_initrd(disk_uki, initrd_root)
-
-        report = [
-            f"/usr unpacked: {du(usr_root) / 2**20:.0f} MiB",
-            f"initrd unpacked: {du(initrd_root) / 2**20:.0f} MiB",
-            f"{disk_uki.name}: {disk_uki.stat().st_size / 2**20:.0f} MiB",
-        ]
-
-        errors = check_libraries("usr", [usr_root], usr_root)
-        errors += check_programs("usr", [usr_root], usr_root)
-        errors += check_libraries("initrd", [initrd_root], initrd_root)
-        errors += check_programs("initrd", [initrd_root], initrd_root)
-
-        for sysext in sorted(args.dist.glob("*.raw.zst")):
-            raw = work / sysext.name.removesuffix(".zst")
-            run("zstd", "-dqf", str(sysext), "-o", str(raw))
-            root = work / f"sysext-{raw.stem}"
-            extract_erofs(raw, root)
-            raw.unlink()
-            name = sysext.name.removesuffix(".raw.zst")
-            layers = [root, usr_root]
-            errors += check_libraries(name, layers, root)
-            errors += check_programs(name, layers, root)
-            report.append(f"{sysext.name}: {du(root) / 2**20:.0f} MiB unpacked, checked over /usr")
-
-        if args.baseline_usr:
-            base_root = work / "baseline"
-            extract_erofs(args.baseline_usr, base_root)
-            report.append(diff_report(manifest(base_root), manifest(usr_root / "usr")))
+    if args.unpack_dir:
+        args.unpack_dir.mkdir(parents=True, exist_ok=True)
+        report, errors = check_image_set(args.dist, args.unpack_dir, args.baseline_usr)
+    else:
+        with tempfile.TemporaryDirectory(prefix="check-image-") as tmp:
+            report, errors = check_image_set(args.dist, Path(tmp), args.baseline_usr)
 
     summary = "\n\n".join(report)
     print(summary)

@@ -38,9 +38,9 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `build.yml` | PR, `merge_group`, `push/main`, nightly (`05:30 UTC`), dispatch | `changes` → `validate`, `boot-test-preflight`, `build` (full image set + all 14 sysexts + `SHA256SUMS.gpg`), `boot-test` matrix (`diskless`, `install`, `installer`, `installer-disks`), `boot-test-result`, `image-check` (`check-image.py` + `image-sizes.py`), `release` (`testing` pre-release on `main`), `release-dry-run`, `nightly-status`. |
-| `promote-stable.yml` | Tuesdays `09:00 UTC`, dispatch | Picks newest pre-release aged ≥48h (blocked by open `"Nightly build failing"` or `promotion-hold` label), verifies SLSA provenance, runs 6 `e2e-opt-in.sh` scenarios + `dogfood-upgrade.sh`, promotes exact digest to `:stable`, `:latest`, GitHub Latest, then `post-release` dispatches `server-release` to `projectbluefin/documentation` and `projectbluefin/website`. |
-| `e2e-opt-in.yml` | `workflow_dispatch` | Manual ad-hoc run of the 6 `scripts/ci/e2e-opt-in.sh` scenarios (`mdns`, `kubeadm`, `nvidia`, `homelab-cluster`, `homelab-templates`, `homelab-installer`). |
+| `build.yml` | PR, `merge_group`, `push/main`, nightly (`05:30 UTC`), dispatch | `changes` → `validate`, `boot-test-preflight`, `build` (full image set + all 14 sysexts + `SHA256SUMS.gpg`), `boot-test` matrix (`diskless`, `install`, `installer`, `installer-disks`, `sysexts`; nightly also runs `DOGFOOD_BROKEN=unit`), `boot-test-result`, `image-check` (`check-image.py` + `image-sizes.py` + advisory Trivy `rootfs` scan), `release` (`testing` pre-release on `main`), `release-dry-run`, `nightly-status`. |
+| `promote-stable.yml` | Tuesdays `09:00 UTC`, dispatch | Picks newest pre-release aged ≥48h (blocked by open `"Nightly build failing"` or `promotion-hold` label), verifies SLSA provenance, verifies SPDX 2.3 SBOM attestation, runs 7 `e2e-opt-in.sh` scenarios via `workflow_call` + `dogfood-upgrade.sh`, promotes exact digest to `:stable`, `:latest`, GitHub Latest, then `post-release` dispatches `server-release` to `projectbluefin/documentation` and `projectbluefin/website`. |
+| `e2e-opt-in.yml` | `workflow_dispatch`, `workflow_call` | Run of the 7 `scripts/ci/e2e-opt-in.sh` scenarios (`mdns`, `kubeadm`, `k0s`, `nvidia`, `homelab-cluster`, `homelab-templates`, `homelab-installer`); `nvidia` also verifies `nvidia-container-toolkit`. |
 | `cache-warm.yml` | `push/main`, daily `03:30 UTC`, dispatch | `sdk-cache` (`seed shared`) then parallel release/dev `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
 | `reproducibility.yml` | Mondays `09:00 UTC`, dispatch | Rebuilds project elements without remote caches and diffs outputs (except `*.gpg`). |
 | `track-junctions.yml` | Daily `08:00 UTC`, dispatch | Tracks `freedesktop-sdk.bst`, syncs `installer-version`, opens PR on `auto/track-junctions`. |
@@ -66,7 +66,7 @@ Both trackers open PRs through `.github/scripts/propose-pr.sh` (skips no-op upda
 Canonical figures:
 - **Full `build` on `main`**: median ~50 min, p90 ~2 h (slow runs compile the kernel).
 - **Cold FSDK kernel**: ~1 h 43 min build + ~6 min fetch (junction override `linux-module-cert.bst` and `patches/freedesktop-sdk/0006-*` change its cache key).
-- **Boot test buckets**: `diskless` (~9 min), `install` (~10 min), `installer` (~5 min), `installer-disks` (~4 min), plus ~1–2.5 min setup each.
+- **Boot test buckets**: `diskless` (~9 min), `install` (~10 min), `installer` (~5 min), `installer-disks` (~6 min), `sysexts` (~5 min), plus ~1–2.5 min setup each.
 - **Version-only change**: ~2 min local warm cache; <10 min CI.
 - **NVIDIA driver sysext**: ~400 MB `.run`, ~1 min build, adds ~183 MB per image set.
 

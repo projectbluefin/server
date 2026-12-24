@@ -36,6 +36,9 @@ def test_permissions_are_least_privilege_and_secrets_scoped() -> None:
 
 def test_all_actions_are_sha_pinned_and_checkouts_drop_credentials() -> None:
     for name, job in JOBS.items():
+        if "uses" in job:
+            assert job["uses"].startswith("./.github/workflows/"), f"{name}: {job['uses']}"
+            continue
         assert isinstance(job.get("timeout-minutes"), int), name
         for step in job.get("steps", []):
             uses = step.get("uses", "")
@@ -58,6 +61,7 @@ def test_provenance_verification_pins_workflow_and_main_ref() -> None:
     assert "gh attestation verify" in run
     assert '--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/build.yml"' in run
     assert "--source-ref refs/heads/main" in run
+    assert "--predicate-type https://spdx.dev/Document/v2.3" in run
 
 
 def test_promote_gates_on_provenance_e2e_and_upgrade() -> None:

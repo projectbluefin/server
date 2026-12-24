@@ -315,6 +315,18 @@ dogfood-nvidia FLAVOUR="nvidia-open-595":
 dogfood-kubeadm:
     bash scripts/dogfood-kubeadm.sh dist/diskless
 
+# Boot dist/diskless/ in QEMU as a single-node k0s controller+worker (needs
+# guest internet for k0s's control-plane and CoreDNS images).
+[group('sysext')]
+dogfood-k0s:
+    bash scripts/dogfood-k0s.sh dist/diskless
+
+# Install dist/diskless/ in QEMU and verify the Homebrew seed plus the podman,
+# docker, nspawn-org, tailscale and netbird sysexts offline.
+[group('sysext')]
+dogfood-sysexts:
+    bash scripts/dogfood-sysexts.sh dist/diskless
+
 # Boot dist/diskless/ in QEMU as a two-node homelab (control plane + a node that
 # joins with the passphrase over mDNS) plus a wrong-passphrase node (guest internet).
 [group('sysext')]
