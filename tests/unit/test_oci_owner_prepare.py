@@ -384,4 +384,5 @@ def test_bluefin_docker_service_uses_iptables_firewall_backend():
     exec_lines = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
     assert len(exec_lines) == 1
     assert "--firewall-backend=iptables" in exec_lines[0]
-    assert "Environment=DOCKER_IGNORE_BR_NETFILTER_ERROR=1" in unit
+    assert "--userland-proxy=false" not in exec_lines[0]
+    assert "DOCKER_IGNORE_BR_NETFILTER_ERROR" not in unit

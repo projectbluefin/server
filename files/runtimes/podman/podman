@@ -8,17 +8,29 @@ if [ -z "${CONTAINERS_STORAGE_CONF:-}" ] && \
    [ ! -f /etc/containers/storage.conf ]; then
     export CONTAINERS_STORAGE_CONF=/usr/lib/bluefin/podman/storage.conf
 fi
+# Mirror podman's IsRemote(): these variables count even when empty, an endpoint
+# flag always implies remote, and unknown flags may take a separate value.
 remote=0
-[ -n "${CONTAINER_HOST:-}" ] && remote=1
+endpoint=0
+skip=0
+[ -z "${CONTAINER_HOST+x}${CONTAINER_CONNECTION+x}" ] || remote=1
 for arg in "$@"; do
+    if [ "$skip" = 1 ]; then
+        skip=0
+        case "$arg" in -*) ;; *) continue ;; esac
+    fi
     case "$arg" in
-        -r|--remote|--remote=true) remote=1 ;;
-        --remote=false) remote=0 ;;
+        -r|--remote|--remote=true|--remote=1) remote=1 ;;
+        --remote=false|--remote=0) remote=0 ;;
+        -c|-H|--connection|--url|--host|--context) endpoint=1; skip=1 ;;
+        -c?*|-H?*|--connection=*|--url=*|--host=*|--context=*) endpoint=1 ;;
         --) break ;;
-        -*) ;;
+        --*=*) ;;
+        -*) skip=1 ;;
         *) break ;;
     esac
 done
+[ "$endpoint" = 0 ] || remote=1
 podman_bin="${BLUEFIN_PODMAN_BIN:-/usr/lib/bluefin/podman/bin/podman}"
 if [ "$remote" = 1 ]; then
     exec "$podman_bin" "$@"

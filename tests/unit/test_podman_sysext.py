@@ -224,6 +224,25 @@ def test_podman_wrapper_handles_unset_home_and_remote_mode(tmp_path: Path):
     # Leading -r / --remote enables remote mode: omit --module.
     assert "ARGV=-r info\n" in run_wrapper(["-r", "info"], {})
     assert "ARGV=--remote info\n" in run_wrapper(["--remote", "info"], {})
+    assert "ARGV=--remote=1 info\n" in run_wrapper(["--remote=1", "info"], {})
+
+    # Endpoint flags and env vars (even empty) mirror podman IsRemote().
+    assert "ARGV=--connection box info\n" in run_wrapper(["--connection", "box", "info"], {})
+    assert "ARGV=-c box info\n" in run_wrapper(["-c", "box", "info"], {})
+    assert "ARGV=-cbox info\n" in run_wrapper(["-cbox", "info"], {})
+    assert "ARGV=--url unix:///x info\n" in run_wrapper(["--url", "unix:///x", "info"], {})
+    assert "ARGV=--host=unix:///x info\n" in run_wrapper(["--host=unix:///x", "info"], {})
+    assert "ARGV=--context prod info\n" in run_wrapper(["--context", "prod", "info"], {})
+    assert "ARGV=info\n" in run_wrapper(["info"], {"CONTAINER_CONNECTION": "box"})
+    assert "ARGV=info\n" in run_wrapper(["info"], {"CONTAINER_HOST": ""})
+
+    # Flags taking a separate value before --remote / --remote=false.
+    assert "ARGV=--log-level debug --remote info\n" in run_wrapper(["--log-level", "debug", "--remote", "info"], {})
+    out = run_wrapper(
+        ["--log-level", "debug", "--remote=false", "info"],
+        {"CONTAINER_HOST": "unix:///run/user/1000/bluefin-podman/api.sock"},
+    )
+    assert "ARGV=--module /usr/lib/bluefin/podman/containers.conf --log-level debug --remote=false info\n" in out
 
     # Subcommand -r (e.g. rm -r) must NOT be mistaken for remote mode.
     out = run_wrapper(["rm", "-r", "demo"], {})
