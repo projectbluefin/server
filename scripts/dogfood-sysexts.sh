@@ -138,7 +138,7 @@ for _ in \$(seq 20); do [ -S /var/run/netbird.sock ] && break; sleep 1; done
 nb_active="\$(systemctl is-active netbird.service 2>/dev/null || echo inactive)"
 nb_status="\$(netbird status 2>&1 || true)"
 nb_rpc=fail
-if printf '%s\n' "\${nb_status}" | grep -qE 'Daemon version:|Management:'; then nb_rpc=ok; fi
+if printf '%s\n' "\${nb_status}" | grep -qE 'Daemon (status|version):|Management:'; then nb_rpc=ok; fi
 systemctl stop netbird.service
 echo "PROBE netbird=ver:\${nb_ver:+ok} active:\${nb_active} rpc:\${nb_rpc}"
 

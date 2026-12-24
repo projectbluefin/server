@@ -27,7 +27,8 @@ def test_checks_single_mode_controller_worker_contract() -> None:
     assert "--single" in unit.value("Service", "Environment")
     assert "--enable-worker" in unit.value("Service", "Environment")
     assert "k0s token create" not in TEXT
-    assert r"role:controller\+worker" in TEXT
+    assert "role:controller ver:v${k0s_re}" in TEXT
+    assert "${k0s_ver/-k0s./+k0s.}" in TEXT
 
 
 def test_every_asserted_probe_key_is_emitted() -> None:

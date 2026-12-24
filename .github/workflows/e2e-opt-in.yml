@@ -2,12 +2,11 @@ name: Opt-in feature e2e
 
 # Manual QEMU checks of the opt-in features build.yml's boot test never
 # boots: mDNS between appliances, the kubeadm and homelab sysexts as a
-# cluster, and the NVIDIA driver sysext. Each matrix entry is one scenario
+# cluster, k0s, and the NVIDIA sysexts. Each matrix entry is one scenario
 # of scripts/ci/e2e-opt-in.sh on the latest release (or the dispatched
 # tag), verified against the committed release keyring, with the harness
-# checked out at that release's tag. Nothing is built or published. Scheduled
-# weekly runs live in promote-stable.yml (Tuesdays) so the 6-runner matrix is
-# not duplicated.
+# checked out at that release's tag. Nothing is built or published.
+# promote-stable.yml calls this workflow every Tuesday.
 on:
   workflow_dispatch:
     inputs:

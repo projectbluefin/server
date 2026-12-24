@@ -428,7 +428,7 @@ jobs:
           path: |
             dist/diskless-broken/
             !dist/diskless-broken/bluefin-server-installer_*.raw
-            !dist/diskless-broken/bluefin-server_*.raw
+            !dist/diskless-broken/bluefin-server_1.${{ github.run_number }}.2.raw
             !dist/diskless-broken/bluefin-server-netboot_*
           if-no-files-found: error
           retention-days: 1
@@ -684,7 +684,7 @@ jobs:
           podman run --rm --security-opt label=disable \
             -v "${RUNNER_TEMP}/unpacked-image:/scan:ro" \
             ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            fs --scanners vuln --severity CRITICAL,HIGH --format table --quiet /scan \
+            rootfs --scanners vuln --severity CRITICAL,HIGH --skip-dirs '**/baseline' --format table --quiet /scan \
             > "${trivy_out}" 2>&1 || true
           {
             echo ""

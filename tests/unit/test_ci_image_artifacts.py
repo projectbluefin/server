@@ -202,3 +202,33 @@ def test_a_bucket_downloads_the_parts_its_scripts_read(bucket: str) -> None:
         assert got_next == {"image-next-boot"}
     else:
         assert got_next == set(parts_of("image-next"))
+
+
+def test_image_broken_keeps_sysupdate_sources_and_drops_boot_files() -> None:
+    step = UPLOADS["image-broken"]
+    run_number = "42"
+    ver = f"1.{run_number}.2"
+    raw_paths = [p.replace("${{ github.run_number }}", run_number) for p in paths(step)]
+    inc = [p for p in raw_paths if not p.startswith("!")]
+    exc = [p[1:] for p in raw_paths if p.startswith("!")]
+
+    def kept(rel: str) -> bool:
+        full = f"dist/diskless-broken/{rel}"
+        return any(matches(full, p) for p in inc) and not any(matches(full, p) for p in exc)
+
+    for rel in (
+        f"bluefin-server_{ver}_f7ec003a-f0a4-930d-c165-f0e8d9eef3ff.usr.raw",
+        f"bluefin-server_{ver}_ad0e16ea-f571-bf1b-a2a1-205ded9b1e16.usr-verity.raw",
+        f"bluefin-server-{ver}.efi",
+        "SHA256SUMS",
+        "SHA256SUMS.gpg",
+        f"zfs_{ver}.raw.zst",
+    ):
+        assert kept(rel), f"image-broken must keep {rel}"
+    for rel in (
+        f"bluefin-server_{ver}.raw",
+        f"bluefin-server-installer_{ver}.raw",
+        f"bluefin-server-netboot_{ver}.efi",
+        f"bluefin-server-netboot_{ver}.esp.raw",
+    ):
+        assert not kept(rel), f"image-broken must drop {rel}"

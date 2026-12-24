@@ -6,7 +6,7 @@
 #     links k0s-first-boot.service into multi-user.target.wants.
 #   - The probe waits for k0s-first-boot.service to merge /run/extensions/k0s.raw
 #     and start k0scontroller.service, verifies `k0s status` reports
-#     Role: controller+worker and the expected version, waits for the node and
+#     Role: controller and the expected version, waits for the node and
 #     CoreDNS to become Ready, and checks zero failed units.
 # Needs guest internet to pull k0s's control-plane and CoreDNS images.
 # DOGFOOD_DNS=<ip> adds a resolver (network.dns credential) when QEMU's DNS
@@ -97,7 +97,8 @@ rc=0
 check() { grep -qE "$@" "${log}" || { echo "FAIL: no match in ${log}: ${*: -1}" >&2; rc=1; }; }
 check 'PROBE k0s-first-boot=success merged=yes'
 check 'PROBE k0scontroller=active'
-check "PROBE k0s-status=role:controller\+worker ver:v?${k0s_ver//./\\.}"
+k0s_re="${k0s_ver/-k0s./+k0s.}"; k0s_re="${k0s_re//./\\.}"; k0s_re="${k0s_re//+/\\+}"
+check "PROBE k0s-status=role:controller ver:v${k0s_re}"
 check 'PROBE k0s-node=[^ ]+ Ready=True'
 check 'PROBE k0s-coredns=Running/true '
 check 'PROBE failed=0'

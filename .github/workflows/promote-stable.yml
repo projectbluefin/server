@@ -3,7 +3,7 @@ name: Promote stable release
 # Weekly Tuesday promotion from `testing` (immutable GitHub Pre-releases and
 # GHCR :testing produced by build.yml on main) to `stable` (GitHub Latest and
 # GHCR :stable,:latest). Zero rebuilds: verifies SLSA provenance and
-# SHA256SUMS.gpg, runs the 6 opt-in e2e scenarios plus a stable-contract live
+# SHA256SUMS.gpg, runs the 7 opt-in e2e scenarios plus a stable-contract live
 # upgrade check (stable -> testing), then promotes the exact immutable digest.
 on:
   schedule:
