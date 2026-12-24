@@ -48,6 +48,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | `unit-tests.yml` | Every PR, `merge_group`, `push/main` | `just lint-python`, pytest + bats, `root`-marked tests under `sudo`, Go `gofmt`/`go vet`/`go test -race`. |
 | `docs-checks.yml` | Every PR, `merge_group`, `push/main` | Runs `.github/scripts/docs-checks.py`. No `paths:` filter. |
 | `lint-actions.yml` | Every PR, `merge_group`, `push/main` | `actionlint` + `zizmor`. |
+| `scorecard.yml` | Sundays `14:15 UTC`, `push/main`, `branch_protection_rule`, dispatch | OpenSSF Scorecard: uploads SARIF artifact + Code Scanning (`security-events: write`) and publishes to `api.scorecard.dev` via OIDC (`id-token: write`); no `run` steps. |
 | `prow.yml` | Events, cron `23 */4 * * *`, label-sync Sun `03:23 UTC` | `authorize` + `prow` (`cncf/prow-github-actions`) + `label-sync` from `projectbluefin/.project/prow.yaml`. |
 
 Both trackers open PRs through `.github/scripts/propose-pr.sh` (skips no-op updates and honors `--skip-closed-title`). Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.
