@@ -377,3 +377,12 @@ def test_skips_user_units_when_the_user_manager_is_not_running(sandbox):
     result = sandbox.run(podman=True, TEST_USER_MANAGER_INACTIVE="3")
     assert result.returncode == 0, result.stderr
     assert not any("--machine=" in call for call in sandbox.calls())
+
+
+def test_bluefin_docker_service_uses_iptables_firewall_backend():
+    unit = (REPO_ROOT / "files/runtimes/docker/bluefin-docker.service").read_text(encoding="utf-8")
+    exec_lines = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
+    assert len(exec_lines) == 1
+    assert "--firewall-backend=iptables" in exec_lines[0]
+    assert "--userland-proxy=false" not in exec_lines[0]
+    assert "DOCKER_IGNORE_BR_NETFILTER_ERROR" not in unit
