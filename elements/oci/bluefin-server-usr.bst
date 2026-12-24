@@ -179,6 +179,9 @@ config:
     # does, once per installed node (projectbluefin/server#367).
     ln -sf ../bluefin-update-status-migrate.service \
       /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-update-status-migrate.service
+    # The same for 80-bluefin-unused.preset (isnsd, systemd-homed).
+    ln -sf ../bluefin-disable-unused-migrate.service \
+      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-disable-unused-migrate.service
     # Presets apply on first boot only; enable the sysupdate feature prune in
     # /usr so nodes updating into this image run it too (#688).
     ln -sf ../bluefin-sysupdate-migrate.service \
