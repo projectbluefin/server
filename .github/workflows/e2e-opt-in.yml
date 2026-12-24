@@ -1,15 +1,14 @@
 name: Opt-in feature e2e
 
-# Weekly QEMU checks of the opt-in features build.yml's boot test never
+# Manual QEMU checks of the opt-in features build.yml's boot test never
 # boots: mDNS between appliances, the kubeadm and homelab sysexts as a
 # cluster, and the NVIDIA driver sysext. Each matrix entry is one scenario
 # of scripts/ci/e2e-opt-in.sh on the latest release (or the dispatched
 # tag), verified against the committed release keyring, with the harness
-# checked out at that release's tag. Nothing is built or published; a
-# failed scheduled run opens or updates a tracking issue.
+# checked out at that release's tag. Nothing is built or published. Scheduled
+# weekly runs live in promote-stable.yml (Tuesdays) so the 6-runner matrix is
+# not duplicated.
 on:
-  schedule:
-    - cron: '0 9 * * 3'
   workflow_dispatch:
     inputs:
       release:
@@ -103,29 +102,3 @@ jobs:
             dist/dogfood-*/*-set/dogfood-serial.log
           if-no-files-found: ignore
           retention-days: 14
-
-  # Nobody watches a weekly run: one open "Opt-in feature e2e failing" issue
-  # gets a comment per failed scheduled run and is closed by the next one
-  # that passes. Dispatched runs (a chosen tag, a retry) do not touch it.
-  status:
-    needs: [release, e2e]
-    if: ${{ !cancelled() && github.event_name == 'schedule' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      issues: write
-    steps:
-      - name: Checkout the tracking-issue script
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts/tracking-issue.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Open, update or close the tracking issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FAILED: ${{ contains(needs.*.result, 'failure') }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .github/scripts/tracking-issue.sh "Opt-in feature e2e failing" "The weekly opt-in feature e2e run" "a later weekly run"

@@ -1,0 +1,254 @@
+name: Promote stable release
+
+# Weekly Tuesday promotion from `testing` (immutable GitHub Pre-releases and
+# GHCR :testing produced by build.yml on main) to `stable` (GitHub Latest and
+# GHCR :stable,:latest). Zero rebuilds: verifies SLSA provenance and
+# SHA256SUMS.gpg, runs the 6 opt-in e2e scenarios plus a stable-contract live
+# upgrade check (stable -> testing), then promotes the exact immutable digest.
+on:
+  schedule:
+    - cron: '0 9 * * 2'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release tag to promote (v<version>); empty for newest soaked pre-release
+        required: false
+        default: ''
+      soak_hours:
+        description: Minimum pre-release soak age in hours
+        required: false
+        default: '48'
+      force:
+        description: Bypass hold/age/monotonicity checks for an explicit manual promotion
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-stable
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      promote: ${{ steps.pick.outputs.promote }}
+      tag: ${{ steps.pick.outputs.tag }}
+      version: ${{ steps.pick.outputs.version }}
+      previous_tag: ${{ steps.pick.outputs.previous_tag }}
+      previous_version: ${{ steps.pick.outputs.previous_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Select the promotion candidate
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUESTED: ${{ inputs.release }}
+          SOAK_HOURS: ${{ inputs.soak_hours || '48' }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          [[ "${SOAK_HOURS}" =~ ^[0-9]+$ ]] || { echo "::error::invalid soak_hours: ${SOAK_HOURS}"; exit 1; }
+          args=(--soak-hours "${SOAK_HOURS}")
+          if [ -n "${REQUESTED}" ]; then
+            [[ "${REQUESTED}" =~ ^v[0-9][0-9A-Za-z.]{0,16}$ ]] || { echo "::error::not a release tag: ${REQUESTED}"; exit 1; }
+            args+=(--release "${REQUESTED}")
+          fi
+          if [ "${FORCE}" = true ]; then
+            args+=(--force)
+          fi
+          bash scripts/publish-release.sh promote-candidate "${args[@]}"
+
+  verify-provenance:
+    needs: select
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Verify OCI build provenance attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.select.outputs.version }}
+          IMAGE_REF: ghcr.io/${{ github.repository_owner }}/bluefin-server
+        run: |
+          set -euo pipefail
+          gh attestation verify "oci://${IMAGE_REF,,}:${VERSION}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle-from-oci \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/build.yml" \
+            --source-ref refs/heads/main
+
+  e2e:
+    needs: [select, verify-provenance]
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' }}
+    runs-on: ubuntu-26.04
+    # homelab-templates' guests alone may take 90 min (dogfood timeouts).
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # tests/unit/test_ci_e2e_opt_in.py fails if this drifts from
+        # `scripts/ci/e2e-opt-in.sh --scenarios`.
+        scenario: [mdns, kubeadm, nvidia, homelab-cluster, homelab-templates, homelab-installer]
+    steps:
+      - name: Checkout the candidate tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.tag }}
+          persist-credentials: false
+
+      - name: Put dist/ on the runner's large disk
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/dist
+          mkdir dist
+          sudo mount --bind /mnt/dist dist
+
+      - name: Download and verify the candidate release set
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.select.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "${TAG}" --dir dist/release
+          bash scripts/publish-release.sh verify dist/release "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+
+      - name: Install QEMU and OVMF
+        run: bash scripts/ci/install-qemu-ovmf.sh
+
+      - name: Install the scenarios' other host tools
+        run: bash scripts/ci/e2e-opt-in.sh --install-tools
+
+      - name: End to end (${{ matrix.scenario }})
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release
+
+      - name: Upload the guests' logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-${{ matrix.scenario }}
+          path: |
+            dist/dogfood-*/*.log
+            dist/dogfood-*/*.txt
+            dist/dogfood-*/*-set/dogfood-serial.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e-upgrade:
+    needs: [select, verify-provenance]
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.select.outputs.previous_tag != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout the candidate tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.tag }}
+          persist-credentials: false
+
+      - name: Put dist/ on the runner's large disk
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/dist
+          mkdir dist
+          sudo mount --bind /mnt/dist dist
+
+      - name: Download and verify stable and candidate release sets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREV_TAG: ${{ needs.select.outputs.previous_tag }}
+          TAG: ${{ needs.select.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "${PREV_TAG}" --dir dist/stable
+          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+          gh release download "${TAG}" --dir dist/testing
+          bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+
+      - name: Install QEMU and OVMF
+        run: bash scripts/ci/install-qemu-ovmf.sh
+
+      - name: Live upgrade check (stable -> testing)
+        run: bash scripts/dogfood-upgrade.sh dist/stable dist/testing
+
+      - name: Upload upgrade logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-stable-upgrade
+          path: dist/dogfood-upgrade/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  promote:
+    needs: [select, verify-provenance, e2e, e2e-upgrade]
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.e2e.result == 'success' && (needs.e2e-upgrade.result == 'success' || needs.e2e-upgrade.result == 'skipped') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.select.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
+      - name: Promote OCI tags and GitHub Release to stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          bash scripts/publish-release.sh promote-stable "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
+
+  status:
+    needs: [select, verify-provenance, e2e, e2e-upgrade, promote]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Checkout the tracking-issue script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/tracking-issue.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/tracking-issue.sh "Stable promotion failing" "The Tuesday stable promotion run" "a later run"

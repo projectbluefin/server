@@ -670,14 +670,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Publishes the signed image set as a new, immutable GitHub Release and as
-  # an ORAS OCI artifact (one layer per file, tags <version> and, unless a
-  # newer version is already published, latest), each
-  # with SLSA build provenance and SBOM attestations. Only runs for releases
-  # (pushes/dispatches to main, where the code is already reviewed), and is
-  # the only job in this workflow that holds write tokens. Every publish
-  # command is scripts/publish-release.sh, which release-dry-run rehearses on
-  # each pull request that builds.
+  # Publishes the signed image set to the `testing` channel as a new, immutable
+  # GitHub Pre-release and as an ORAS OCI artifact (one layer per file, tags
+  # <version> and, unless a newer version is already published, testing), each
+  # with SLSA build provenance and SBOM attestations. promote-stable.yml
+  # promotes soaked candidates to `stable`/`latest` on Tuesdays after E2E.
+  # Only runs for builds on main, and is the only job in this workflow that
+  # holds write tokens. Every publish command is scripts/publish-release.sh,
+  # which release-dry-run rehearses on each pull request that builds.
   release:
     # Publish only a built, boot-tested and image-checked set.
     if: ${{ !cancelled() && needs.changes.outputs.release == 'true' && needs.build.result == 'success' && needs.boot-test-result.result == 'success' && needs.image-check.result == 'success' }}
@@ -758,7 +758,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
+          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" --channel testing
 
       # push-to-registry stores the signed attestation next to the artifact
       # as an OCI referrer, verifiable with gh attestation or cosign.
@@ -790,7 +790,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}"
+        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease
 
   post-release:
     name: Post-release dispatches (docs, website)
@@ -886,14 +886,14 @@ jobs:
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
       - name: Push the OCI artifact to a local registry and pull it back
-        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --plain-http --pull-back
+        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --channel testing --plain-http --pull-back
 
-      # Reads the published releases to decide --latest, like `release`.
+      # Pre-releases always pass --prerelease --latest=false, like `release`.
       - name: Render the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --dry-run
+        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease --dry-run
 
   # Nightly failures block nothing, so nobody sees them unless this says so:
   # one open "Nightly build failing" issue gets a comment per failed nightly
