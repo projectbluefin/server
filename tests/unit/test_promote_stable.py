@@ -21,9 +21,12 @@ def test_triggers_are_tuesday_schedule_and_dispatch_only() -> None:
     assert on["schedule"] == [{"cron": "0 9 * * 2"}]
 
 
-def test_permissions_are_least_privilege_and_secret_free() -> None:
+def test_permissions_are_least_privilege_and_secrets_scoped() -> None:
     assert WORKFLOW["permissions"] == {"contents": "read"}
-    assert "secrets." not in json.dumps(WORKFLOW)
+    non_post_release = {k: v for k, v in JOBS.items() if k != "post-release"}
+    assert "secrets." not in json.dumps(non_post_release)
+    assert JOBS["post-release"]["environment"] == "release"
+    assert JOBS["post-release"]["permissions"] == {"contents": "read"}
     assert JOBS["verify-provenance"]["permissions"] == {"contents": "read", "packages": "read"}
     assert JOBS["promote"]["permissions"] == {"contents": "write", "packages": "write"}
     assert JOBS["status"]["permissions"] == {"issues": "write"}
