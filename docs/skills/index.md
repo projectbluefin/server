@@ -45,6 +45,7 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 | [`systemd-sysext-extensions.md`](systemd-sysext-extensions.md) | Optional layers via `systemd-sysext` / `systemd-confext` | Extension identity, loading, and version matching. |
 | [`systemd-sysupdate-verification.md`](systemd-sysupdate-verification.md) | Image-based A/B updates and signed manifests | Release signing, `systemd-sysupdate`, and trust model. |
 | [`tpm2-credential-sealing.md`](tpm2-credential-sealing.md) | First-boot credentials, root/SSH node access, TPM2 sealing | Provisioning credentials, node access, and sealing with `systemd-creds`. |
+| [`updates-operations.md`](updates-operations.md) | Automatic A/B updates, boot health gate, rollback deadline, kured/FleetLock interlocks, diskless update check | Runtime update, rollback, and reboot-coordination architecture. |
 | [`usb-installer.md`](usb-installer.md) | The offline USB installer image, unattended installs, install-time provisioning | `bluefin-server-installer_<ver>.raw` boot flow, sysinstall drop-in, ESP credentials. |
 
 ## Standing facts
