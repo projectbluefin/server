@@ -126,6 +126,13 @@ def test_disabled_file_opt_out_gates_the_service():
     assert "/etc/projectbluefin/countme/disabled" in _element("os-countme.bst")["description"]
 
 
+def test_service_has_no_start_rate_limit():
+    # The timer re-fires on every daemon-reload, so a burst of reloads must not
+    # leave the unit failed. systemd only honors this key in [Unit].
+    service = (SYSTEM_UNITS / "projectbluefin-countme.service").read_text(encoding="utf-8")
+    assert "StartLimitIntervalSec=0" in _unit_section(service, "Unit")
+
+
 def test_reporter_reads_image_info_and_reports_server():
     script = REPORTER.read_text(encoding="utf-8")
     assert "/usr/share/ublue-os/image-info.json" in script

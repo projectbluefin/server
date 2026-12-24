@@ -4,6 +4,10 @@ Documentation=https://docs.projectbluefin.io/analytics
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=!/etc/projectbluefin/countme/disabled
+# The timer re-fires on every daemon-reload. Without this, a burst of reloads
+# after an update marks the unit failed, and boot-complete.target requires that
+# no unit has failed.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
