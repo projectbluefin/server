@@ -269,3 +269,7 @@ def test_screen_capture_fails_on_truncated_ppm(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "truncated PPM: 3 of 6 bytes" in result.stderr
     assert not (tmp_path / "2-install.screen-disk-question.png").exists()
+
+
+def test_console_install_omits_locked_root_password_credential() -> None:
+    assert 'if [ "${install_mode}" != console ]; then\n    install_creds+=(-smbios "$(cred passwd.hashed-password.root "${state}/passwd.hashed-password.root")")\nfi' in TEXT

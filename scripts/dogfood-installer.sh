@@ -786,10 +786,17 @@ journal_creds=(-smbios "$(cred systemd.extra-unit.dogfood-journal.service "${sta
 install_creds=("${journal_creds[@]}")
 # systemd-firstboot prompts on the installer console first; answer it the
 # unattended way. sysinstall copies locale, keymap and timezone to the target.
-for kv in firstboot.locale=C.UTF-8 firstboot.keymap=us firstboot.timezone=UTC 'passwd.hashed-password.root=!*'; do
+# Do not pass passwd.hashed-password.root into console installs: Home Server
+# forwards passwd.hashed-password.* to the target disk, which would lock root
+# and suppress the first-boot root-password prompt on tty1.
+printf '%s' '!*' > "${state}/passwd.hashed-password.root"
+for kv in firstboot.locale=C.UTF-8 firstboot.keymap=us firstboot.timezone=UTC; do
     printf '%s' "${kv#*=}" > "${state}/${kv%%=*}"
     install_creds+=(-smbios "$(cred "${kv%%=*}" "${state}/${kv%%=*}")")
 done
+if [ "${install_mode}" != console ]; then
+    install_creds+=(-smbios "$(cred passwd.hashed-password.root "${state}/passwd.hashed-password.root")")
+fi
 install_creds+=("${screen_creds[@]}")
 if [ "${install_mode}" = console ]; then
     printf 1 > "${state}/console"
