@@ -56,7 +56,7 @@ set +e
 # 1. Base-image Homebrew seed for UID 1000.
 systemctl start bluefin-homebrew-seed.service
 hb_rc=\$?
-hb_ver="\$(/home/linuxbrew/.linuxbrew/bin/brew --version 2>/dev/null | head -n1)"
+hb_ver="\$(su -s /bin/bash - bluefin -c '/home/linuxbrew/.linuxbrew/bin/brew --version' 2>/dev/null | head -n1)"
 echo "PROBE homebrew=rc:\${hb_rc} ver:\${hb_ver:-missing}"
 
 # 2. Fetch and merge all 5 image-locked sysexts from the local HTTP server.
@@ -95,7 +95,7 @@ user_mgr="\$(systemctl is-active user@1000.service 2>/dev/null || echo inactive)
 echo "PROBE oci-prepare=rc:\${prep_rc} subuid:\${subuid} subgid:\${subgid} linger:\${linger} user:\${user_mgr}"
 
 # 5. Rootless Podman socket + Quadlet generator dry-run (wrapper already passes -user).
-pm_ver="\$(/usr/lib/bluefin/podman/podman --version 2>/dev/null | head -n1)"
+pm_ver="\$(su -s /bin/bash - bluefin -c '/usr/lib/bluefin/podman/podman --version' 2>/dev/null | head -n1)"
 pm_sock="\$(su -s /bin/bash bluefin -c 'XDG_RUNTIME_DIR=/run/user/1000 systemctl --user is-active bluefin-podman.socket' 2>/dev/null || echo inactive)"
 pm_rootless="\$(su -s /bin/bash bluefin -c 'XDG_RUNTIME_DIR=/run/user/1000 CONTAINER_HOST=unix:///run/user/1000/bluefin-podman/api.sock /usr/lib/bluefin/podman/podman info --format "{{.Host.Security.Rootless}}"' 2>/dev/null || echo fail)"
 qdir="\$(mktemp -d)"

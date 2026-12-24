@@ -26,6 +26,7 @@ state="$(realpath -m "${DOGFOOD_STATE}")"
 ctk_sysext="$(ls "${dir}"/nvidia-container-toolkit-*.raw.zst 2>/dev/null | tail -n1)"
 [ -f "${ctk_sysext}" ] || { echo "ERROR: no nvidia-container-toolkit-*.raw.zst in ${dir}" >&2; exit 1; }
 ctk_ver="${ctk_sysext##*/nvidia-container-toolkit-}"; ctk_ver="${ctk_ver%.raw.zst}"
+ctk_name="${ctk_sysext##*/}"
 
 echo "==> 1/3 install ${dir##*/} to disk"
 bash "${here}/dogfood-install.sh" "${dir}"
@@ -36,13 +37,13 @@ export DOGFOOD_VARS="${state}/vars.fd"
 export DOGFOOD_BOOT=disk
 mkdir -p "${state}/serve"
 ln -sf "${sysext}" "${state}/serve/${name}.raw.zst"
-ln -sf "${ctk_sysext}" "${state}/serve/nvidia-container-toolkit.raw.zst"
+ln -sf "${ctk_sysext}" "${state}/serve/${ctk_name}"
 run() { DOGFOOD_EXTRA_PROBE="$2" bash "${here}/dogfood-diskless.sh" "$1" --check; }
 
 cat > "${state}/fetch.probe" <<EOF
 mkdir -p /var/lib/extensions /var/lib/nvidia-container-toolkit
 curl -sSf http://10.0.2.2:${DOGFOOD_PORT}/${name}.raw.zst | zstd -dq -o /var/lib/extensions/${name}.raw
-curl -sSf http://10.0.2.2:${DOGFOOD_PORT}/nvidia-container-toolkit.raw.zst | zstd -dq -o /var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw
+curl -sSf http://10.0.2.2:${DOGFOOD_PORT}/${ctk_name} | zstd -dq -o /var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw
 systemctl enable nvidia-container-toolkit-activate.service 2>/dev/null
 echo "PROBE fetched=\$(ls /var/lib/extensions | tr '\n' ' ')ctk=\$(ls /var/lib/nvidia-container-toolkit | tr '\n' ' ')"
 EOF
