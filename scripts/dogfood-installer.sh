@@ -40,11 +40,14 @@
 #      pick the target among two disks by its number in the installer's disk
 #      list (size, model, by-id name), type "yes" at sysinstall's
 #      confirmation, and see "installed ... remove the USB stick" before the
-#      restart; the other disk stays untouched
+#      restart; the other disk stays untouched. Each of these screens is
+#      also a screendump while it waits for its answer (#876):
+#      <name>.screen-{disk-question,install-summary,install-done}.ppm
 #   3. the first boot asks for a root password on tty1: an empty answer is
 #      refused and asked again, then a password typed twice; the tty1 login
 #      banner shows the hostname and IP address, a wrong password is refused,
-#      and root logs in at tty1 with the password typed
+#      and root logs in at tty1 with the password typed; screendumps
+#      <name>.screen-{root-password,login-prompt,first-login}.ppm (#876)
 #   DOGFOOD_CONSOLE_NOISE=1 adds bounded concurrent kernel/userspace errors
 #   during the disk, summary and done prompts. DOGFOOD_CONSOLE_FAILURE=kernel
 #   instead selects a nonexistent guest disk UKI: the real sysinstall fails
@@ -66,7 +69,8 @@
 #      and answer systemd-sysinstall's questions: the target by its number
 #      in the disk list, erase, register in the firmware, and "yes" after
 #      the summary; then power off. The target must hold exactly the ESP and
-#      usr slot A (+ verity), and the other disk stay blank
+#      usr slot A (+ verity), and the other disk stay blank; screendumps
+#      <name>.screen-{diskless-install,diskless-summary}.ppm (#876)
 #   3. boot the target on its own, as step 3 above
 #   <next> is an image set with a higher version signed by the same key (dev
 #   keys locally, as in CI), or "release": the transfers stay on the image's
@@ -566,18 +570,30 @@ with socket.socket(socket.AF_UNIX) as s:
 PY
 }
 
-# menu_capture <name> <step>: the firmware screen (QEMU keeps a framebuffer
-# without a display), as the monitor's screendump writes it, in
-# <name>.boot-menu-<step>.ppm.
-menu_capture() {
-    local f="${state}/$1.boot-menu-$2.ppm" n
+# framebuffer_capture <name> <file> <what>: the machine's screen (QEMU keeps
+# a framebuffer without a display), as the monitor's screendump writes it, in
+# <file>; no file is a failure.
+framebuffer_capture() {
+    local f="$2" n
     rm -f "${f}"
     monitor_send "$1" "screendump ${f}"
     for (( n=0; n<20; n++ )); do
         [ -s "${f}" ] && return 0
         sleep 0.5
     done
-    fail "$1: no screendump of the boot menu ($2)"
+    fail "$1: no screendump of $3"
+}
+
+# menu_capture <name> <step>: the firmware's boot menu in
+# <name>.boot-menu-<step>.ppm.
+menu_capture() {
+    framebuffer_capture "$1" "${state}/$1.boot-menu-$2.ppm" "the boot menu ($2)"
+}
+
+# screen_capture <name> <step>: the screen while it waits for an answer, in
+# <name>.screen-<step>.ppm, a picture of each installer step for the guide.
+screen_capture() {
+    framebuffer_capture "$1" "${state}/$1.screen-$2.ppm" "the screen ($2)"
 }
 
 # boot_menu <name> <entry>: pick entry <entry> (from 0) of the stick's stock
@@ -844,6 +860,7 @@ FAILURE
     fi
     wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
     hold_console "${name}" disk 'Disk number \(1-2\), or q to cancel:'
+    screen_capture "${name}" disk-question
     list="$(last_screen "${name}" | grep -E '^  [0-9]\) ')"
     printf '%s\n' "${list}" | sed 's/^/    screen| /'
     n="$(printf '%s\n' "${list}" | sed -n 's/^  \([0-9]\)) .* virtio-bluefin-target$/\1/p')"
@@ -899,11 +916,13 @@ FAILURE
     wait_screen "${name}" "type 'yes' to confirm"
     wait_prompt "${name}" "type 'yes' to confirm" 300 console
     hold_console "${name}" summary "type 'yes' to confirm"
+    screen_capture "${name}" install-summary
     last_screen "${name}" | grep -qF "${target_dev}" || fail "${name}: sysinstall's summary does not show ${target_dev}"
     last_screen "${name}" | sed '/^$/d' | sed 's/^/    screen| /'
     type_keys "${name}" $'yes\n'
     wait_screen "${name}" 'is installed\.' "${timeout_s}"
     hold_console "${name}" "done" 'is installed\.'
+    screen_capture "${name}" install-done
     # Enter restarts at once, without the countdown.
     type_keys "${name}" $'\n'
     boot_wait "${name}" ''
@@ -964,6 +983,7 @@ diskless_console_install() {
     type_keys "${name}" "${commands}"$'\n'
     # Each question preselects an answer; Ctrl-U clears it before typing.
     wait_prompt "${name}" 'Please enter target disk device:( .*)?$' "${timeout_s}"
+    screen_capture "${name}" diskless-install
     list="$(last_screen "${name}" | grep -E '^ *[0-9]+\) ')" || true
     printf '%s\n' "${list}" | sed 's/^/    screen| /'
     n="$(printf '%s\n' "${list}" | sed -n "s|^ *\([0-9][0-9]*\)) ${target_dev}\$|\1|p")"
@@ -976,6 +996,7 @@ diskless_console_install() {
     wait_question "${name}" "Type 'yes' to register OS installation in firmware variables of the local system, 'no' otherwise"
     type_keys "${name}" $'\x15yes\n'
     wait_question "${name}" "Please type 'yes' to confirm the choices above and begin the installation"
+    screen_capture "${name}" diskless-summary
     summary="$(last_screen "${name}" | tr -d '[:space:]')"
     for want in "SelectedDisk:${target_dev}" EraseDisk:yes RegisterinFirmware:yes; do
         [[ "${summary}" == *"${want}"* ]] || fail "${name}: systemd-sysinstall's summary lacks '${want}'"
@@ -1242,6 +1263,7 @@ console_first_boot() {
     pw="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
     boot_start "${name}" "${disk[@]}" -nic user,model=virtio-net-pci "${creds[@]}"
     wait_prompt "${name}" 'new root password' "${timeout_s}"
+    screen_capture "${name}" root-password
     type_keys "${name}" $'\n'
     wait_screen "${name}" 'not accepted here' 60
     wait_prompt "${name}" 'new root password' 60
@@ -1252,6 +1274,7 @@ console_first_boot() {
     wait_screen "${name}" 'ssh root@[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+'
     wait_prompt "${name}" ' login:$'
     last_screen "${name}" > "${log}.login-screen.log"
+    screen_capture "${name}" login-prompt
     sed '/^$/d; s/^/    screen| /' "${log}.login-screen.log"
     type_keys "${name}" "${user}"$'\n'
     wait_prompt "${name}" 'Password:$' 60
@@ -1264,6 +1287,7 @@ console_first_boot() {
     wait_prompt "${name}" '[#$]$' 60
     type_keys "${name}" $'id\n'
     wait_screen "${name}" "uid=[0-9]+\\(${user}\\) gid=[0-9]+\\(${user}\\)" 60
+    screen_capture "${name}" first-login
     last_screen "${name}" | sed '/^$/d' | tail -n 6 | sed 's/^/    screen| /'
     boot_wait "${name}" 'PROBE failed='
     grep -aqF 'Please enter the new root password' "${log}.screen.log" || fail "${name}: no root password prompt on tty1"

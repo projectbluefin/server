@@ -188,6 +188,12 @@ stop it, then Home, Down to the profile's entry and Enter. The menu must
 hold still past the timeout, list the Home Server and Homelab entries, and
 move with the keys; `screendump` captures each step as
 `<boot>.boot-menu-{stopped,held,selected}.ppm` in the state directory.
+Each later screen that waits for an answer is captured the same way, as
+`<boot>.screen-<step>.ppm`: `disk-question`, `install-summary` and
+`install-done` in the install, `root-password`, `login-prompt` and
+`first-login` at the first boot, and `diskless-install` and
+`diskless-summary` in a diskless console install. A missing screendump
+fails the run, so a passing run has a picture of every step for the guide.
 Signed UKIs and release artifacts stay unchanged.
 
 Linux mirror frames start with
