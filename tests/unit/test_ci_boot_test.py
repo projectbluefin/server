@@ -113,9 +113,13 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
             "console-proof.log", "screen.log", "ttyS1.log", "ttyS2.log",
         ))
     evidence.add("dist/dogfood-installer-console-failure/2-install.failure.screen.txt")
-    evidence.update(f"{state}/2-install.boot-menu-{step}.ppm"
+    evidence.update(f"{state}/2-install.boot-menu-{step}.png"
                     for state in ("dist/dogfood-installer-console", "dist/dogfood-installer-console-failure")
                     for step in ("stopped", "held", "selected"))
+    evidence.update((
+        "dist/dogfood-installer-console/2-install.screen-disk-question.png",
+        "dist/dogfood-installer-console/3-first-boot.screen-login-prompt.png",
+    ))
     evidence.add("dist/dogfood-installer-console/3-disk.login-screen.log")
     evidence.update(f"dist/dogfood-installer-diskless-console/{name}" for name in (
         "2-install.screen.log", "2-install.ttyS2.log", "3-first-boot.ttyS1.log",

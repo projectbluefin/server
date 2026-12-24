@@ -107,9 +107,10 @@ class _MenuMonitor:
     <countdown>, the keys never stop the timeout, so every screen differs.
     Without <dump>, screendump writes nothing."""
 
-    def __init__(self, path: Path, countdown: bool = False, dump: bool = True) -> None:
+    def __init__(self, path: Path, countdown: bool = False, dump: bool = True, truncate: bool = False) -> None:
         self.commands: list[str] = []
         self.dump = dump
+        self.truncate = truncate
         self.highlight = 0
         self.dumps = 0
         self.countdown = countdown
@@ -137,7 +138,8 @@ class _MenuMonitor:
         elif verb == "screendump" and self.dump:
             self.dumps += 1
             tick = self.dumps if self.countdown else 0
-            Path(arg).write_text(f"P3 highlight={self.highlight} tick={tick}\n")
+            payload = bytes([self.highlight, tick, 0, 0, 0, 0])
+            Path(arg).write_bytes(b"P6\n2 1\n255\n" + (payload[:3] if self.truncate else payload))
 
     def close(self) -> None:
         self._srv.close()
@@ -172,6 +174,10 @@ def test_boot_menu_stops_the_countdown_and_picks_the_entry(tmp_path: Path) -> No
     assert monitor.highlight == 1
     assert [c.split("/")[-1] for c in monitor.commands if c.startswith("screendump ")] == [
         f"2-install.boot-menu-{step}.ppm" for step in ("stopped", "held", "selected")]
+    for step in ("stopped", "held", "selected"):
+        png = tmp_path / f"2-install.boot-menu-{step}.png"
+        assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert not (tmp_path / f"2-install.boot-menu-{step}.ppm").exists()
     assert "PROBE boot-menu entry=1 keys=end,end,home,down,ret" in result.stdout
     # Console runs boot the stock stick; only unattended runs edit a copy.
     assert 'if [ "${install_mode}" = unattended ]; then\n    cp --reflink=auto' in TEXT
@@ -221,8 +227,10 @@ def test_each_installer_screen_is_pictured_while_it_waits(func: str) -> None:
         assert body.index(held) < at < body.index(answer, body.index(held)), f"{func}: {step} pictured off its screen"
 
 
-def run_screen_capture(tmp_path: Path, step: str, dump: bool = True) -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
-    monitor = _MenuMonitor(tmp_path / "m.mon", dump=dump)
+def run_screen_capture(
+    tmp_path: Path, step: str, dump: bool = True, truncate: bool = False
+) -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
+    monitor = _MenuMonitor(tmp_path / "m.mon", dump=dump, truncate=truncate)
     script = (
         'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
         'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
@@ -241,11 +249,21 @@ def test_screen_capture_writes_a_stable_file_name(tmp_path: Path) -> None:
     result, monitor = run_screen_capture(tmp_path, "disk-question")
     assert result.returncode == 0, result.stderr
     assert monitor.commands == [f"screendump {tmp_path}/2-install.screen-disk-question.ppm"]
-    assert (tmp_path / "2-install.screen-disk-question.ppm").stat().st_size > 0
+    png = tmp_path / "2-install.screen-disk-question.png"
+    assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert not (tmp_path / "2-install.screen-disk-question.ppm").exists()
 
 
 def test_screen_capture_fails_without_a_screendump(tmp_path: Path) -> None:
     result, monitor = run_screen_capture(tmp_path, "install-done", dump=False)
     assert result.returncode != 0
     assert "no screendump of the screen (install-done)" in result.stderr
+    assert not (tmp_path / "2-install.screen-install-done.png").exists()
     assert not (tmp_path / "2-install.screen-install-done.ppm").exists()
+
+
+def test_screen_capture_fails_on_truncated_ppm(tmp_path: Path) -> None:
+    result, _ = run_screen_capture(tmp_path, "disk-question", truncate=True)
+    assert result.returncode != 0
+    assert "truncated PPM: 3 of 6 bytes" in result.stderr
+    assert not (tmp_path / "2-install.screen-disk-question.png").exists()
