@@ -684,8 +684,6 @@ jobs:
     needs: [changes, build, boot-test-result, image-check]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    outputs:
-      published: ${{ steps.taggable.outputs.publish }}
     permissions:
       contents: write # creates the GitHub Release and uploads its assets
       packages: write # pushes the OCI artifact and its attestations to ghcr.io
@@ -791,44 +789,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease
-
-  post-release:
-    name: Post-release dispatches (docs, website)
-    needs: [release]
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.published == 'true' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    environment: release
-    permissions:
-      contents: read
-    steps:
-      - name: Get Mergeraptor token for downstream dispatches
-        id: app-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          app-id: ${{ secrets.MERGERAPTOR_APP_ID }}
-          private-key: ${{ secrets.MERGERAPTOR_PRIVATE_KEY }}
-          owner: projectbluefin
-          repositories: |
-            documentation
-            website
-          permission-contents: write
-
-      - name: Dispatch documentation rebuild in projectbluefin/documentation
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          gh api --method POST repos/projectbluefin/documentation/dispatches \
-            -f event_type=server-release
-
-      - name: Dispatch live data update in projectbluefin/website
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          gh api --method POST repos/projectbluefin/website/dispatches \
-            -f event_type=server-release
 
   # Rehearses `release` on every pull request and merge group that builds, with the same
   # scripts/publish-release.sh commands: verifies the release set against the
