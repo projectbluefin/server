@@ -8,7 +8,7 @@ Diskless nodes load the entire compressed OS DDI into tmpfs RAM before pivoting 
 
 - Plan at least **4 GiB RAM** for minimal diskless nodes.
 - Plan **8 GiB+ RAM** when enabling Kubernetes (`kubeadm` or `k0s`), Homelab add-ons, or large container workloads.
-- Insufficient RAM typically causes out-of-memory kills during `rd.systemd.pull` or early `systemd-sysext` merging.
+- When the image cannot fit, the initrd stops before the download, prints `BLUEFIN: NOT ENOUGH RAM FOR A DISKLESS BOOT` with the RAM needed, and reboots.
 
 ## Common Failure Symptoms
 
@@ -16,7 +16,7 @@ Diskless nodes load the entire compressed OS DDI into tmpfs RAM before pivoting 
 |---|---|---|
 | Initrd loops retrying download | Network/DHCP failure or unreachable boot origin URL | Inspect initrd console logs; verify HTTP server serves `bluefin-server_<ver>.raw`, `SHA256SUMS`, and `SHA256SUMS.gpg`. |
 | Signature verification failed | Missing/tampered `SHA256SUMS.gpg` or wrong signing key | Re-sync release artifacts and verify with `gpgv --keyring /usr/lib/systemd/import-pubring.pgp`. |
-| `bluefin-ignition-credentials.service` fails | Bad/missing `bluefin-node.ign.sig`, unreadable keyring, or HTTP error | Run `journalctl -u bluefin-ignition-credentials.service -b`. |
+| `bluefin-ignition-credentials.service` fails | Bad/missing `bluefin-node.ign.gpg`, unreadable keyring, or HTTP error | Run `journalctl -u bluefin-ignition-credentials.service -b`. |
 | Secure Boot refusal at boot | Bluefin keys not enrolled in firmware | Clear PK into Setup Mode and reboot. See [Secure Boot](secure-boot.md). |
 | `modprobe zfs` or `nvidia` says not found | Bare `modprobe` ignores sysext module indexes | Load via the boot unit or `sudo /usr/libexec/bluefin-sysext-modules --basedir`. See [System Extensions](sysexts/index.md#kernel-module-sysexts). |
 | `systemd-sysext` refuses to merge | Extension version does not match host `VERSION_ID` | Match image-locked extension versions to `/etc/os-release`. |

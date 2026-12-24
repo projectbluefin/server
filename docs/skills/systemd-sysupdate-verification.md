@@ -30,8 +30,8 @@ Independent component transfers:
 
 `bluefin-server/os-sysupdate-keys.bst` installs the public keyring at `/usr/lib/systemd/import-pubring.pgp` (checked in as `files/os/sysupdate-keys/import-pubring.gpg`). Both `systemd-sysupdate` and initrd `rd.systemd.pull` verify `SHA256SUMS.gpg` against this keyring.
 
-- `bluefin-update-status.service` reports retired-feature blocks recorded in `/run/bluefin-sysupdate-migrate/blocked` when `bluefin-sysupdate-migrate` cannot archive a stale `/etc/sysupdate.d/<feature>.feature.d/` drop-in.
-- On-demand `testing` pre-release updates: `sudo bluefin-host update-testing [v<ver>]` (also updates installed `k0s` and `nvidia-container-toolkit` components; nodes automatically resume `stable` once a newer Tuesday `stable` release ships).
+- `bluefin-update-status.service` prints `Updates blocked: enabled feature <feature> is not in this release's manifest`, plus the command to clear it, when an `/etc/sysupdate.d/<feature>.feature.d/` drop-in enables a feature that no local transfer lists in `[Transfer] Features=`, or that `bluefin-sysupdate-migrate` could not archive (recorded in `/run/bluefin-sysupdate-migrate/blocked`).
+- On-demand `testing` pre-release updates: `sudo bluefin-host update-testing [v<ver>]`. Enable optional sysext features beforehand so they update in lock-step. It also updates installed `k0s` and `nvidia-container-toolkit` components, which the timer never does; update k0s controllers before workers. The OS resumes `stable` once a newer Tuesday `stable` release ships.
 
 ## In-Element Signing (`oci/bluefin-server-image.bst`)
 

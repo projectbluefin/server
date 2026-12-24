@@ -34,7 +34,7 @@ One build produces the release set for a single `image-version` (`include/image.
 ## `/usr` and Boot Chain
 
 - `oci/bluefin-server-usr.bst` creates an erofs `/usr` partition (`bluefin_usr_<ver>`) + dm-verity hash partition (`bluefin_usr_verity_<ver>`), writing the root hash to `bluefin-server_<ver>.usrhash`.
-- `/etc` defaults live in `/usr/share/factory/etc` (populated by `systemd-tmpfiles`).
+- `/etc` defaults live in `/usr/share/factory/etc`. `systemd-tmpfiles` copies them only when missing, so vendor settings ship in `/usr` instead: read from `/usr/lib` (sysctl, journald) or linked via `L` (sshd). Older copies are migrated.
 - `oci/bluefin-server-boot.bst` builds all 3 DB-signed UKIs from `bluefin-server/kernel-modules.bst` and the systemd-native initrd (`bluefin-server/initrd/initrd-stack.bst`, no dracut). All pin `usrhash=` and `lockdown=integrity`.
 - `os-sd-boot-signed.bst` signs `systemd-boot` with the same DB key.
 

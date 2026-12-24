@@ -46,7 +46,7 @@ sudo systemd-creds encrypt --with-key=tpm2 --name=ssh.authorized_keys.root \
   authorized_keys /boot/loader/credentials/ssh.authorized_keys.root.cred
 ```
 
-Use `--with-key=null` only when credentials must boot on any machine without a shared TPM2 (for example, installer sticks or ephemeral test VMs). Null-key credentials are **not encrypted at rest**; treat them as plaintext secrets.
+Use `--with-key=null` only when credentials must boot on any machine without a shared TPM2 (for example, installer sticks or ephemeral test VMs). Null-key credentials are **not encrypted at rest**; treat them as plaintext secrets. They are also refused when Secure Boot is enabled (use `--with-key=tpm2` on Secure Boot nodes, or disable Secure Boot for throwaway testing).
 
 Inspect or decrypt a credential on the target host:
 

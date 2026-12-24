@@ -61,6 +61,10 @@ All 4 installer menu entries are profiles of one signed UKI:
 
 Uses agetty escapes (`\n`, `\a`, `\4`) to display hostname, IP addresses, mDNS name, SSH guidance, and update health lines.
 
+## Secure Boot
+
+`bluefin-installer-secure-boot.service` runs before `systemd-sysinstall`; if it fails, no disk is touched. In Setup Mode it offers to enroll the stick's keys and restart. Operator steps: [`docs/usb-installer.md`](../usb-installer.md#firmware-requirements).
+
 ## ESP Credential Forwarding
 
 Only the installer stick's copy of `10-esp.conf` appends:

@@ -16,10 +16,10 @@ Replace `/dev/sdX` with the USB drive. All existing data on `/dev/sdX` is erased
 ## Firmware Requirements
 
 1. Boot in **UEFI mode** (CSM/legacy BIOS is unsupported).
-2. Enable **Secure Boot** and set firmware to **Setup Mode** (cleared PK) so `systemd-boot` enrolls the Bluefin keys automatically from `/loader/keys/auto/`.
+2. Set firmware to **Setup Mode** (cleared PK). When the installer asks, choose **Enroll the Bluefin Server keys and restart**, then boot the stick again if the firmware does not. VMs may enroll automatically.
 3. If your firmware does not support Setup Mode, manually enroll the public keys from the release `efi-keys/` directory. See [Secure Boot](secure-boot.md).
 
-The installer refuses to run when Secure Boot is disabled unless explicitly overridden in the boot menu for testing.
+The installer refuses to run when Secure Boot is disabled unless you choose **Continue without Secure Boot** at the installer prompt (or set the `bluefin.install-allow-insecure-boot` credential for testing).
 
 ## Boot Menu Profiles
 
@@ -70,14 +70,15 @@ See [Provisioning and Node Access](provisioning.md) for encryption and TPM2 seal
 
 To land directly on an installed machine with a non-root admin user and remote SSH enabled, place the following encrypted credentials in `/loader/credentials/` on the installer ESP (use `--with-key=null` only for throwaway lab sticks):
 
+Null-key credentials are refused when Secure Boot is on. Turn Secure Boot off on the target and choose **Continue without Secure Boot**, or seal per node with `--with-key=tpm2`.
+
 ```bash
 # Example sysusers.extra creating an admin user in wheel
 printf 'u <user> - "Admin" /home/<user> /bin/bash\nm <user> wheel\n' > sysusers.extra
 systemd-creds encrypt --with-key=null --name=sysusers.extra sysusers.extra sysusers.extra.cred
 
-# Enable TCP SSH
-printf '22\n' > ssh.listen
-systemd-creds encrypt --with-key=null --name=ssh.listen ssh.listen ssh.listen.cred
+# Enable TCP SSH. systemd-ssh-generator needs the binary form, so decode it.
+printf 22 | sudo systemd-creds encrypt --with-key=null --name=ssh.listen - - | base64 -d > ssh.listen.cred
 ```
 
 Add `passwd.hashed-password.<user>` and `ssh.authorized_keys.<user>` credentials so `<user>` can log in over SSH. Remove plaintext source files after encrypting.

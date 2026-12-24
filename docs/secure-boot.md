@@ -18,7 +18,7 @@ Both the Netboot ESP and the Offline USB Installer carry the public enrollment p
 1. Enter UEFI firmware setup.
 2. Clear the existing Platform Key (PK) to place firmware in **Setup Mode**.
 3. Save and boot the Bluefin Server USB stick or Netboot ESP.
-4. `systemd-boot` enrolls the Bluefin PK, KEK, and DB automatically on first boot and continues into the OS.
+4. VMs may enroll the Bluefin PK, KEK, and DB automatically. On bare metal, choose **Enroll Secure Boot keys: auto** in the `systemd-boot` menu, or accept the USB installer's enrollment prompt. The machine then restarts.
 
 Verify Secure Boot and boot loader status after boot:
 

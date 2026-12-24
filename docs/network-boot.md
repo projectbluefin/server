@@ -16,7 +16,8 @@ Booty mirrors release artifacts from `ghcr.io/projectbluefin/bluefin-server:<ver
 | Path | Firmware Requirement | Notes |
 |---|---|---|
 | **UEFI HTTP Boot** | UEFI 2.5+ with HTTP boot | Preferred path. Firmware loads the Netboot UKI directly over HTTP/HTTPS. |
-| **iPXE Chainload** | UEFI or legacy PXE | Chainloads `bluefin-server-netboot_<ver>.efi` when firmware lacks native HTTP boot. |
+| **iPXE Chainload** | UEFI PXE | Chainloads `bluefin-server-netboot_<ver>.efi` when firmware lacks native HTTP boot. |
+| **iPXE on legacy BIOS** | Legacy PXE | Boots the UKI's kernel and initrd sections directly. Diskless only; no disk install. |
 | **Netboot ESP on USB** | UEFI | Flash `bluefin-server-netboot_<ver>.esp.raw` to USB to boot diskless without DHCP/HTTP boot options. |
 
 The Netboot UKI pulls `bluefin-server_<ver>.raw` from the same origin directory it booted from and verifies it against `/usr/lib/systemd/import-pubring.pgp`.
@@ -25,7 +26,8 @@ The Netboot UKI pulls `bluefin-server_<ver>.raw` from the same origin directory 
 
 On UEFI HTTP boot, `bluefin-ignition-credentials.service` fetches `bluefin-node.ign` from the boot origin directory alongside the Netboot UKI.
 
-- **Signed configs (default production target)**: Place a detached GPG signature at `bluefin-node.ign.sig` (or `.asc`) verified against the node's Ignition keyring (`ignition-pubring.pgp`).
+- **Signed configs**: Place a detached GPG signature at `bluefin-node.ign.gpg`, next to `bluefin-node.ign` (create it with `scripts/sign-node-config.sh`). It is verified against the Ignition keyring in the signed initrd (`ignition-pubring.pgp`).
+- **Unsigned configs are currently accepted**: Default netboot builds still apply a config whose `.gpg` returns HTTP 404. An on-path attacker can force that case, so signing alone is not yet protection. Build with `BST_FLAGS="-o ignition_allow_unsigned False"` to require a signature. See [#327](https://github.com/projectbluefin/server/issues/327).
 - **Verification failures**: Bad signatures, unreadable keyrings, or HTTP errors halt the boot with a diagnostic message in the journal.
 - **Idempotency**: Ignition runs in the initrd on every diskless boot. Keep configurations idempotent.
 

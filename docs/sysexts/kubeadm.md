@@ -22,10 +22,10 @@ Services (`containerd.service`, `kubelet.service`, `kubeadm-init.service`) ship 
 
 ## Worker Node
 
-1. Start `containerd.service`:
+1. Enable and start `containerd.service` and `kubelet.service`:
 
 ```bash
-sudo systemctl enable --now containerd.service
+sudo systemctl enable --now containerd.service kubelet.service
 ```
 
 2. Join an existing cluster using your control plane's join command:

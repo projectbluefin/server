@@ -17,7 +17,7 @@ sudo machinectl remove <name>
 To pull a container image directly with `importctl`:
 
 ```bash
-sudo importctl pull-raw <image-url> <name>
+sudo importctl -m pull-raw <image-url> <name>
 ```
 
 Images live under `/var/lib/machines/`. Container state persists across reboots and OS updates on installed nodes.
