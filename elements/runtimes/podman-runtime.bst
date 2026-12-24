@@ -35,7 +35,7 @@ config:
       install -m0755 "/podman%{bindir}/$b" "$root/bin/$b"
     done
     install -m0755 "/podman%{bindir}/conmon" "$root/libexec/podman/conmon"
-    for b in netavark aardvark-dns rootlessport; do
+    for b in netavark aardvark-dns quadlet rootlessport; do
       install -m0755 "/podman%{libexecdir}/podman/$b" "$root/libexec/podman/$b"
     done
     # Dereference soname links into this private library directory. Host ABI is

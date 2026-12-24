@@ -39,7 +39,17 @@ config:
     mkdir -p sysext/usr/lib/bluefin
     cp -a /runtime/usr/lib/bluefin/podman sysext/usr/lib/bluefin/
     lib="sysext%{indep-libdir}"
-    install -d "$lib/systemd/user"
-    install -m0644 sysext-src/bluefin-podman.service sysext-src/bluefin-podman.socket "$lib/systemd/user/"
+    install -d "$lib/systemd/user" "$lib/systemd/user-generators"
+    install -m0644 \
+      sysext-src/bluefin-podman.service \
+      sysext-src/bluefin-podman.socket \
+      sysext-src/podman-auto-update.service \
+      sysext-src/podman-auto-update.timer \
+      sysext-src/podman-clean-transient.service \
+      sysext-src/podman-kube@.service \
+      sysext-src/podman-restart.service \
+      sysext-src/podman-user-wait-network-online.service \
+      "$lib/systemd/user/"
+    install -m0755 sysext-src/podman-user-generator "$lib/systemd/user-generators/podman-user-generator"
     install -D -m0644 sysext-src/80-bluefin-podman.preset "$lib/systemd/user-preset/80-bluefin-podman.preset"
   - "%{sysext-pack}"
