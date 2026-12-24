@@ -49,10 +49,23 @@ def test_both_jobs_publish_through_the_script_only() -> None:
 
 
 def test_oras_is_pinned_identically_in_both_jobs() -> None:
-    pins = [json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True) for job in (RELEASE, DRY_RUN) for s in steps(job, "oras-project/setup-oras@")]
-    assert len(pins) == 2
-    assert pins[0] == pins[1]
+    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))["jobs"]["promote"]
+    pins = [
+        json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True)
+        for job in (RELEASE, DRY_RUN, promote)
+        for s in steps(job, "oras-project/setup-oras@")
+    ]
+    assert len(pins) == 3
+    assert len(set(pins)) == 1
     assert "checksum" in json.loads(pins[0])["with"]
+
+
+def test_build_and_dry_run_publish_to_testing_channel() -> None:
+    for job in (RELEASE, DRY_RUN):
+        oci_runs = [s["run"] for s in job["steps"] if "publish-release.sh oci" in s.get("run", "")]
+        rel_runs = [s["run"] for s in job["steps"] if "publish-release.sh release" in s.get("run", "")]
+        assert oci_runs and "--channel testing" in oci_runs[0]
+        assert rel_runs and "--prerelease" in rel_runs[0]
 
 
 def test_build_boot_test_and_dry_run_check_out_the_triggering_commit() -> None:
@@ -73,19 +86,26 @@ def test_no_checkout_persists_credentials() -> None:
 
 
 def test_signing_secrets_only_reach_main_only_environments() -> None:
-    # `release` and `bst-cache` accept only main; any other run asking for
-    # them is refused before its first step. Non-release builds get no
-    # environment at all, and the secrets stay gated inside the job too.
+    # `release` accepts only main; `bst-cache` accepts main and
+    # `gh-readonly-queue/main/*` (merge_group). Pull requests and nightly runs
+    # get no environment at all, and signing secrets stay gated on release==true.
     build = JOBS["build"]
-    assert build["environment"] == "${{ needs.changes.outputs.release == 'true' && 'release' || '' }}"
+    assert build["environment"] == (
+        "${{ needs.changes.outputs.release == 'true' && 'release' "
+        "|| (github.event_name == 'merge_group' && 'bst-cache' || '') }}"
+    )
     install = next(s for s in build["steps"] if s.get("name") == "Install signing keys")
     for secret in ("BOOT_KEYS_TARBALL", "SYSUPDATE_SIGNING_KEY"):
         assert install["env"][secret] == f"${{{{ needs.changes.outputs.release == 'true' && secrets.{secret} || '' }}}}"
     for seeder in ("sdk-cache", "kernel-cache"):
         assert CACHE_JOBS[seeder]["environment"] == "bst-cache"
+    post_release = JOBS["post-release"]
+    assert post_release["environment"] == "release"
+    assert "BOOT_KEYS_TARBALL" not in json.dumps(post_release)
+    assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(post_release)
     for jobs in (JOBS, CACHE_JOBS):
         for name, job in jobs.items():
-            if name not in ("build", "sdk-cache", "kernel-cache"):
+            if name not in ("build", "post-release", "sdk-cache", "kernel-cache"):
                 assert "secrets." not in json.dumps(job), name
                 assert "environment" not in job, name
 
@@ -103,7 +123,11 @@ def test_tracker_app_key_only_reaches_the_trackers_environment() -> None:
                 assert mint[0]["with"]["permission-pull-requests"] == "write"
                 # Minted after every step that runs repository code.
                 names = [s.get("name") for s in job["steps"]]
-                assert names.index(mint[0]["name"]) == len(names) - 2, workflow
+                # The PR step follows it; track-binaries may add a trailing
+                # failure-report step that never sees the token.
+                trailing = {"Fail if any component could not be applied"}
+                tail = [n for n in names[names.index(mint[0]["name"]) + 1 :] if n not in trailing]
+                assert len(tail) == 1, workflow
             else:
                 assert "secrets." not in json.dumps(job), f"{workflow}:{name}"
 

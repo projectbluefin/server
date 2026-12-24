@@ -15,7 +15,7 @@ artifacts per node.
 ## What Booty serves
 
 From a release `v<ver>` (GitHub Releases or the ORAS OCI artifact at
-`ghcr.io/projectbluefin/bluefin-server:<ver>,latest`) Booty syncs the netboot
+`ghcr.io/projectbluefin/bluefin-server:<ver>,stable`) Booty syncs the netboot
 UKI `bluefin-server-netboot_<ver>.efi`, the OS DDI `bluefin-server_<ver>.raw`,
 `SHA256SUMS` and `SHA256SUMS.gpg`, and any listed sysext assets
 (`zfs_<ver>.raw.zst`, `kubestellar_<ver>.raw.zst`, `kubeadm_<ver>.raw.zst`,

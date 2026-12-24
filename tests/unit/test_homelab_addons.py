@@ -313,7 +313,7 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
         "homelab.bluefin.dev/console-sign-in": "${HOMELAB_KUBESTELLAR_CONSOLE_SIGN_IN}"}
     assert deployment["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
     console = container(CONSOLE, "Deployment", "kubestellar-console")
-    assert console["image"].startswith("ghcr.io/kubestellar/console:v0.3.42@sha256:")
+    assert console["image"].startswith("ghcr.io/kubestellar/console:v0.4.0@sha256:")
     # Not exposed on the node; no kiosk proxy.
     pod = deployment["spec"]["template"]["spec"]
     assert not pod.get("hostNetwork") and not [p for p in console["ports"] if "hostPort" in p]

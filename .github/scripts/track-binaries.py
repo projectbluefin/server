@@ -93,10 +93,11 @@ not fail the run; a 4xx fails at once.
 
 Stdlib only. GITHUB_TOKEN or GH_TOKEN, if set, is sent to api.github.com only.
 """
-
+from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -106,11 +107,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from http.client import HTTPResponse
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 TIMEOUT = 60
@@ -134,7 +136,12 @@ class NotFound(TrackError):
     pass
 
 
-def _open(url: str, method: str = "GET", extra: dict[str, str] | None = None) -> HTTPResponse:
+def _request(
+    url: str,
+    read: Callable[[http.client.HTTPResponse], Any],
+    method: str = "GET",
+    extra: dict[str, str] | None = None,
+) -> Any:
     headers = {"User-Agent": "projectbluefin-server-track-binaries", **(extra or {})}
     if url.startswith("https://api.github.com/"):
         headers["Accept"] = "application/vnd.github+json"
@@ -145,12 +152,18 @@ def _open(url: str, method: str = "GET", extra: dict[str, str] | None = None) ->
             headers["Authorization"] = f"Bearer {token}"
     for attempt in range(RETRIES + 1):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers=headers, method=method), timeout=TIMEOUT)
+            with urllib.request.urlopen(
+                urllib.request.Request(url, headers=headers, method=method), timeout=TIMEOUT
+            ) as response:
+                return read(response)
         except urllib.error.HTTPError as err:
+            err.close()
             error: TrackError = (NotFound if err.code == 404 else TrackError)(f"{method} {url}: HTTP {err.code}")
             transient = err.code >= 500
         except urllib.error.URLError as err:
             error, transient = TrackError(f"{method} {url}: {err.reason}"), True
+        except (OSError, http.client.HTTPException) as err:
+            error, transient = TrackError(f"{method} {url}: {str(err) or type(err).__name__}"), True
         if not transient or attempt == RETRIES:
             raise error from None
         time.sleep(RETRY_DELAY * (attempt + 1))
@@ -158,25 +171,67 @@ def _open(url: str, method: str = "GET", extra: dict[str, str] | None = None) ->
 
 
 def _get(url: str) -> bytes:
-    with _open(url) as response:
-        return response.read()
+    body: bytes = _request(url, lambda response: response.read())
+    return body
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def _parse_http_date(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        parsed = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _published(url: str) -> bool:
     """Whether `url` is there, asked with HEAD. Only a 404 means no; other failures raise."""
     try:
-        with _open(url, "HEAD"):
-            return True
+        _request(url, lambda _: None, "HEAD")
+        return True
     except NotFound:
         return False
 
 
+def _head_last_modified(url: str) -> tuple[bool, datetime | None]:
+    """Return (exists, Last-Modified UTC timestamp) from a HEAD request."""
+    try:
+        return True, _request(url, lambda response: _parse_http_date(response.headers.get("Last-Modified")), "HEAD")
+    except NotFound:
+        return False, None
+
+
 def _download_sha256(url: str) -> str:
-    digest = hashlib.sha256()
-    with _open(url) as response:
+    def _hash(response: http.client.HTTPResponse) -> str:
+        digest = hashlib.sha256()
+        read_bytes = 0
         while chunk := response.read(1 << 20):
             digest.update(chunk)
-    return digest.hexdigest()
+            read_bytes += len(chunk)
+        # HTTPResponse.read(amt) returns b"" instead of raising IncompleteRead on a
+        # truncated Content-Length body; check `length` so the retry restarts the hash.
+        remaining = getattr(response, "length", None)
+        if remaining:
+            raise http.client.HTTPException(f"incomplete read ({read_bytes} bytes read, {remaining} more expected)")
+        return digest.hexdigest()
+
+    result: str = _request(url, _hash)
+    return result
 
 
 class Tree:
@@ -355,15 +410,15 @@ class Component:
     def series(self, version: str) -> str:
         return _series(version)
 
-    def candidates(self, tree: Tree, series: str) -> list[str]:
-        """Releases in `series`: the stable channel's, or every GitHub release with its pinned assets."""
+    def candidate_dates(self, tree: Tree, series: str) -> list[tuple[str, datetime | None]]:
+        """Releases in `series` paired with their upstream publication timestamps."""
         if self.stable_channel:
             url = self.stable_channel.format(series=series)
             text = _get(url).decode().strip()
             if not re.fullmatch(rf"v{re.escape(series)}\.\d+", text):
                 raise TrackError(f"{url} says `{text}`, not a {series}.x release")
-            return [text[1:]]
-        found = []
+            return [(text[1:], None)]
+        found: list[tuple[str, datetime | None]] = []
         prefix = f"https://github.com/{self.repo}/releases/download/"
         for release in _github_releases(self.repo):
             tag = release.get("tag_name", "")
@@ -382,8 +437,23 @@ class Component:
                 if url.startswith(prefix)
             }
             if wanted <= names:
-                found.append(version)
+                found.append((version, _parse_iso_utc(release.get("published_at"))))
         return found
+
+    def release_date(self, version: str) -> datetime | None:
+        """Fetch a release's published_at from GitHub when stable_channel carries no timestamp."""
+        if not self.repo:
+            return None
+        tag = urllib.parse.quote(f"{self.tag_prefix}{version}")
+        try:
+            release = json.loads(_get(f"https://api.github.com/repos/{self.repo}/releases/tags/{tag}"))
+        except (NotFound, ValueError):
+            return None
+        return _parse_iso_utc(release.get("published_at"))
+
+    def candidates(self, tree: Tree, series: str) -> list[str]:
+        """Releases in `series`: the stable channel's, or every GitHub release with its pinned assets."""
+        return [version for version, _ in self.candidate_dates(tree, series)]
 
     def parse(self, version: str) -> tuple[str, ...]:
         match = re.fullmatch(self.version_re, version)
@@ -526,19 +596,20 @@ class NvidiaDriverComponent(BstComponent):
             raise TrackError(f"{self.element}: expected one source url with {self.marker}, found {len(pins)}")
         return [Pin(self.include, "", f"{self.name}-sha256", pins[0].url, pins[0].sums, standalone_key=True)]
 
-    def candidates(self, tree: Tree, series: str) -> list[str]:
+    def candidate_dates(self, tree: Tree, series: str) -> list[tuple[str, datetime | None]]:
         current = self.current(tree)
         index = _get(self.INDEX).decode("utf-8", "replace")
         listed = {m[1] for m in self.DIR_RE.finditer(index) if re.fullmatch(self.version_re, m[1])}
         if current not in listed:
             raise TrackError(f"{self.INDEX} does not list the pinned {current}; did its format change?")
-        found = []
+        found: list[tuple[str, datetime | None]] = []
         for version in sorted(listed, key=_numbers):
             if _numbers(version) <= _numbers(current):
                 continue
             (pin,) = _pins_at(self, tree, version)
-            if _published(pin.url) and _published(pin.sums):
-                found.append(version)
+            exists, modified = _head_last_modified(pin.url)
+            if exists and _published(pin.sums):
+                found.append((version, modified))
         return found
 
     def notes(self, version: str) -> str:
@@ -794,9 +865,11 @@ class OrasComponent(Component):
         token = json.loads(_get(f"{self.REGISTRY}/token?{scope}")).get("token", "")
         if not token:
             raise TrackError(f"{self.REGISTRY}: no anonymous pull token for {self.IMAGE}")
-        with _open(url, extra={"Accept": self.INDEX_TYPES, "Authorization": f"Bearer {token}"}) as response:
-            manifest = response.read()
-            served = getattr(response, "headers", {}).get("Docker-Content-Digest")
+        manifest, served = _request(
+            url,
+            lambda response: (response.read(), getattr(response, "headers", {}).get("Docker-Content-Digest")),
+            extra={"Accept": self.INDEX_TYPES, "Authorization": f"Bearer {token}"},
+        )
         digest = "sha256:" + hashlib.sha256(manifest).hexdigest()
         if served and served != digest:
             raise TrackError(f"{url}: Docker-Content-Digest {served}, but the manifest hashes to {digest}")
@@ -871,6 +944,42 @@ def newest(component: Component, tree: Tree) -> str:
     """Newest release in the pinned series, or the current version if none is newer."""
     current = component.current(tree)
     return max([current, *component.candidates(tree, component.series(current))], key=_numbers)
+
+
+def select_newest(
+    component: Component,
+    tree: Tree,
+    min_age_days: int = 0,
+    now: datetime | None = None,
+) -> tuple[str, list[tuple[str, float | None]]]:
+    """Newest eligible release in series, plus any newer ones held by cooldown.
+
+    When min_age_days > 0, fail closed: candidates without a known publication
+    timestamp or younger than min_age_days are excluded from `latest` and
+    returned in `cooling` as (version, age_days_or_none).
+    """
+    current = component.current(tree)
+    series = component.series(current)
+    if min_age_days <= 0:
+        return max([current, *component.candidates(tree, series)], key=_numbers), []
+    ref_now = now or datetime.now(UTC)
+    cutoff = timedelta(days=min_age_days)
+    eligible = [current]
+    cooling: list[tuple[str, float | None]] = []
+    for version, published_at in component.candidate_dates(tree, series):
+        if _numbers(version) <= _numbers(current):
+            continue
+        if published_at is None and component.stable_channel:
+            published_at = component.release_date(version)
+        if published_at is None:
+            cooling.append((version, None))
+            continue
+        age = ref_now - published_at
+        if age < cutoff:
+            cooling.append((version, max(0.0, age.total_seconds() / 86400.0)))
+            continue
+        eligible.append(version)
+    return max(eligible, key=_numbers), sorted(cooling, key=lambda item: _numbers(item[0]))
 
 
 def published_sha256(text: str, asset: str, url: str) -> str:
@@ -958,18 +1067,37 @@ def summary(result: Result) -> str:
     return "\n".join(lines) + "\n"
 
 
-def check(root: Path) -> tuple[list[dict], list[str]]:
+def check(
+    root: Path,
+    min_age_days: int = 0,
+    now: datetime | None = None,
+) -> tuple[list[dict], list[str]]:
     tree = Tree(root)
     rows, errors = [], []
     for name, component in COMPONENTS.items():
         try:
             current = component.current(tree)
-            latest = newest(component, tree)
+            latest, cooling = select_newest(component, tree, min_age_days=min_age_days, now=now)
         except TrackError as err:
             errors.append(f"{name}: {err}")
             continue
-        rows.append({"component": name, "series": component.series(current), "current": current, "latest": latest})
+        row: dict = {"component": name, "series": component.series(current), "current": current, "latest": latest}
+        if cooling:
+            row["cooling"] = [{"version": v, "age_days": None if age is None else round(age, 1)} for v, age in cooling]
+        rows.append(row)
     return rows, errors
+
+
+def _format_state(row: dict, min_age_days: int) -> str:
+    if row["latest"] != row["current"]:
+        return "update"
+    cooling = row.get("cooling")
+    if cooling:
+        newest_cool = cooling[-1]
+        if newest_cool["age_days"] is None:
+            return f"cooling ({newest_cool['version']}: no timestamp)"
+        return f"cooling ({newest_cool['version']}: {newest_cool['age_days']:.1f}d/{min_age_days}d)"
+    return "current"
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -977,6 +1105,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     check_cmd = commands.add_parser("check", help="report the newest release in each pinned series")
     check_cmd.add_argument("--json", action="store_true", help="print the pending updates as a JSON list on stdout")
+    check_cmd.add_argument("--min-age-days", type=int, default=0, help="require upstream releases to be at least N days old")
     apply_cmd = commands.add_parser("apply", help="move one component and rewrite its sha256 pins")
     apply_cmd.add_argument("component", choices=COMPONENTS)
     apply_cmd.add_argument("--version", help="target version (default: newest in the pinned series)")
@@ -984,17 +1113,24 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "check":
-        rows, errors = check(root)
+        if args.min_age_days < 0:
+            print("ERROR: --min-age-days must be non-negative", file=sys.stderr)
+            return 2
+        rows, errors = check(root, min_age_days=args.min_age_days)
         table = sys.stderr if args.json else sys.stdout
         width = max(12, *map(len, COMPONENTS))
         print(f"{'component':<{width}} {'series':<6} {'current':<14} {'latest':<14} state", file=table)
         for row in rows:
-            state = "update" if row["latest"] != row["current"] else "current"
+            state = _format_state(row, args.min_age_days)
             print(f"{row['component']:<{width}} {row['series']:<6} {row['current']:<14} {row['latest']:<14} {state}", file=table)
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         if args.json:
-            print(json.dumps([row for row in rows if row["latest"] != row["current"]]))
+            print(json.dumps([
+                {k: v for k, v in row.items() if k != "cooling"}
+                for row in rows
+                if row["latest"] != row["current"]
+            ]))
         return 1 if errors else 0
 
     try:

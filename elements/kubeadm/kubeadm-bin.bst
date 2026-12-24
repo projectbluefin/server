@@ -29,15 +29,15 @@ variables:
 sources:
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubelet
-  ref: 25d2645e4f8975dec8d864b7cf289e9609456fc864c892c9c6e644c384a2a061
+  ref: 12396540bdb075e6eabc2fcbe0453ea3966381c10407cdcea39c232a7614231b
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubeadm
-  ref: ea583f31809d73394f4b038c6b3c5f9fecdb5627a82e203edae1d0e742e71504
+  ref: 48d419b85369608161a12a5fdc1a2fc5715613541d9accbd85ebd085d08e6de6
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubectl
-  ref: c49a28f1f4efc4d475ed05f47f2ce8e563bf7bef69ed77fe1b924ea6d83b6327
+  ref: 8f92535a14b567adbda5b48f8192105ad42f53027d9b5f9edb869451809917e6
   directory: k8s
 - kind: tar
   url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-amd64.tar.gz
@@ -64,15 +64,15 @@ sources:
     sources:
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubelet
-      ref: 322cf11cd6b5d217e1e9f309b9fd119a3ec60cfcecf1d2c4e284f0d0762f9151
+      ref: 654d02858f9b9eb389085f98cb74cbd7ff47736fbe7c5206bbeab165bca6a3c9
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubeadm
-      ref: d0d813b1a1b256a266e1bd6d2122f286ea682f62c850dc4fee13197f89bc36de
+      ref: a52be528005a0b24a62b3365d8b2d1ea0fe05da4a8f7b8be278225f3b666e8e3
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubectl
-      ref: 283f1be6a46b3695b625e25030106b8ffe18bd0d3a900f5b65c259ca407f04f5
+      ref: 5b00a68918f73c03b370264504ba5d378b39493d3267130b69f29cab0e019569
       directory: k8s
     - kind: tar
       url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-arm64.tar.gz

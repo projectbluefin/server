@@ -67,6 +67,9 @@ the same names
 (`files/os/sysupdate.d/<name>.feature` and `3N-<name>.transfer`), enabled per
 node with `updatectl enable zfs` or a drop-in such as
 `/etc/sysupdate.d/zfs.feature.d/enable.conf` containing `[Feature] Enabled=true`.
+`bluefin-sysupdate-migrate` renames that drop-in directory to
+`zfs.feature.d.disabled` when the release stops shipping the feature, and
+restores it when a later release ships the feature again.
 The k0s and NVIDIA Container Toolkit sysexts stay separate components
 (`files/os/sysupdate.k0s.d/`, `files/os/sysupdate.nvidia-container-toolkit.d/`;
 `systemd-sysupdate --component=<name> update`) with their own version axes.
@@ -202,7 +205,11 @@ tell a human or a policy engine which commit and workflow run produced it.
   fsdk-containers pins its own FSDK, so its pcre2 has a different version
   from ours and appears under its own ID (#599). Build-only elements such as
   the signing keys are not runtime dependencies of that payload and never
-  appear. SPDX requires a `creationInfo.created`, which the plugin leaves to
+  appear. The FSDK junction is not an element the plugin lists, so the
+  image element adds one more package, `SPDXRef-freedesktop-sdk.bst-0`,
+  whose `versionInfo` is the exact FSDK point release parsed from the
+  junction's pinned ref (#777); the build fails if that ref cannot be
+  parsed. SPDX requires a `creationInfo.created`, which the plugin leaves to
   the build, so the image element stamps it from `SOURCE_DATE_EPOCH`. The
   build runs in a BuildStream sandbox that fixes `SOURCE_DATE_EPOCH` to
   BuildStream's own default (1321009871), so the field always reads
@@ -221,18 +228,23 @@ tell a human or a policy engine which commit and workflow run produced it.
   `image-check` writes after the build (see `ci-tooling.md`), is published
   unlisted: information for humans that no signature covers and no transfer
   matches, so `verify` only checks that it reports this version.
-  `oci` pushes the ORAS artifact, then checks the registry manifest layer
+  `oci` pushes the ORAS artifact with `--channel <tag>` (default `latest`;
+  CI passes `--channel testing`), then checks the registry manifest layer
   by layer against the local files. `release` then creates the GitHub
   Release at the built commit, last: with the assets uploaded under it, with
   retries, checks the uploaded digests against the verified set, and only
-  then publishes it, because a published release is never touched again. A
-  failed run leaves at most an unpublished release (no tag, nothing nodes
-  read), which the next run replaces, re-pushing the same files to the registry. Neither moves `latest` backwards: `release`
-  passes `--latest` only when no published release sorts above the version
+  then publishes it, because a published release is never touched again. On
+  `main`, CI passes `--prerelease`, publishing with `--prerelease --latest=false`
+  so `releases/latest/download/` stays on the current `stable` release. Every
+  Tuesday, `promote-stable.yml` promotes the newest soaked pre-release (≥48h)
+  via `promote-stable`, tagging `:stable` and `:latest` on the exact digest
+  and flipping the release to `--prerelease=false --latest` without rebuilding.
+  Neither moves `latest` backwards: `release` and `promote-stable` pass
+  `--latest` only when no published non-prerelease sorts above the version
   (`sort -V`, which orders `YY.MM.<run>` as `strverscmp()` does) and
-  `--latest=false` otherwise, and `oci` tags `latest` only when the version
-  in the current `latest`'s `org.opencontainers.image.version` annotation
-  is not newer. Re-running an older release leaves both where they are. On main the `release` job verifies against the
+  `--latest=false` otherwise, and `oci`/`promote-stable` move a channel tag
+  only when the version in the current tag's `org.opencontainers.image.version`
+  annotation is not newer. Re-running an older release leaves both where they are. On main the `release` job verifies against the
   committed `files/os/sysupdate-keys/import-pubring.gpg`. On pull requests
   `release-dry-run` verifies against the throwaway keyring the build
   exported in `sysupdate-keys/`, pushes to a local registry and pulls the

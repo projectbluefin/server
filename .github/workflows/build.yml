@@ -141,9 +141,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: just@1.59.0
+          tool: just@1.60.0
 
       - name: Generate throwaway keys
         run: just gen-dev-keys
@@ -158,7 +158,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.image == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    # Package downloads can be slow even when the runner is otherwise healthy.
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -181,10 +182,11 @@ jobs:
     # Cache warming is advisory, never a release startup dependency.
     # A failed boot-test preflight still stops the image build.
     if: ${{ !cancelled() && needs.changes.outputs.image == 'true' && needs.boot-test-preflight.result == 'success' }}
-    # The signing secrets live in the `release` environment, which only main
-    # may use. Every other build runs with no environment (an empty name):
-    # a pull request asking for `release` would be refused before any step.
-    environment: ${{ needs.changes.outputs.release == 'true' && 'release' || '' }}
+    # The signing secrets live in `release` (main only). Merge-group builds
+    # use `bst-cache` (main and gh-readonly-queue/main/*) so they can push
+    # key-free shared and dev-kernel outputs to the CAS. Pull requests and
+    # nightly runs get no environment.
+    environment: ${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 300
     permissions:
@@ -202,9 +204,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: just@1.59.0
+          tool: just@1.60.0
 
       # Releases from main are signed with the project keys: Secure Boot and
       # module keys come from BOOT_KEYS_TARBALL (a base64 tarball of
@@ -438,6 +440,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Push key-free SDK and dev-kernel outputs to CAS
+        if: github.event_name == 'merge_group' && needs.changes.outputs.release != 'true'
+        continue-on-error: true
+        env:
+          CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
+          CASD_CLIENT_KEY: ${{ github.event_name == 'merge_group' && needs.changes.outputs.release != 'true' && secrets.CASD_CLIENT_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CASD_CLIENT_KEY}" ]; then
+            echo "CASD_CLIENT_KEY is empty; skipping merge-queue cache push"
+            exit 0
+          fi
+          bash scripts/kernel-cache.sh seed shared
+          bash scripts/kernel-cache.sh seed dev
+
   # Secure Boot QEMU boots of the built images: diskless (network pull,
   # dm-verity /usr, tmpfs root), refusal of a tampered image or manifest,
   # UEFI HTTP boot, Ignition applying a config, diskless ->
@@ -458,7 +475,8 @@ jobs:
         # What each bucket's scenarios read, so it downloads only that:
         # `image` the image-set parts for dist/diskless (dogfood-diskless.sh
         # and dogfood-install.sh boot netboot, dogfood-installer.sh the
-        # installer); outside releases `next` the image-next parts for
+        # installer, or netboot with DOGFOOD_INSTALL=diskless-console);
+        # outside releases `next` the image-next parts for
         # dist/diskless-next, `broken` dist/diskless-broken and `sigs`
         # dist/ignition-sigs.
         include:
@@ -473,7 +491,7 @@ jobs:
             broken: true
             sigs: false
           - scenario: installer
-            image: image-set-{core,installer}
+            image: image-set-{core,netboot,installer}
             next: image-next-*
             broken: false
             sigs: false
@@ -551,6 +569,7 @@ jobs:
             dist/dogfood-installer/*.log
             dist/dogfood-installer-*/*.log
             dist/dogfood-installer-console-failure/*.failure.screen.txt
+            dist/dogfood-installer-console*/*.boot-menu-*.ppm
             dist/installer-artifact-identity.txt
           if-no-files-found: ignore
           retention-days: 7
@@ -651,20 +670,22 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Publishes the signed image set as a new, immutable GitHub Release and as
-  # an ORAS OCI artifact (one layer per file, tags <version> and, unless a
-  # newer version is already published, latest), each
-  # with SLSA build provenance and SBOM attestations. Only runs for releases
-  # (pushes/dispatches to main, where the code is already reviewed), and is
-  # the only job in this workflow that holds write tokens. Every publish
-  # command is scripts/publish-release.sh, which release-dry-run rehearses on
-  # each pull request that builds.
+  # Publishes the signed image set to the `testing` channel as a new, immutable
+  # GitHub Pre-release and as an ORAS OCI artifact (one layer per file, tags
+  # <version> and, unless a newer version is already published, testing), each
+  # with SLSA build provenance and SBOM attestations. promote-stable.yml
+  # promotes soaked candidates to `stable`/`latest` on Tuesdays after E2E.
+  # Only runs for builds on main, and is the only job in this workflow that
+  # holds write tokens. Every publish command is scripts/publish-release.sh,
+  # which release-dry-run rehearses on each pull request that builds.
   release:
     # Publish only a built, boot-tested and image-checked set.
     if: ${{ !cancelled() && needs.changes.outputs.release == 'true' && needs.build.result == 'success' && needs.boot-test-result.result == 'success' && needs.image-check.result == 'success' }}
     needs: [changes, build, boot-test-result, image-check]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    outputs:
+      published: ${{ steps.taggable.outputs.publish }}
     permissions:
       contents: write # creates the GitHub Release and uploads its assets
       packages: write # pushes the OCI artifact and its attestations to ghcr.io
@@ -724,7 +745,7 @@ jobs:
       # the release the Justfile's oras_image names, by URL and checksum.
       - name: Set up oras
         if: steps.taggable.outputs.publish == 'true'
-        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
@@ -737,7 +758,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
+          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" --channel testing
 
       # push-to-registry stores the signed attestation next to the artifact
       # as an OCI referrer, verifiable with gh attestation or cosign.
@@ -769,7 +790,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}"
+        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease
+
+  post-release:
+    name: Post-release dispatches (docs, website)
+    needs: [release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.published == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Get Mergeraptor token for downstream dispatches
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.MERGERAPTOR_APP_ID }}
+          private-key: ${{ secrets.MERGERAPTOR_PRIVATE_KEY }}
+          owner: projectbluefin
+          repositories: |
+            documentation
+            website
+          permission-contents: write
+
+      - name: Dispatch documentation rebuild in projectbluefin/documentation
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/projectbluefin/documentation/dispatches \
+            -f event_type=server-release
+
+      - name: Dispatch live data update in projectbluefin/website
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/projectbluefin/website/dispatches \
+            -f event_type=server-release
 
   # Rehearses `release` on every pull request and merge group that builds, with the same
   # scripts/publish-release.sh commands: verifies the release set against the
@@ -785,7 +844,7 @@ jobs:
       contents: read
     services:
       registry:
-        image: docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+        image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
         ports:
           - 5000:5000
     env:
@@ -821,20 +880,20 @@ jobs:
       # setup-oras v2.0.1's built-in release table stops at ORAS 1.3.3, so pin
       # the release the Justfile's oras_image names, by URL and checksum.
       - name: Set up oras
-        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
       - name: Push the OCI artifact to a local registry and pull it back
-        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --plain-http --pull-back
+        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --channel testing --plain-http --pull-back
 
-      # Reads the published releases to decide --latest, like `release`.
+      # Pre-releases always pass --prerelease --latest=false, like `release`.
       - name: Render the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --dry-run
+        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease --dry-run
 
   # Nightly failures block nothing, so nobody sees them unless this says so:
   # one open "Nightly build failing" issue gets a comment per failed nightly

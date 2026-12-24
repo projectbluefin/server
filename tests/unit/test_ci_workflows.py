@@ -247,6 +247,58 @@ def test_renovate_automerges_through_the_merge_queue() -> None:
     # off, so Renovate would merge directly, which the merge queue refuses.
     # GitHub's auto-merge enqueues instead (docs/skills/merge-queue.md).
     assert RENOVATE["platformAutomerge"] is True
+    assert RENOVATE["internalChecksFilter"] == "strict"
+
+
+def test_renovate_cooldown_is_scoped_and_never_global() -> None:
+    # Global minimumReleaseAge would freeze git-refs (no release timestamps).
+    assert "minimumReleaseAge" not in RENOVATE
+    assert RENOVATE["timezone"] == "UTC"
+    schedule = ["after 2pm and before 6pm on tuesday"]
+
+    by_manager = {
+        tuple(r["matchManagers"]): r
+        for r in RENOVATE["packageRules"]
+        if "matchManagers" in r
+    }
+    assert by_manager[("github-actions",)]["minimumReleaseAge"] == "5 days"
+    assert by_manager[("github-actions",)]["automerge"] is False
+    assert by_manager[("github-actions",)]["groupName"] == "ci-workflows"
+    assert by_manager[("github-actions",)]["schedule"] == schedule
+    assert by_manager[("pip_requirements",)]["minimumReleaseAge"] == "5 days"
+    assert by_manager[("pip_requirements",)]["automerge"] is True
+    assert by_manager[("pip_requirements",)]["groupName"] == "ci-deps"
+    assert by_manager[("pip_requirements",)]["schedule"] == schedule
+
+    just_rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["casey/just"]]
+    assert len(just_rules) == 1
+    assert just_rules[0]["minimumReleaseAge"] == "5 days"
+    assert just_rules[0]["automerge"] is False
+    assert just_rules[0]["groupName"] == "ci-workflows"
+    assert just_rules[0]["schedule"] == schedule
+
+    docker_auto = [
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchDatasources") == ["docker"] and "matchPackageNames" not in r
+    ]
+    assert len(docker_auto) == 1
+    assert docker_auto[0]["minimumReleaseAge"] == "5 days"
+    assert docker_auto[0]["automerge"] is True
+    assert docker_auto[0]["matchFileNames"] == ["Justfile"]
+    assert docker_auto[0]["groupName"] == "ci-deps"
+    assert docker_auto[0]["schedule"] == schedule
+
+
+def test_track_binaries_batches_tuesday_post_release() -> None:
+    wf = workflow("track-binaries.yml")
+    assert triggers(wf)["schedule"] == [{"cron": "0 14 * * 2"}]
+    check_run = "\n".join(s.get("run", "") for s in wf["jobs"]["check"]["steps"])
+    assert '"kind": "batch"' in check_run
+    assert '"kind": "single"' in check_run
+    propose_run = "\n".join(s.get("run", "") for s in wf["jobs"]["propose"]["steps"])
+    assert "auto/track-binaries/batch" in propose_run
+    assert "--auto-merge" not in propose_run
+    assert "failed.txt" in propose_run
 
 
 def test_renovate_tracks_the_ci_requirements() -> None:
@@ -277,7 +329,7 @@ STATUS_JOBS = {
     "build.yml": ("nightly-status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
     "track-junctions.yml": ("status", "${{ !cancelled() }}"),
     "track-binaries.yml": ("status", "${{ !cancelled() }}"),
-    "e2e-opt-in.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
+    "promote-stable.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
 }
 
 
@@ -350,6 +402,105 @@ def test_nightly_status_script(tmp_path: Path, failed: str, open_issue: str, exp
         assert len(calls) == 2 and calls[1].startswith(expected), calls
 
 
+FAKE_GH_JQ = """#!/usr/bin/env bash
+args="$*"
+printf '%s\\n' "${args//$'\\n'/ }" >> "${GH_LOG}"
+if [ "$1 $2" = "issue list" ]; then
+  jq_expr=""
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "--jq" ]; then
+      jq_expr="$2"
+      shift 2
+      continue
+    fi
+    shift
+  done
+  jq -r "${jq_expr}" <<<"${GH_ISSUES_JSON}"
+fi
+"""
+
+
+@pytest.mark.parametrize(
+    ("failed", "issues", "expected"),
+    [
+        # A squatted user-authored or null-authored issue must not prevent opening the bot's own issue.
+        (
+            "true",
+            [
+                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
+                {"number": 11, "title": "Nightly build failing", "author": None},
+            ],
+            "issue create --title Nightly build failing",
+        ),
+        # A passing run must not close a user-authored issue with the same title.
+        (
+            "false",
+            [{"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}}],
+            None,
+        ),
+        # When both a squatted user issue and a bot-authored issue are open, comment on the bot's issue.
+        (
+            "true",
+            [
+                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
+                {"number": 42, "title": "Nightly build failing", "author": {"login": "app/github-actions"}},
+            ],
+            "issue comment 42 --body Failed again: https://run",
+        ),
+        # On recovery, close only the bot-authored issue.
+        (
+            "false",
+            [
+                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
+                {"number": 42, "title": "Nightly build failing", "author": {"login": "app/github-actions"}},
+            ],
+            "issue close 42 --comment The nightly build of main passes again: https://run",
+        ),
+    ],
+)
+def test_tracking_issue_ignores_non_bot_authors(
+    tmp_path: Path, failed: str, issues: list[dict[str, object]], expected: str | None
+) -> None:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    gh = bindir / "gh"
+    gh.write_text(FAKE_GH_JQ)
+    gh.chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "GH_LOG": str(log),
+        "GH_ISSUES_JSON": json.dumps(issues),
+        "FAILED": failed,
+        "RUN_URL": "https://run",
+    }
+    subprocess.run(["bash", "-c", NIGHTLY["steps"][1]["run"]], env=env, check=True, cwd=ROOT)
+    calls = log.read_text().splitlines()
+    assert "--json number,title,author" in calls[0], calls[0]
+    if expected is None:
+        assert calls[1:] == [], calls
+    else:
+        assert len(calls) == 2 and calls[1].startswith(expected), calls
+
+
+def test_track_binaries_apply_step_carries_the_read_only_token() -> None:
+    # The commit-pin lookup (NVIDIA Container Toolkit) queries api.github.com
+    # during apply; without GITHUB_TOKEN it runs anonymous, and a shared
+    # runner IP's rate limit fails the run with HTTP 403 (issue #827). The
+    # workflow-level `contents: read` keeps that token read-only, and the
+    # script sends it to api.github.com only.
+    wf = workflow("track-binaries.yml")
+    assert wf["permissions"] == {"contents": "read"}
+    steps = wf["jobs"]["propose"]["steps"]
+    apply_step = next(s for s in steps if s["name"] == "Apply the release and verify its checksums")
+    assert apply_step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+    # The app token must stay minted after apply, so upstream asset downloads
+    # never see a write credential.
+    token_step = next(s for s in steps if s.get("id") == "app-token")
+    assert steps.index(token_step) > steps.index(apply_step)
+
+
 def test_prow_token_reaches_only_the_prow_job() -> None:
     # PROW_TOKEN is the one repository secret outside a main-only environment
     # (docs/skills/merge-queue.md): only the prow job, which runs no
@@ -365,6 +516,23 @@ def test_prow_token_reaches_only_the_prow_job() -> None:
     assert job["secrets"] == {"token": "${{ secrets.PROW_TOKEN }}"}
     assert re.fullmatch(r"cncf/prow-github-actions/\.github/workflows/prow\.yml@[0-9a-f]{40}", job["uses"])
     assert "steps" not in job
+
+
+def test_prow_schedule_splits_reconciliation_and_label_sync() -> None:
+    wf = workflow("prow.yml")
+    crons = [entry["cron"] for entry in triggers(wf)["schedule"]]
+    assert crons == ["23 */4 * * *", "23 3 * * 0"]
+
+    assert wf["concurrency"]["cancel-in-progress"] is False
+    assert "github.event_name == 'schedule'" in wf["concurrency"]["group"]
+
+    prow = wf["jobs"]["prow"]
+    assert f"github.event.schedule == '{crons[0]}'" in prow["if"]
+    assert prow["with"]["jobs"] == "${{ github.event_name == 'schedule' && 'sweep lgtm' || 'lgtm' }}"
+
+    label_sync = wf["jobs"]["label-sync"]
+    assert f"github.event.schedule == '{crons[1]}'" in label_sync["if"]
+    assert label_sync["with"]["jobs"] == "label-sync"
 
 
 @pytest.mark.parametrize("path", ["docs/skills/ci-tooling.md", "docs/skills/index.md", "AGENTS.md", "README.md", "CONTRIBUTING.md"])

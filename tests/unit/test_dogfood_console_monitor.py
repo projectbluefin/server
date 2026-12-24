@@ -1,0 +1,188 @@
+"""Exercise in-script monitor plumbing, not native firmware/UI coverage."""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import socket
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+TEXT = (ROOT / "scripts/dogfood-installer.sh").read_text()
+
+
+def function(name: str) -> str:
+    match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", TEXT, re.M | re.S)
+    assert match, name
+    return match[0]
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_short_monitor_input_and_cleanup(tmp_path: Path, abort: bool) -> None:
+    state = tmp_path / ("long-state-" * 15)
+    state.mkdir()
+    qemu = tmp_path / "qemu"
+    qemu.write_text("""#!/usr/bin/env python3
+import json, socket, sys
+from pathlib import Path
+args = sys.argv[1:]
+monitor = args[args.index('-monitor') + 1].split(',')[0].removeprefix('unix:')
+state = Path(args[args.index('-serial') + 1].removeprefix('file:')).parent
+(state / 'qemu-args.json').write_text(json.dumps(args))
+with socket.socket(socket.AF_UNIX) as server:
+    server.bind(monitor)
+    server.listen(1)
+    (state / 'ready').touch()
+    conn, _ = server.accept()
+    with conn, (state / 'commands').open('wb') as commands:
+        while data := conn.recv(4096):
+            commands.write(data)
+""")
+    qemu.chmod(0o755)
+    script = (
+        'set -euo pipefail\nstate="$1"; timeout_s=10\n'
+        + function("cleanup")
+        + function("boot_start")
+        + function("type_keys")
+        + f'qemu=({shlex.quote(str(qemu))}); trap cleanup EXIT\n'
+        + 'boot_start 2-install -nic none\n'
+        + 'printf "%s\\n%s\\n" "${monitor_path}" "${qemu_pid}" > "${state}/identity"\n'
+        + 'for ((n=0; n<100; n++)); do [ ! -f "${state}/ready" ] || break; sleep 0.02; done\n'
+        + 'test -f "${state}/ready"\n'
+        + ('exit 7\n' if abort else 'type_keys 2-install $\'a\\n\'\nwait "${qemu_pid}"\n')
+    )
+    result = subprocess.run(
+        ["bash", "-c", script, "monitor", str(state)],
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == (7 if abort else 0), result.stderr
+    monitor, pid = (state / "identity").read_text().splitlines()
+    args = json.loads((state / "qemu-args.json").read_text())
+    assert args.count("-monitor") == 1
+    assert "-S" not in args
+    assert len(monitor.encode()) < 108
+    assert args[args.index("-monitor") + 1] == f"unix:{monitor},server=on,wait=off"
+    assert not Path(monitor).parent.exists(), "socket directory leaked"
+    assert not Path(f"/proc/{pid}").exists(), "guest leaked"
+    if not abort:
+        commands = (state / "commands").read_text()
+        assert "sendkey a" in commands
+        assert "sendkey ret" in commands
+
+
+def test_install_stays_in_script_with_native_postconditions(tmp_path: Path) -> None:
+    assert "DOGFOOD_CONSOLE_DRIVER" not in TEXT
+    assert "run_console_driver" not in TEXT
+    install = function("console_install")
+    assert install.count('check_console_install "${name}"') == 1
+    assert 'type_keys "${name}"' in install
+    assert "mcopy -o" in TEXT
+    (tmp_path / "2-install.ttyS1.log").write_text("")
+    script = (
+        'state="$1"; target_dev=/dev/disk/by-id/virtio-bluefin-target\n'
+        'fail() { echo "$*" >&2; exit 1; }\n'
+        'check_done_screen() { echo "unexpected done check"; }\n'
+        + function("check_console_install")
+        + 'check_console_install 2-install\n'
+    )
+    result = subprocess.run(["bash", "-c", script, "probes", str(tmp_path)], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "expected the ESP and usr slot A" in result.stderr
+    assert "unexpected done check" not in result.stdout
+
+
+def test_console_frames_expose_geometry_without_changing_cursor_field() -> None:
+    assert 'read -r rows cols x y < <(od -An -tu1 -N4 /dev/vcsa)' in TEXT
+    assert 'screen="rows ${rows} cols ${cols} x ${x} cursor ${y}' in TEXT
+    assert 'printf \'=== console %s printk=%s mute=%s noise=%s\\n\'' in TEXT
+
+
+class _MenuMonitor:
+    """A stand-in QEMU monitor in front of a four-entry systemd-boot menu:
+    sendkey moves the highlight, screendump writes the screen. With
+    <countdown>, the keys never stop the timeout, so every screen differs."""
+
+    def __init__(self, path: Path, countdown: bool = False) -> None:
+        self.commands: list[str] = []
+        self.highlight = 0
+        self.dumps = 0
+        self.countdown = countdown
+        self._srv = socket.socket(socket.AF_UNIX)
+        self._srv.bind(str(path))
+        self._srv.listen(4)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            with conn, conn.makefile("r") as lines:
+                for line in lines:
+                    self._run(line.strip())
+
+    def _run(self, command: str) -> None:
+        self.commands.append(command)
+        verb, _, arg = command.partition(" ")
+        if verb == "sendkey":
+            moves = {"home": 0, "end": 3, "down": min(self.highlight + 1, 3), "up": max(self.highlight - 1, 0)}
+            self.highlight = moves.get(arg, self.highlight)
+        elif verb == "screendump":
+            self.dumps += 1
+            tick = self.dumps if self.countdown else 0
+            Path(arg).write_text(f"P3 highlight={self.highlight} tick={tick}\n")
+
+    def close(self) -> None:
+        self._srv.close()
+
+
+def run_boot_menu(tmp_path: Path, entry: int, countdown: bool = False,
+                  menu: str = "Boot in 3 s.\nBluefin Server 0.1\nBluefin Home Server\n"
+                              "Homelab: control plane\nHomelab: node\n") -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
+    (tmp_path / "2-install.ttyS0").write_text(menu)
+    monitor = _MenuMonitor(tmp_path / "m.mon", countdown)
+    script = (
+        'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("monitor_send") + function("menu_capture") + function("boot_menu")
+        + 'sleep 60 & qemu_pid=$!; trap \'kill "${qemu_pid}"\' EXIT\n'
+        + f'boot_menu 2-install {entry}\n'
+    )
+    try:
+        result = subprocess.run(["bash", "-c", script, "menu", str(tmp_path), str(tmp_path / "m.mon")],
+                                capture_output=True, text=True, timeout=60)
+    finally:
+        monitor.close()
+    return result, monitor
+
+
+def test_boot_menu_stops_the_countdown_and_picks_the_entry(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 1)
+    assert result.returncode == 0, result.stderr
+    keys = [c.removeprefix("sendkey ") for c in monitor.commands if c.startswith("sendkey ")]
+    assert keys == ["end", "end", "home", "down", "ret"]
+    assert monitor.highlight == 1
+    assert [c.split("/")[-1] for c in monitor.commands if c.startswith("screendump ")] == [
+        f"2-install.boot-menu-{step}.ppm" for step in ("stopped", "held", "selected")]
+    assert "PROBE boot-menu entry=1 keys=end,end,home,down,ret" in result.stdout
+    # Console runs boot the stock stick; only unattended runs edit a copy.
+    assert 'if [ "${install_mode}" = unattended ]; then\n    cp --reflink=auto' in TEXT
+
+
+def test_boot_menu_fails_when_the_countdown_keeps_running(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 0, countdown=True)
+    assert result.returncode != 0
+    assert "did not stop its countdown" in result.stderr
+    assert "sendkey ret" not in monitor.commands
+
+
+def test_boot_menu_fails_without_the_installer_profiles(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 0, menu="Boot in 3 s.\nBluefin Server 0.1\n")
+    assert result.returncode != 0
+    assert "does not offer 'Bluefin Home Server'" in result.stderr
+    assert "sendkey ret" not in monitor.commands
