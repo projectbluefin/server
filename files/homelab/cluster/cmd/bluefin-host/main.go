@@ -25,6 +25,7 @@ import (
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sysextfetch"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatepending"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatestatus"
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatetesting"
 )
 
 type command func(h *sys.Host, args []string) int
@@ -36,7 +37,7 @@ var cLocale = map[string]bool{
 	"boot-deadline": true, "boot-origin": true, "diskless-update-check": true,
 	"firstboot-credentials": true, "hostname": true, "reboot-lock": true,
 	"sysext-fetch": true, "sysext-modules": true, "update-pending": true,
-	"update-status": true, "kured-flag": true,
+	"update-status": true, "update-testing": true, "kured-flag": true,
 }
 
 // helpers are installed as /usr/libexec/bluefin-<name> symlinks.
@@ -62,6 +63,7 @@ var units = map[string]command{
 	"kube-interlock":    kube.Interlock,
 	"kured-flag":        updatepending.KuredFlag,
 	"mask-uki-transfer": diskless.MaskUKITransfer,
+	"update-testing":    updatetesting.Main,
 }
 
 func helper(name string) (command, bool) {

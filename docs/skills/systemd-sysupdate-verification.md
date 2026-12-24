@@ -185,6 +185,14 @@ systemd-sysupdate check-new                 # prints a newer version, if any
 systemctl start systemd-sysupdate.service   # check (and stage) now
 ```
 
+To pull a single `testing` pre-release on demand without leaving persistent
+overrides under `/etc`, run `sudo bluefin-host update-testing [v<ver>]`. Enable
+any optional sysext features beforehand so they update in lock-step; the OS
+automatically resumes `stable` once a newer Tuesday `stable` release ships.
+The command also updates the k0s and NVIDIA Container Toolkit components when
+their `.raw` image is present. The timer never updates those; for k0s, follow
+the controller-first order in [k0s-sysext-ops.md](k0s-sysext-ops.md).
+
 `scripts/dogfood-installer.sh <dir> <next-dir>` (`just dogfood-installer
 NEXT=<next-dir>`, and CI's boot test outside releases) holds this contract
 for a stick install: the timers are on, the keyring is the image's, an
