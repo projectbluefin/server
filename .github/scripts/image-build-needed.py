@@ -53,6 +53,7 @@ SKIP_FILES = frozenset(
         ".github/workflows/promote-stable.yml",
         ".github/workflows/prow.yml",
         ".github/workflows/reproducibility.yml",
+        ".github/workflows/scorecard.yml",
         ".github/workflows/unit-tests.yml",
         ".github/workflows/track-binaries.yml",
         ".github/workflows/track-junctions.yml",
