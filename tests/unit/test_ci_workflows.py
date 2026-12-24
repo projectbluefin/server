@@ -402,6 +402,88 @@ def test_nightly_status_script(tmp_path: Path, failed: str, open_issue: str, exp
         assert len(calls) == 2 and calls[1].startswith(expected), calls
 
 
+FAKE_GH_JQ = """#!/usr/bin/env bash
+args="$*"
+printf '%s\\n' "${args//$'\\n'/ }" >> "${GH_LOG}"
+if [ "$1 $2" = "issue list" ]; then
+  jq_expr=""
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "--jq" ]; then
+      jq_expr="$2"
+      shift 2
+      continue
+    fi
+    shift
+  done
+  jq -r "${jq_expr}" <<<"${GH_ISSUES_JSON}"
+fi
+"""
+
+
+@pytest.mark.parametrize(
+    ("failed", "issues", "expected"),
+    [
+        # A squatted user-authored or null-authored issue must not prevent opening the bot's own issue.
+        (
+            "true",
+            [
+                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
+                {"number": 11, "title": "Nightly build failing", "author": None},
+            ],
+            "issue create --title Nightly build failing",
+        ),
+        # A passing run must not close a user-authored issue with the same title.
+        (
+            "false",
+            [{"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}}],
+            None,
+        ),
+        # When both a squatted user issue and a bot-authored issue are open, comment on the bot's issue.
+        (
+            "true",
+            [
+                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
+                {"number": 42, "title": "Nightly build failing", "author": {"login": "app/github-actions"}},
+            ],
+            "issue comment 42 --body Failed again: https://run",
+        ),
+        # On recovery, close only the bot-authored issue.
+        (
+            "false",
+            [
+                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
+                {"number": 42, "title": "Nightly build failing", "author": {"login": "app/github-actions"}},
+            ],
+            "issue close 42 --comment The nightly build of main passes again: https://run",
+        ),
+    ],
+)
+def test_tracking_issue_ignores_non_bot_authors(
+    tmp_path: Path, failed: str, issues: list[dict[str, object]], expected: str | None
+) -> None:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    gh = bindir / "gh"
+    gh.write_text(FAKE_GH_JQ)
+    gh.chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "GH_LOG": str(log),
+        "GH_ISSUES_JSON": json.dumps(issues),
+        "FAILED": failed,
+        "RUN_URL": "https://run",
+    }
+    subprocess.run(["bash", "-c", NIGHTLY["steps"][1]["run"]], env=env, check=True, cwd=ROOT)
+    calls = log.read_text().splitlines()
+    assert "--json number,title,author" in calls[0], calls[0]
+    if expected is None:
+        assert calls[1:] == [], calls
+    else:
+        assert len(calls) == 2 and calls[1].startswith(expected), calls
+
+
 def test_track_binaries_apply_step_carries_the_read_only_token() -> None:
     # The commit-pin lookup (NVIDIA Container Toolkit) queries api.github.com
     # during apply; without GITHUB_TOKEN it runs anonymous, and a shared

@@ -476,10 +476,14 @@ cmd_promote_candidate() {
 
     if [ "${force}" = 0 ]; then
         local issues blocker
-        issues="$(gh issue list --repo "${repo}" --state open --limit 100 --json title,labels)" \
+        # Anyone can open an issue with any title on a public repository, so
+        # the title only counts when tracking-issue.sh opened it with the
+        # workflow's GITHUB_TOKEN. Labels need triage rights already.
+        issues="$(gh issue list --repo "${repo}" --state open --limit 100 --json title,labels,author)" \
             || die "cannot list open issues of ${repo}"
         blocker="$(jq -r '
-            [ .[] | select(.title == "Nightly build failing" or any(.labels[]?; .name == "promotion-hold")) | .title ]
+            [ .[] | select((.title == "Nightly build failing" and .author.login == "app/github-actions")
+                           or any(.labels[]?; .name == "promotion-hold")) | .title ]
             | first // empty
         ' <<<"${issues}")"
         if [ -n "${blocker}" ]; then

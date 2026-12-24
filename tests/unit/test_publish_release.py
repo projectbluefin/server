@@ -826,6 +826,63 @@ def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
     assert out.read_text() == "promote=false\n"
 
 
+def test_promote_candidate_nightly_hold_requires_workflow_author(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "gh.calls"
+    out = tmp_path / "output"
+    releases = json.dumps([
+        {"tagName": "v26.12.100", "isPrerelease": True, "publishedAt": "2026-12-20T21:00:00Z"},
+        {"tagName": "v26.12.90", "isPrerelease": False, "publishedAt": "2026-12-15T09:00:00Z"},
+    ])
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "gh $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        '  "issue list") echo "${FAKE_ISSUES}" ;;\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "${FAKE_RELEASES}"; fi ;;\n'
+        'esac\n'
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "GH_REPO": "projectbluefin/server",
+        "FAKE_RELEASES": releases,
+        "NOW_EPOCH": "1798059600",
+        "GITHUB_OUTPUT": str(out),
+    }
+
+    cases = [
+        # Genuine workflow-opened tracking issue holds promotion.
+        ({"title": "Nightly build failing", "labels": [], "author": {"login": "app/github-actions"}}, True),
+        # Any other user opening the same title cannot pause promotion.
+        ({"title": "Nightly build failing", "labels": [], "author": {"login": "someone"}}, False),
+        # Deleted/null author also does not hold promotion.
+        ({"title": "Nightly build failing", "labels": [], "author": None}, False),
+        # Triager-applied promotion-hold label still holds regardless of author.
+        ({"title": "Nightly build failing", "labels": [{"name": "promotion-hold"}], "author": {"login": "someone"}}, True),
+    ]
+    for issue, held in cases:
+        out.write_text("")
+        calls.write_text("")
+        env["FAKE_ISSUES"] = json.dumps([issue])
+        res = subprocess.run(
+            ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        assert "--json title,labels,author" in calls.read_text()
+        if held:
+            assert out.read_text() == "promote=false\n", (issue, out.read_text())
+        else:
+            assert "promote=true\n" in out.read_text(), (issue, out.read_text())
+            assert "version=26.12.100\n" in out.read_text(), (issue, out.read_text())
+
+
 def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
