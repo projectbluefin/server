@@ -21,6 +21,9 @@
 #                              unit that retries (Restart=on-failure) may fail once while
 #                              the node comes up. The probe's own failed=0 still has to
 #                              hold at the end, so a unit that never recovers fails the run.
+#   DOGFOOD_MAX_BOOT_FAILURES=<n>  --check stops early after <n> "BOOT FAILED"
+#                                  summaries (default 2; 0 disables, e.g. for
+#                                  boot-counted rollback tests that allow 3 tries)
 #   DOGFOOD_IGNITION=<file>    pass an Ignition config as the ignition.config credential
 #   DOGFOOD_CREDS=<dir>        pass every file in <dir> as a system credential named after it
 #   DOGFOOD_STATE_DISK=<file>  attach a persistent second disk (/dev/vdb), created if missing
@@ -313,10 +316,12 @@ probe_done() { grep -aq 'PROBE failed=' "${probe_log}" 2>/dev/null; }
 # that does not depend on timing, such as a refused download, fails every
 # attempt the same way, so waiting out --check's deadline only delays the
 # failure by minutes to hours. Two summaries mean the retry failed too.
+max_boot_failures="${DOGFOOD_MAX_BOOT_FAILURES:-2}"
 boot_failed() {
+    [ "${max_boot_failures}" -gt 0 ] || return 1
     local n
     n="$(grep -ac 'BOOT FAILED' "${work}/serial.log" 2>/dev/null || true)"
-    [ "${n:-0}" -ge 2 ]
+    [ "${n:-0}" -ge "${max_boot_failures}" ]
 }
 # Console output interleaves CSI, OSC and DCS escape sequences, sometimes in the
 # middle of a line (the initrd's failure summary writes to the console while
@@ -376,7 +381,11 @@ if [ -n "${refusal}" ]; then
 fi
 
 if ! probe_done && boot_failed; then
-    echo "FAIL: the boot failed twice, so the node is retrying a failure that does not go away (serial log: ${dir}/dogfood-serial.log)" >&2
+    if [ "${max_boot_failures}" = 2 ]; then
+        echo "FAIL: the boot failed twice, so the node is retrying a failure that does not go away (serial log: ${dir}/dogfood-serial.log)" >&2
+    else
+        echo "FAIL: the boot failed ${max_boot_failures} times, so the node is retrying a failure that does not go away (serial log: ${dir}/dogfood-serial.log)" >&2
+    fi
     tail -n 40 "${dir}/dogfood-serial.log" >&2
     exit 1
 fi

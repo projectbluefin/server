@@ -141,3 +141,30 @@ def test_allowing_one_unit_does_not_hide_another(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "Some Other Unit" in result.stderr
+
+
+def test_boot_failure_limit_can_be_raised_for_rollback_tries(tmp_path: Path) -> None:
+    three = tmp_path / "three"
+    three.mkdir()
+    passed, _ = run(three, SUMMARY * 3, GOOD_PROBE + "PROBE failed=0 \\n", DOGFOOD_MAX_BOOT_FAILURES="4")
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    assert "PASS" in passed.stdout
+
+    four = tmp_path / "four"
+    four.mkdir()
+    failed, seconds = run(four, SUMMARY * 4, "", DOGFOOD_MAX_BOOT_FAILURES="4")
+    assert failed.returncode == 1
+    assert "the boot failed 4 times" in failed.stderr
+    assert "boot probe did not report" not in failed.stderr
+    assert seconds < 30, f"waited {seconds:.0f}s of a 60 s deadline"
+
+
+def test_boot_failure_limit_can_be_disabled_with_zero(tmp_path: Path) -> None:
+    result, _ = run(tmp_path, SUMMARY * 3, GOOD_PROBE + "PROBE failed=0 \\n", DOGFOOD_MAX_BOOT_FAILURES="0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PASS" in result.stdout
+
+
+def test_dogfood_install_rollback_step_allows_three_boot_tries() -> None:
+    install_script = (ROOT / "scripts" / "dogfood-install.sh").read_text(encoding="utf-8")
+    assert "DOGFOOD_MAX_BOOT_FAILURES=4" in install_script

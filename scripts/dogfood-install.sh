@@ -253,7 +253,7 @@ grep -q "PROBE corrupted=${bad_ver}" "${state}/5-break.log"
 echo "==> 6/6 boot: ${bad_ver} must fail its tries and fall back to ${new_ver}"
 # In unit mode the broken boots log [FAILED] for the deliberately failed unit,
 # so the fallback boot is judged by its own probe below.
-DOGFOOD_TIMEOUT="${DOGFOOD_ROLLBACK_TIMEOUT:-1800}" DOGFOOD_BOOT=disk run "${broken}" "${state}/rollback.probe" \
+DOGFOOD_MAX_BOOT_FAILURES=4 DOGFOOD_TIMEOUT="${DOGFOOD_ROLLBACK_TIMEOUT:-1800}" DOGFOOD_BOOT=disk run "${broken}" "${state}/rollback.probe" \
     | tee "${state}/6-rollback.log" || [ "${mode}" = unit ]
 grep -q "PROBE os=bluefin-server ${new_ver}" "${state}/6-rollback.log"
 grep -q "bluefin-server-${bad_ver}+0-3.efi" "${state}/6-rollback.log"
