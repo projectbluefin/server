@@ -145,3 +145,49 @@ def test_podman_user_generator_stdout_mode_propagates_quadlet_failure(tmp_path: 
     )
     assert result.returncode == 3
     assert "ExecStart=-/usr/lib/bluefin/podman/podman run --rm alpine" in result.stdout
+
+
+def test_podman_user_generator_works_without_findutils_and_preserves_symlinks(tmp_path: Path):
+    import shutil
+
+    fake_quadlet = tmp_path / "quadlet"
+    mkdir_bin = shutil.which("mkdir")
+    ln_bin = shutil.which("ln")
+    assert mkdir_bin is not None and ln_bin is not None
+    fake_quadlet.write_text(
+        f"""#!/bin/sh
+set -eu
+[ "$1" = "-user" ]
+out="$2"
+printf '%s\\n' '[Service]' 'ExecStart=/usr/bin/podman run --rm alpine' 'ExecStop=/usr/bin/podman stop -t 10 demo' > "$out/demo.service"
+"{mkdir_bin}" -p "$out/default.target.wants"
+"{ln_bin}" -s ../demo.service "$out/default.target.wants/demo.service"
+""",
+        encoding="utf-8",
+    )
+    fake_quadlet.chmod(0o755)
+
+    # Minimal PATH without find or awk, matching base /usr.
+    min_bin = tmp_path / "min-bin"
+    min_bin.mkdir()
+    for tool in ("sh", "sed", "mktemp", "rm"):
+        src = shutil.which(tool)
+        assert src is not None, f"missing host tool {tool}"
+        (min_bin / tool).symlink_to(src)
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    env = {"PATH": str(min_bin), "BLUEFIN_PODMAN_QUADLET": str(fake_quadlet)}
+    result = subprocess.run(
+        [str(min_bin / "sh"), str(PODMAN_FILES / "podman-user-generator"), str(out_dir)],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    generated = (out_dir / "demo.service").read_text(encoding="utf-8")
+    assert "/usr/bin/podman" not in generated
+    assert "ExecStart=/usr/lib/bluefin/podman/podman run --rm alpine" in generated
+    assert "ExecStop=/usr/lib/bluefin/podman/podman stop -t 10 demo" in generated
+    assert (out_dir / "default.target.wants" / "demo.service").is_symlink()
+

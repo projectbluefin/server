@@ -8,8 +8,13 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
     # units; rewrite those before propagating its failure.
     rc=0
     "$quadlet" -user "$@" || rc=$?
-    find "$out_dir" -maxdepth 2 -type f -exec \
-        sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' {} +
+    find_rc=0
+    for f in "$out_dir"/* "$out_dir"/*/*; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+            sed -i -E 's#^(Exec(Start|StartPre|StartPost|Stop|StopPost|Reload)=[-@:+!]*)/usr/bin/podman([[:space:]]|$)#\1'"$podman"'\3#' "$f" || find_rc=$?
+        fi
+    done
+    [ "$rc" -ne 0 ] || rc="$find_rc"
     exit "$rc"
 else
     # POSIX sh has no pipefail, so capture Quadlet's status before rewriting
