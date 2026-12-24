@@ -825,6 +825,19 @@ def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
     assert res.returncode == 0, res.stderr
     assert out.read_text() == "promote=false\n"
 
+    # The nightly tracking issue holds promotion only when the workflow opened it.
+    for login, held in (("app/github-actions", True), ("someone", False)):
+        out.write_text("")
+        env["FAKE_ISSUES"] = json.dumps(
+            [{"title": "Nightly build failing", "labels": [], "author": {"login": login}}]
+        )
+        res = subprocess.run(
+            ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        assert (out.read_text() == "promote=false\n") is held, (login, out.read_text())
+
 
 def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
