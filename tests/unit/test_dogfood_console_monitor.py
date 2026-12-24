@@ -104,10 +104,12 @@ def test_console_frames_expose_geometry_without_changing_cursor_field() -> None:
 class _MenuMonitor:
     """A stand-in QEMU monitor in front of a four-entry systemd-boot menu:
     sendkey moves the highlight, screendump writes the screen. With
-    <countdown>, the keys never stop the timeout, so every screen differs."""
+    <countdown>, the keys never stop the timeout, so every screen differs.
+    Without <dump>, screendump writes nothing."""
 
-    def __init__(self, path: Path, countdown: bool = False) -> None:
+    def __init__(self, path: Path, countdown: bool = False, dump: bool = True) -> None:
         self.commands: list[str] = []
+        self.dump = dump
         self.highlight = 0
         self.dumps = 0
         self.countdown = countdown
@@ -132,7 +134,7 @@ class _MenuMonitor:
         if verb == "sendkey":
             moves = {"home": 0, "end": 3, "down": min(self.highlight + 1, 3), "up": max(self.highlight - 1, 0)}
             self.highlight = moves.get(arg, self.highlight)
-        elif verb == "screendump":
+        elif verb == "screendump" and self.dump:
             self.dumps += 1
             tick = self.dumps if self.countdown else 0
             Path(arg).write_text(f"P3 highlight={self.highlight} tick={tick}\n")
@@ -149,7 +151,8 @@ def run_boot_menu(tmp_path: Path, entry: int, countdown: bool = False,
     script = (
         'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
         'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
-        + function("monitor_send") + function("menu_capture") + function("boot_menu")
+        + function("monitor_send") + function("framebuffer_capture") + function("menu_capture")
+        + function("boot_menu")
         + 'sleep 60 & qemu_pid=$!; trap \'kill "${qemu_pid}"\' EXIT\n'
         + f'boot_menu 2-install {entry}\n'
     )
@@ -186,3 +189,63 @@ def test_boot_menu_fails_without_the_installer_profiles(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "does not offer 'Bluefin Home Server'" in result.stderr
     assert "sendkey ret" not in monitor.commands
+
+
+# Each installer screen a person answers, the call that holds it on screen,
+# and the picture taken before the answer is typed (#876).
+SCREENS = {
+    "console_install": [
+        ("hold_console \"${name}\" disk ", "disk-question", "type_keys \"${name}\" $'9\\n'"),
+        ("hold_console \"${name}\" summary ", "install-summary", "type_keys \"${name}\" $'yes\\n'"),
+        ("hold_console \"${name}\" \"done\" ", "install-done", "boot_wait \"${name}\" ''"),
+    ],
+    "diskless_console_install": [
+        ("'Please enter target disk device:", "diskless-install", "type_keys \"${name}\" $'\\x15'\"${n}\""),
+        ("'yes' to confirm the choices above", "diskless-summary", "type_keys \"${name}\" $'\\x15yes\\n'"),
+    ],
+    "console_first_boot": [
+        ("'new root password' \"${timeout_s}\"", "root-password", "type_keys \"${name}\" $'\\n'"),
+        ('> "${log}.login-screen.log"', "login-prompt", 'type_keys "${name}" "${user}"'),
+        ("uid=[0-9]+", "first-login", "boot_wait \"${name}\""),
+    ],
+}
+
+
+@pytest.mark.parametrize("func", sorted(SCREENS))
+def test_each_installer_screen_is_pictured_while_it_waits(func: str) -> None:
+    body = function(func)
+    for held, step, answer in SCREENS[func]:
+        call = f'screen_capture "${{name}}" {step}\n'
+        assert body.count(call) == 1, f"{func}: no picture of {step}"
+        at = body.index(call)
+        assert body.index(held) < at < body.index(answer, body.index(held)), f"{func}: {step} pictured off its screen"
+
+
+def run_screen_capture(tmp_path: Path, step: str, dump: bool = True) -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
+    monitor = _MenuMonitor(tmp_path / "m.mon", dump=dump)
+    script = (
+        'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("monitor_send") + function("framebuffer_capture") + function("screen_capture")
+        + f'screen_capture 2-install {step}\n'
+    )
+    try:
+        result = subprocess.run(["bash", "-c", script, "screen", str(tmp_path), str(tmp_path / "m.mon")],
+                                capture_output=True, text=True, timeout=60)
+    finally:
+        monitor.close()
+    return result, monitor
+
+
+def test_screen_capture_writes_a_stable_file_name(tmp_path: Path) -> None:
+    result, monitor = run_screen_capture(tmp_path, "disk-question")
+    assert result.returncode == 0, result.stderr
+    assert monitor.commands == [f"screendump {tmp_path}/2-install.screen-disk-question.ppm"]
+    assert (tmp_path / "2-install.screen-disk-question.ppm").stat().st_size > 0
+
+
+def test_screen_capture_fails_without_a_screendump(tmp_path: Path) -> None:
+    result, monitor = run_screen_capture(tmp_path, "install-done", dump=False)
+    assert result.returncode != 0
+    assert "no screendump of the screen (install-done)" in result.stderr
+    assert not (tmp_path / "2-install.screen-install-done.ppm").exists()
