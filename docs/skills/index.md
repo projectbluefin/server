@@ -40,6 +40,10 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 | [`merge-queue.md`](merge-queue.md) | Adding, renaming or removing a gating CI job, the merge queue ruleset, a stuck merge group | Merge queue settings, required checks, and how Prow and bots enqueue. |
 | [`nvidia-sysext.md`](nvidia-sysext.md) | Adding, bumping, or debugging an NVIDIA driver (open kernel modules) or Container Toolkit (CDI) sysext | Flavours and adding one, open-modules-only (Turing+) policy, driver and toolkit bumps, CDI and GPU Operator values. |
 | [`secure-boot-keys.md`](secure-boot-keys.md) | Rotating signing keys, setting up CI secrets, debugging signature verification, shim and shim-review | Key inventory, `gen-dev-keys`, CI secrets, rotation, and the shim vendor certificate. |
+| [`server-reviewer-cluster.md`](server-reviewer-cluster.md) | Running `server-reviewer` KVM checks on a Bluefin Server lab cluster | Self-hosting `lab-runner` workflow, `bst-build-re`, base-OS gotchas, and merge-queue CLI. |
+| [`server-reviewer-matrix.md`](server-reviewer-matrix.md) | Assigning Blast class, choosing live KVM probes, or formatting PR proof | 5-layer SRE test pyramid, full Class A scenarios, and PR comment proof template. |
+| [`server-reviewer-two-axis.md`](server-reviewer-two-axis.md) | Running parallel Standards and Spec review during Gate 2 | Two-axis sub-agent prompts, base-OS binary audit, and 12 Fowler code smells. |
+| [`server-reviewer.md`](server-reviewer.md) | Reviewing, SRE-testing, fixing, and landing `projectbluefin/server` PRs | Decoupled 7-gate maintainer review workflow into `main` (`testing`). |
 | [`skill-improvement.md`](skill-improvement.md) | Adding, splitting, or refactoring skills | Meta-skill that owns the documentation loop. |
 | [`system-containers.md`](system-containers.md) | Running `systemd-nspawn` toolboxes | System container operation with `machinectl`. |
 | [`homebrew-seed.md`](homebrew-seed.md) | Homebrew in the base image | Seed archive, pins, first-boot extraction. |

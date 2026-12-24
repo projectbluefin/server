@@ -83,6 +83,7 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 | Update the FSDK pin / versioning | [`docs/skills/bump-fsdk-version.md`](docs/skills/bump-fsdk-version.md) |
 | CI workflows, action SHA pinning | [`docs/skills/ci-tooling.md`](docs/skills/ci-tooling.md) |
 | Merge queue, required checks, adding or renaming a gating CI job | [`docs/skills/merge-queue.md`](docs/skills/merge-queue.md) |
+| Review, SRE-test, fix, and land server PRs on a maintainer cluster | [`docs/skills/server-reviewer.md`](docs/skills/server-reviewer.md) |
 | Release signing / sysupdate trust | [`docs/skills/systemd-sysupdate-verification.md`](docs/skills/systemd-sysupdate-verification.md) |
 | Secure Boot / module / signing key inventory, rotation, CI secrets | [`docs/skills/secure-boot-keys.md`](docs/skills/secure-boot-keys.md) |
 | Node access (root / SSH) and credential sealing with TPM2 | [`docs/skills/tpm2-credential-sealing.md`](docs/skills/tpm2-credential-sealing.md) |
