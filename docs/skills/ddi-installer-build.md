@@ -65,7 +65,7 @@ Key environment variables:
 - `DOGFOOD_INSTALL=diskless-console` — interactive tty1 diskless install.
 - `DOGFOOD_PROFILE=home-server` — USB installer Home Server profile check.
 
-Installer screendumps capture the boot menu (`<boot>.boot-menu-{stopped,held,selected}.png`) and each interactive prompt (`<boot>.screen-<step>.png`: `disk-question`, `install-summary`, `install-done`, `root-password`, `login-prompt`, `first-login`, `diskless-install`, `diskless-summary`). A missing screendump fails the run.
+Installer screendumps capture the boot menu (`<boot>.boot-menu-{stopped,held,selected}.png`) and each interactive prompt (`<boot>.screen-<step>.png`: `home-server-options` for Home Server, `disk-question`, `install-summary`, `install-done`, `root-password`, `login-prompt`, `first-login`, `diskless-install`, `diskless-summary`). A missing screendump fails the run.
 
 ## Reproducible Builds
 

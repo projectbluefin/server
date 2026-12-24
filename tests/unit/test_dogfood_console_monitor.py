@@ -201,6 +201,8 @@ def test_boot_menu_fails_without_the_installer_profiles(tmp_path: Path) -> None:
 # and the picture taken before the answer is typed (#876).
 SCREENS = {
     "console_install": [
+        ('wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"',
+         "home-server-options", "type_keys \"${name}\" $'\\n'"),
         ("hold_console \"${name}\" disk ", "disk-question", "type_keys \"${name}\" $'9\\n'"),
         ("hold_console \"${name}\" summary ", "install-summary", "type_keys \"${name}\" $'yes\\n'"),
         ("hold_console \"${name}\" \"done\" ", "install-done", "boot_wait \"${name}\" ''"),

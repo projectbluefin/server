@@ -43,6 +43,7 @@
 #      restart; the other disk stays untouched. Each of these screens is
 #      also a screendump while it waits for its answer (#876):
 #      <name>.screen-{disk-question,install-summary,install-done}.png
+#      (plus home-server-options for DOGFOOD_PROFILE=home-server)
 #   3. the first boot asks for a root password on tty1: an empty answer is
 #      refused and asked again, then a password typed twice; the tty1 login
 #      banner shows the hostname and IP address, a wrong password is refused,
@@ -896,6 +897,7 @@ FAILURE
     if [ "${profile}" = home-server ]; then
         for option in 'Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster'; do
             wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"
+            screen_capture "${name}" home-server-options
             type_keys "${name}" $'\n'
         done
     fi
