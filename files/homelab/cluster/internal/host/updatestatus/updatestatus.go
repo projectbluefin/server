@@ -91,7 +91,8 @@ func failure(h *sys.Host, journalctl, invocation, result string) string {
 // Main is bluefin-update-status. Test overrides: BLUEFIN_SYSTEMCTL,
 // BLUEFIN_JOURNALCTL, BLUEFIN_OS_RELEASE, BLUEFIN_BOOT_PATH,
 // BLUEFIN_UPDATE_STATE_DIR, BLUEFIN_ISSUE_FILE, BLUEFIN_MOTD_FILE,
-// BLUEFIN_AGETTY.
+// BLUEFIN_AGETTY, BLUEFIN_SYSUPDATE_ETC_DIR, BLUEFIN_SYSUPDATE_LIB_DIRS,
+// BLUEFIN_SYSUPDATE_BLOCKED_FILE.
 func Main(h *sys.Host, _ []string) int {
 	systemctl := h.Env("BLUEFIN_SYSTEMCTL", "systemctl")
 	journalctl := h.Env("BLUEFIN_JOURNALCTL", "journalctl")
@@ -100,6 +101,9 @@ func Main(h *sys.Host, _ []string) int {
 	issue := h.Env("BLUEFIN_ISSUE_FILE", "/run/issue.d/40-bluefin-update.issue")
 	motd := h.Env("BLUEFIN_MOTD_FILE", "/run/motd")
 	agetty := h.Env("BLUEFIN_AGETTY", "agetty")
+	etcDir := h.Env("BLUEFIN_SYSUPDATE_ETC_DIR", "/etc/sysupdate.d")
+	libDirs := strings.Split(h.Env("BLUEFIN_SYSUPDATE_LIB_DIRS", "/etc/sysupdate.d:/run/sysupdate.d:/usr/local/lib/sysupdate.d:/usr/lib/sysupdate.d"), ":")
+	blockedFile := h.Env("BLUEFIN_SYSUPDATE_BLOCKED_FILE", "/run/bluefin-sysupdate-migrate/blocked")
 
 	s := readState(stateDir + "/state")
 
@@ -187,6 +191,10 @@ func Main(h *sys.Host, _ []string) int {
 	lines := []string{"Bluefin Server " + booted + ", " + updates, "Last update check: " + check}
 	if failing {
 		lines = append(lines, "Last update check FAILED "+when(s.lastError)+": "+s.error, "  journalctl -u "+unit)
+	}
+	if orphans := orphanFeatures(etcDir, libDirs, blockedFile); len(orphans) > 0 {
+		lines = append(lines, "Updates blocked: enabled feature "+strings.Join(orphans, ", ")+" is not in this release's manifest",
+			"  move /etc/sysupdate.d/"+orphans[0]+".feature.d aside, then run: systemctl start systemd-sysupdate.service")
 	}
 	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
 	// agetty expands backslash escapes in issue files.

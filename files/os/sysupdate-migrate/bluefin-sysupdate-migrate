@@ -29,6 +29,7 @@ etc_feature_dir="${SYSUPDATE_ETC_DIR:-/etc/sysupdate.d}"
 # Colon-separated, highest precedence first, like systemd-sysupdate's search path.
 lib_transfer_dirs="${SYSUPDATE_LIB_DIR:-/etc/sysupdate.d:/run/sysupdate.d:/usr/local/lib/sysupdate.d:/usr/lib/sysupdate.d}"
 archive_suffix="${SYSUPDATE_ARCHIVE_SUFFIX:-.disabled}"
+blocked_file="${SYSUPDATE_BLOCKED_FILE:-/run/bluefin-sysupdate-migrate/blocked}"
 fetch_timeout="${SYSUPDATE_FETCH_TIMEOUT:-20}"
 
 # systemd captures ExecStartPre stdout/stderr into the journal, so plain prints
@@ -143,6 +144,9 @@ collect_feature_state() {
 }
 
 main() {
+    mkdir -p "${blocked_file%/*}"
+    : > "$blocked_file"
+
     if [ ! -d "$etc_feature_dir" ]; then
         info "no ${etc_feature_dir} directory; nothing to do"
         return 0
@@ -161,6 +165,7 @@ main() {
         fi
         if [ -e "${dir}${archive_suffix}" ]; then
             warn "feature ${name} already archived as ${name}${archive_suffix}; leaving it in place"
+            printf '%s\n' "$name" >> "$blocked_file"
             continue
         fi
         mv -- "$dir" "${dir}${archive_suffix}"

@@ -35,11 +35,13 @@ func newNode(t *testing.T, ukis ...string) *node {
 		t.Fatal(err)
 	}
 	return &node{dir: dir, env: map[string]string{
-		"BLUEFIN_OS_RELEASE":       filepath.Join(dir, "os-release"),
-		"BLUEFIN_BOOT_PATH":        filepath.Join(dir, "boot"),
-		"BLUEFIN_UPDATE_STATE_DIR": filepath.Join(dir, "state"),
-		"BLUEFIN_ISSUE_FILE":       filepath.Join(dir, "run", "issue.d", "40-bluefin-update.issue"),
-		"BLUEFIN_MOTD_FILE":        filepath.Join(dir, "run", "motd"),
+		"BLUEFIN_OS_RELEASE":         filepath.Join(dir, "os-release"),
+		"BLUEFIN_BOOT_PATH":          filepath.Join(dir, "boot"),
+		"BLUEFIN_UPDATE_STATE_DIR":   filepath.Join(dir, "state"),
+		"BLUEFIN_ISSUE_FILE":         filepath.Join(dir, "run", "issue.d", "40-bluefin-update.issue"),
+		"BLUEFIN_MOTD_FILE":          filepath.Join(dir, "run", "motd"),
+		"BLUEFIN_SYSUPDATE_ETC_DIR":  filepath.Join(dir, "etc-none"),
+		"BLUEFIN_SYSUPDATE_LIB_DIRS": filepath.Join(dir, "lib-none"),
 	}}
 }
 
@@ -196,5 +198,36 @@ func TestMigrate(t *testing.T) {
 				t.Errorf("stamp: %v", err)
 			}
 		})
+	}
+}
+
+func TestOrphanFeature(t *testing.T) {
+	n := newNode(t)
+	etc := filepath.Join(n.dir, "etc")
+	lib := filepath.Join(n.dir, "lib")
+	blocked := filepath.Join(n.dir, "run", "blocked")
+	write := func(p, c string) {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(etc, "homebrew.feature.d", "10.conf"), "[Feature]\nEnabled=true\n")
+	write(filepath.Join(etc, "zfs.feature.d", "10.conf"), "[Feature]\nEnabled=true\n")
+	write(filepath.Join(etc, "off.feature.d", "10.conf"), "[Feature]\nEnabled=false\n")
+	write(filepath.Join(lib, "zfs.transfer"), "[Transfer]\nFeatures=zfs\n")
+	write(blocked, "retired\nhomebrew\n\n")
+	n.env["BLUEFIN_SYSUPDATE_ETC_DIR"] = etc
+	n.env["BLUEFIN_SYSUPDATE_LIB_DIRS"] = lib
+	n.env["BLUEFIN_SYSUPDATE_BLOCKED_FILE"] = blocked
+	n.run(t, sysupdateRun{})
+	got := n.issue(t)
+	if !strings.Contains(got, "Updates blocked: enabled feature homebrew, retired is not in this release's manifest") {
+		t.Errorf("issue %q lacks the merged, deduplicated orphan warning", got)
+	}
+	if strings.Contains(got, "zfs") || strings.Contains(got, "off") {
+		t.Errorf("issue %q names a feature that is provided or disabled", got)
 	}
 }

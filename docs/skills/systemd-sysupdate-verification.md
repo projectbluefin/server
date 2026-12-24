@@ -153,6 +153,13 @@ Last update check FAILED 2026-10-03 20:04 UTC: signature verification failed (Si
   `signature verification failed`; a transfer or HTTP error reads
   `update source unreachable`; the first error the run logged follows in
   parentheses.
+- Then, while an `/etc/sysupdate.d/<feature>.feature.d/` drop-in enables a
+  feature that no local transfer lists in `[Transfer] Features=` or that
+  `bluefin-sysupdate-migrate` could not archive (recorded in
+  `/run/bluefin-sysupdate-migrate/blocked`):
+  `Updates blocked: enabled feature <feature> is not in this release's manifest`
+  and the command to clear it. `bluefin-sysupdate-migrate` normally archives
+  such a drop-in first; the line stays when it could not.
 
 `bluefin-update-status.service` (enabled by `80-bluefin-updates.preset`,
 installed nodes only) writes it at boot, and
