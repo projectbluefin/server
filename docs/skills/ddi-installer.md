@@ -54,6 +54,15 @@ When enabled, netboot and installer ESPs place shim (`bluefin-server/shim.bst`) 
 - `usr` slots are 2 GiB min / 4 GiB max (minimum disk ~9.2 GiB). Never raise `SizeMinBytes=` above 2 GiB or existing disks will fail first-boot repart.
 - On the OS DDI ESP, `oci/bluefin-server-image.bst` rewrites `CopyBlocks=auto` to `/dev/disk/by-loop-ref/rootdisk.raw-part{1,2}` so active sysexts do not break diskless `systemd-sysinstall`.
 
+### From a diskless node
+
+```bash
+systemctl start run-bluefin-boot.mount
+kernel="$(ls /run/bluefin/boot/EFI/Linux/bluefin-server-[0-9]*.efi)"
+systemd-sysinstall --kernel="${kernel}" \
+    --definitions=/run/bluefin/boot/bluefin/repart.d
+```
+
 ## `systemd-sysupdate` Transfers & Helpers
 
 See [updates-operations.md](updates-operations.md) for full automatic-update, rollback deadline, kured/FleetLock interlock, and diskless update-check details.

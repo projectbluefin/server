@@ -78,4 +78,4 @@ nspawn --version
 ## Related Pages
 
 - [System Extensions](index.md) — full sysext matrix and management commands.
-- [System Containers and Homebrew](../system-containers.md) — `machinectl`, `system-container`, and Homebrew seed.
+- [System Containers and Homebrew](../system-containers.md) — `machinectl`, `importctl`, and Homebrew seed.

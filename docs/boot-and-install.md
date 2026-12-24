@@ -30,10 +30,10 @@ Nodes update by rebooting into a newer release. See [Network Boot](network-boot.
 A running diskless node carries the OS DDI partitions and `repart.d` definitions required to install itself onto a local disk using `systemd-sysinstall`:
 
 ```bash
-lsblk -d -o NAME,SIZE,MODEL
-sudo systemd-sysinstall \
-  --definitions=/run/bluefin/boot/bluefin/repart.d \
-  --target=/dev/<disk>
+sudo systemctl start run-bluefin-boot.mount
+kernel="$(ls /run/bluefin/boot/EFI/Linux/bluefin-server-[0-9]*.efi)"
+sudo systemd-sysinstall --kernel="${kernel}" \
+    --definitions=/run/bluefin/boot/bluefin/repart.d
 sudo reboot
 ```
 

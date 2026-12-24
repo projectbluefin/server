@@ -2,29 +2,17 @@
 
 Use `systemd-nspawn` system containers for mutable Linux toolboxes (Debian, Ubuntu, Fedora) without adding packages to the immutable base `/usr`.
 
-## Manage Containers with `machinectl` and `system-container`
+## Manage Containers with `machinectl`
 
-List running containers:
+Use `machinectl` directly to manage system containers:
 
 ```bash
 machinectl list
+sudo machinectl start <name>
+sudo machinectl shell <name>
+sudo machinectl poweroff <name>
+sudo machinectl remove <name>
 ```
-
-Bluefin Server ships the `/usr/bin/system-container` wrapper around `machinectl`:
-
-```bash
-system-container start <name>
-system-container enter <name>
-system-container stop <name>
-system-container reset <name>
-```
-
-| Command | Underlying Action |
-|---|---|
-| `system-container start <name>` | `machinectl start <name>` |
-| `system-container stop <name>` | `machinectl poweroff <name>` |
-| `system-container enter <name>` | `machinectl shell <name>` |
-| `system-container reset <name>` | `machinectl remove <name>` |
 
 To pull a container image directly with `importctl`:
 
