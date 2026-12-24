@@ -60,11 +60,23 @@ port="${DOGFOOD_PORT:-8765}"
 mem="${DOGFOOD_MEM:-4096}"
 timeout_s="${DOGFOOD_TIMEOUT:-600}"
 
-# shellcheck disable=SC2012 # release file names have no odd characters
-esp="$(ls "${dir}"/bluefin-server-netboot_*.esp.raw | tail -n1)"
-ver="${esp##*/bluefin-server-netboot_}"; ver="${ver%.esp.raw}"
-image="bluefin-server_${ver}.raw"
-[ -f "${dir}/${image}" ] || { echo "ERROR: ${dir}/${image} missing" >&2; exit 1; }
+boot="${DOGFOOD_BOOT:-netboot}"
+esp=""
+if [ "${boot}" = disk ]; then
+    # Disk boots never read the netboot ESP or OS DDI, so derive the version
+    # from the disk UKI (trimmed image-broken sets omit the netboot files).
+    # shellcheck disable=SC2012 # release file names have no odd characters
+    uki="$(ls "${dir}"/bluefin-server-[0-9]*.efi 2>/dev/null | tail -n1)"
+    [ -f "${uki}" ] || { echo "ERROR: bluefin-server-<ver>.efi missing in ${dir}" >&2; exit 1; }
+    ver="${uki##*/bluefin-server-}"; ver="${ver%.efi}"
+    image="bluefin-server_${ver}.raw"
+else
+    # shellcheck disable=SC2012 # release file names have no odd characters
+    esp="$(ls "${dir}"/bluefin-server-netboot_*.esp.raw | tail -n1)"
+    ver="${esp##*/bluefin-server-netboot_}"; ver="${ver%.esp.raw}"
+    image="bluefin-server_${ver}.raw"
+    [ -f "${dir}/${image}" ] || { echo "ERROR: ${dir}/${image} missing" >&2; exit 1; }
+fi
 
 # shellcheck source=scripts/dogfood-firmware.sh
 . "$(dirname "${BASH_SOURCE[0]}")/dogfood-firmware.sh"
@@ -96,8 +108,7 @@ cleanup() {
 trap cleanup EXIT
 vars="${DOGFOOD_VARS:-${work}/vars.fd}"
 [ -f "${vars}" ] || cp "${vars_tmpl}" "${vars}"
-cp "${esp}" "${work}/esp.raw"
-boot="${DOGFOOD_BOOT:-netboot}"
+[ -z "${esp}" ] || cp "${esp}" "${work}/esp.raw"
 
 # Serve a symlink farm so per-run extras never land in the artifact directory.
 srv="${work}/srv"

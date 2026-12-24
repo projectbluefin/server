@@ -128,8 +128,15 @@ def test_the_probe_checks_a_signature_for_every_module_the_driver_ships() -> Non
 
 def test_the_probe_only_queries_units_the_sysext_ships() -> None:
     shipped = {path.name for path in SYSEXT_SRC.glob("*.service")}
+    shipped |= {path.name for path in (ROOT / "files/os/systemd/system").glob("nvidia-container-toolkit-*.service")}
     unknown = queried_units() - shipped
-    assert not unknown, f"not shipped by files/nvidia/sysext: {sorted(unknown)}"
+    assert not unknown, f"not shipped by files/nvidia/sysext or os toolkit units: {sorted(unknown)}"
+
+
+def test_the_probe_verifies_the_container_toolkit_sysext() -> None:
+    assert "nvidia-container-toolkit-activate.service" in TEXT
+    assert "nvidia-ctk --version" in TEXT
+    assert "PROBE nvidia-toolkit=merged activate=success ctk=NVIDIA Container Toolkit CLI version ${ctk_ver}" in TEXT
 
 
 @pytest.mark.parametrize(

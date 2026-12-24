@@ -62,7 +62,11 @@ def test_the_matrix_runs_every_bucket() -> None:
     assert JOB["strategy"]["matrix"]["scenario"] == buckets()
     run = next(s for s in JOB["steps"] if "scripts/ci/boot-test.sh" in s.get("run", ""))
     assert run["run"] == 'bash scripts/ci/boot-test.sh "${SCENARIO}"'
-    assert run["env"] == {"RELEASE": "${{ needs.changes.outputs.release }}", "SCENARIO": "${{ matrix.scenario }}"}
+    assert run["env"] == {
+        "RELEASE": "${{ needs.changes.outputs.release }}",
+        "NIGHTLY": "${{ github.event_name == 'schedule' }}",
+        "SCENARIO": "${{ matrix.scenario }}",
+    }
 
 
 def test_qemu_and_ovmf_come_from_the_one_install_script() -> None:
@@ -85,7 +89,21 @@ def test_each_scenario_runs_once_and_its_fixtures_exist(release: bool) -> None:
                 for path in re.findall(r"\btests/fixtures/\S+", word):
                     assert (ROOT / path).is_file(), f"{name}: {path}"
     assert len(names) == len(set(names))
-    assert len(names) == (14 if release else 18)
+    assert len(names) == (16 if release else 20)
+
+
+def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
+    pr = [n for n, _ in scenarios("install", release=False)]
+    rel = [n for n, _ in scenarios("install", release=True)]
+    out = script("--list", "install", release=False, env={"NIGHTLY": "true"})
+    assert out.returncode == 0, out.stderr
+    nightly = [line.split(": ", 1) for line in out.stdout.splitlines()]
+    assert len(pr) == 1
+    assert len(rel) == 1
+    assert len(nightly) == 2
+    assert "DOGFOOD_BROKEN=unit" in nightly[1][1]
+    out_rel = script("--list", "install", release=True, env={"NIGHTLY": "true"})
+    assert "DOGFOOD_BROKEN=unit" not in out_rel.stdout
 
 
 @pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
@@ -198,8 +216,9 @@ def test_a_bucket_runs_its_scenarios_in_order(tmp_path: Path) -> None:
     assert (tmp_path / "calls").read_text().splitlines() == [
         "scripts/dogfood-installer.sh dist/diskless target=prior-install",
         "scripts/dogfood-installer.sh dist/diskless target=foreign-gpt",
+        "scripts/dogfood-installer.sh dist/diskless target=",
     ]
-    assert out.stdout.count("::group::") == out.stdout.count("::endgroup::") == 2
+    assert out.stdout.count("::group::") == out.stdout.count("::endgroup::") == 3
 
 
 def test_a_bucket_stops_at_the_first_failure(tmp_path: Path) -> None:
