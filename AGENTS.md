@@ -91,6 +91,8 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 | Homebrew in the base image | [`docs/skills/homebrew-seed.md`](docs/skills/homebrew-seed.md) |
 | Cut bloat / avoid over-engineering | [`docs/skills/avoid-over-engineering.md`](docs/skills/avoid-over-engineering.md) |
 | Add or refactor skills | [`docs/skills/skill-improvement.md`](docs/skills/skill-improvement.md) |
+| Architecture roadmap and distro comparison | [`docs/skills/architecture-roadmap.md`](docs/skills/architecture-roadmap.md), [`docs/skills/gap-analysis-distros.md`](docs/skills/gap-analysis-distros.md) |
+| Operator documentation (sysadmins) | [`docs/boot-and-install.md`](docs/boot-and-install.md), [`docs/sysexts/index.md`](docs/sysexts/index.md) |
 
 ## Documentation conventions
 

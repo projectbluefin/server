@@ -15,7 +15,7 @@ existing repo convention already does the job.
 ## When to Use
 
 - Running a ponytail-style audit on the repo.
-- Adding a new BuildStack dependency, Justfile recipe, or project variable.
+- Adding a new BuildStream dependency, Justfile recipe, or project variable.
 - Reviewing a PR that introduces new tools, wrappers, or config flags.
 - Refactoring an element or script and wondering what can be deleted.
 

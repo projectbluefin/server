@@ -32,9 +32,7 @@ container; see [homebrew-seed.md](homebrew-seed.md).
 
 ## Operator guide
 
-User-facing setup, host/guest checks and the Ubuntu
-toolbox example live in [System Containers](https://docs.projectbluefin.io/server/system-containers).
-Keep operator procedures there and implementation contracts below.
+User-facing setup, `machinectl`, `importctl`, the `system-container` wrapper, and base-image Homebrew live in [`docs/system-containers.md`](../system-containers.md). The optional `nspawn.org` CLI ships as `elements/oci/nspawn-org-sysext.bst` (`43-nspawn-org.transfer`, enabled by default in `home-server.bu`).
 
 ## Verification
 

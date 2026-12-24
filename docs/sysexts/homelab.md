@@ -1,0 +1,74 @@
+# Homelab Sysexts and Add-ons
+
+The `homelab` sysext automates single- or multi-node Kubernetes clusters using declarative Ignition templates and an ordered manifest applier (`bluefin-homelab-apply.service`).
+
+## Extensions in This Stack
+
+| Extension | Feature | Role |
+|---|---|---|
+| `homelab` | `homelab` | Base manifests, `bluefin-homelab-apply.service`, and `bluefin-cluster-*` mDNS join services. |
+| `argo-workflows` | `argo-workflows` | Argo Workflows add-on (requires `homelab`). |
+| `mcp` | `mcp` | Kubernetes MCP server add-on (requires `homelab`). |
+| `kubestellar` | `kubestellar` | KubeStellar Console (and opt-in full KubeStellar) add-on (requires `homelab`). |
+
+All four are image-locked and bundled on the [Offline USB Installer](../usb-installer.md).
+
+## Templates
+
+Every release publishes Butane (`.bu`) and compiled Ignition (`.ign`) templates for both `kubeadm` and `k0s`:
+
+- `homelab-control-plane.{bu,ign}`
+- `homelab-node.{bu,ign}`
+- `homelab-k0s-control-plane.{bu,ign}`
+- `homelab-k0s-node.{bu,ign}`
+
+Edit the `.bu` template before use (cluster settings, hostnames, SSH keys, optional add-ons) and compile with Butane, or select **Homelab: Control Plane** / **Homelab: Node** directly in the USB installer menu.
+
+## Enable Manually
+
+On an installed node, enable `homelab` and any desired add-ons:
+
+```bash
+sudo updatectl enable --now homelab argo-workflows mcp kubestellar
+sudo systemd-sysext refresh
+```
+
+`bluefin-homelab-apply.service` runs only when `/etc/bluefin/homelab.conf` exists and `HOMELAB_ROLE` is not `node`. It waits for Kubernetes (`kubelet` or `k0scontroller`), applies enabled components in order, skips unset inputs, retries failures, and never deletes existing resources.
+
+## Multi-Node Join Over mDNS
+
+1. On the control plane, `bluefin-cluster-prepare.service` and `bluefin-cluster-serve.service` generate and serve a join bundle protected by a join passphrase printed on `tty1`.
+2. On each worker (`HOMELAB_ROLE=node`), `bluefin-cluster-join.service` discovers the control plane over mDNS and joins with the matching passphrase.
+3. `bluefin-cluster-hosts.timer` refreshes cluster host entries via `bluefin-cluster-hosts.service`.
+
+## Add-ons
+
+### Argo Workflows (`argo-workflows`)
+
+Deploys Argo Workflows behind Envoy Gateway HTTPS with client-token authentication.
+
+### Kubernetes MCP Server (`mcp`)
+
+Deploys a bearer-authenticated Kubernetes MCP server (read-only by default).
+
+### KubeStellar (`kubestellar`)
+
+Deploys the KubeStellar Console behind an auth gate supporting local admin sign-in and optional GitHub OAuth.
+
+### TLS and CA Trust
+
+Control planes expose add-on UIs through Envoy Gateway with a cluster-generated CA certificate. Trust the cluster CA on client workstations to avoid browser certificate warnings.
+
+## Verify
+
+```bash
+systemctl status bluefin-homelab-apply.service
+journalctl -u bluefin-homelab-apply.service -b
+sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes
+sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -A
+```
+
+## Related Pages
+
+- [Offline USB Installer](../usb-installer.md) — turnkey Homelab boot entries.
+- [kubeadm](kubeadm.md) and [k0s](k0s.md) — underlying Kubernetes runtime extensions.
