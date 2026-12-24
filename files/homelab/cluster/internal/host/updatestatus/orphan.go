@@ -11,11 +11,11 @@ import (
 
 // orphanFeatures lists the features enabled by a drop-in in etcDir
 // (<feature>.feature.d/*.conf with Enabled=true) that no transfer under
-// libDirs declares in [Transfer] Features=. systemd-sysupdate cannot apply an
-// update while such a feature is enabled, so the banner names it (#688).
-// It reads local files only: a feature the release stopped shipping while old
-// local transfers remain is pruned by bluefin-sysupdate-migrate instead.
-func orphanFeatures(etcDir string, libDirs []string) []string {
+// libDirs declares in [Transfer] Features=, merged with any feature names
+// recorded by bluefin-sysupdate-migrate in blockedFile when it could not
+// archive a retired drop-in (for example because a .disabled copy already
+// exists). It reads local files only (#688).
+func orphanFeatures(etcDir string, libDirs []string, blockedFile string) []string {
 	provided := map[string]bool{}
 	for _, dir := range libDirs {
 		for _, t := range sys.Glob(dir, "*.transfer") {
@@ -38,7 +38,7 @@ func orphanFeatures(etcDir string, libDirs []string) []string {
 			}
 		}
 	}
-	var orphans []string
+	found := map[string]bool{}
 	for _, d := range sys.Glob(etcDir, "*.feature.d") {
 		name := strings.TrimSuffix(filepath.Base(d), ".feature.d")
 		enabled := false
@@ -59,8 +59,21 @@ func orphanFeatures(etcDir string, libDirs []string) []string {
 			}
 		}
 		if enabled && !provided[name] {
-			orphans = append(orphans, name)
+			found[name] = true
 		}
+	}
+	if blockedFile != "" {
+		if data, err := os.ReadFile(blockedFile); err == nil {
+			for _, line := range sys.Lines(data, true) {
+				if name := sys.TrimSpace(line); name != "" {
+					found[name] = true
+				}
+			}
+		}
+	}
+	orphans := make([]string, 0, len(found))
+	for name := range found {
+		orphans = append(orphans, name)
 	}
 	sort.Strings(orphans)
 	return orphans

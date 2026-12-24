@@ -50,6 +50,7 @@ def run_helper(etc_dir: Path, lib_dir: Path) -> subprocess.CompletedProcess:
             **os.environ,
             "SYSUPDATE_ETC_DIR": str(etc_dir),
             "SYSUPDATE_LIB_DIR": f"{etc_dir}:{lib_dir}",
+            "SYSUPDATE_BLOCKED_FILE": str(etc_dir.parent / "blocked"),
         },
         capture_output=True,
         text=True,
@@ -229,6 +230,8 @@ def test_existing_archive_is_not_clobbered(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "already archived" in result.stderr
     assert not (etc / "homebrew.feature.d.disabled" / "homebrew.feature.d").exists()
+    blocked = (etc.parent / "blocked").read_text(encoding="utf-8").splitlines()
+    assert blocked == ["homebrew"]
 
 
 def test_features_list_accepts_spaces_and_commas(tmp_path: Path) -> None:
@@ -293,6 +296,7 @@ def test_manifest_is_fetched_once_per_url(tmp_path: Path) -> None:
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "SYSUPDATE_ETC_DIR": str(etc),
         "SYSUPDATE_LIB_DIR": str(lib),
+        "SYSUPDATE_BLOCKED_FILE": str(tmp_path / "blocked"),
     }
     subprocess.run([str(SCRIPT)], env=env, check=True, capture_output=True)
     assert len(log.read_text().splitlines()) == 1
