@@ -3,8 +3,8 @@
 //
 // Presets apply on first boot only, so isnsd and systemd-homed, which FSDK's
 // implicit "enable" turned on there, stay enabled across A/B updates. This
-// runs `systemctl preset --now` on exactly those units: the shipped preset
-// disables and stops them, and a node whose own preset (e.g. Ignition's
+// runs `systemctl preset` on exactly those units and stops any that remain
+// disabled: the shipped preset disables them, and a node whose own preset (e.g. Ignition's
 // 20-ignition.preset) enables one keeps it. It runs once; a stamp in /var
 // suppresses later boots.
 package unused
@@ -32,9 +32,17 @@ func Migrate(h *sys.Host, _ []string) int {
 		if h.Exec(systemctl, "list-unit-files", "--no-legend", unit) != 0 {
 			continue
 		}
-		if h.Exec(systemctl, "preset", "--now", unit) != 0 {
-			h.Eprintf("bluefin-disable-unused-migrate: systemctl preset --now %s failed\n", unit)
+		if h.Exec(systemctl, "preset", unit) != 0 {
+			h.Eprintf("bluefin-disable-unused-migrate: systemctl preset %s failed\n", unit)
 			failed = true
+			continue
+		}
+		// `systemctl preset` does not accept --now; stop the unit if preset left it disabled.
+		if h.Exec(systemctl, "is-enabled", "--quiet", unit) != 0 {
+			if h.Exec(systemctl, "stop", unit) != 0 {
+				h.Eprintf("bluefin-disable-unused-migrate: systemctl stop %s failed\n", unit)
+				failed = true
+			}
 		}
 	}
 	if failed {
