@@ -68,6 +68,8 @@ Before merging a bump:
 - [ ] `just build-image` completes without error
 - [ ] The built image's `/usr/lib/os-release` carries the new `image-version`
 
+## Notes and Pitfalls
+
 - Bumping across a minor line (for example, 25.08 → 26.08) may rename/relocate components or restructure runtime stacks:
   - In FSDK 26.08, `public-stacks/runtime-minimal.bst` drops bash and coreutils, which moved to `public-stacks/runtime-gnu.bst`. Stacks whose components carry shell integration commands (like `elements/base/base-stack.bst` for `ldconfig` and `ca-certificates`) need `public-stacks/runtime-gnu.bst` in `depends:`.
   - `components/systemd-base.bst` was dropped in FSDK 26.08, and FSDK now ships its own systemd directly.

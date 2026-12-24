@@ -5,11 +5,12 @@ Enforces:
 - Skill front-matter schema and budgets
 - Line budgets on AGENTS.md, README.md, CONTRIBUTING.md, and skills
 - No stale TODO/FIXME/draft markers in docs on main
-- Internal link validity
+- Internal link validity across skills, top-level docs, CONTEXT.md, and docs/
 """
 
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -115,8 +116,8 @@ def validate_skill(path: Path) -> None:
 
 def check_stale_flags(path: Path) -> None:
     text = path.read_text()
-    # Allow "draft" in planning/reference files and in the meta-skill that defines the rule
-    if path.name in {"MVP_1_0_READINESS.md", "skill-improvement.md"}:
+    # Allow "draft" in the meta-skill that defines the rule.
+    if path.name == "skill-improvement.md":
         if STALERE.search(text):
             err(path, "contains TODO/FIXME/XXX/HACK")
         return
@@ -133,13 +134,14 @@ def check_internal_links(path: Path, md_files: set[Path]) -> None:
             continue
         if target.startswith("#"):
             continue
+        target = target.split("#", 1)[0]
         # Resolve relative to the current file's directory
         if target.startswith("/"):
             resolved = ROOT / target.lstrip("/")
         else:
             resolved = path.parent / target
         resolved = resolved.resolve()
-        # Accept a link to a Markdown file or a directory with an INDEX.md
+        # Accept a link to a Markdown file or a directory with an index.md
         if resolved.suffix == ".md":
             if resolved not in md_files:
                 err(path, f"broken internal link: [{label}]({target})")
@@ -152,10 +154,32 @@ def check_internal_links(path: Path, md_files: set[Path]) -> None:
                 err(path, f"broken internal link: [{label}]({target})")
 
 
+def operator_docs() -> list[Path]:
+    """Return operator Markdown docs under docs/ and docs/sysexts/."""
+    if not DOCS_DIR.exists():
+        return []
+    candidates = sorted(
+        p for p in DOCS_DIR.rglob("*.md")
+        if SKILLS_DIR not in p.parents and p != SKILLS_DIR
+    )
+    if (ROOT / ".git").exists():
+        untracked = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "docs"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if untracked.returncode == 0:
+            ignored = {(ROOT / line).resolve() for line in untracked.stdout.splitlines() if line}
+            candidates = [p for p in candidates if p.resolve() not in ignored]
+    return candidates
+
+
 def main() -> None:
     import yaml  # noqa: F401 - imported where available
 
-    md_files = set(ROOT.rglob("*.md"))
+    md_files = {p.resolve() for p in ROOT.rglob("*.md")}
 
     for skill in SKILLS_DIR.glob("*.md"):
         validate_skill(skill)
@@ -164,9 +188,13 @@ def main() -> None:
     check_budget(ROOT / "AGENTS.md", 200, 150)
     check_budget(ROOT / "README.md", 200, 150)
     check_budget(ROOT / "CONTRIBUTING.md", 100, 80)
-    check_budget(DOCS_DIR / "MVP_1_0_READINESS.md", 250, 200)
 
-    for doc in [ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "CONTRIBUTING.md", DOCS_DIR / "MVP_1_0_READINESS.md"]:
+    top_docs = [ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "CONTRIBUTING.md"]
+    context_md = ROOT / "CONTEXT.md"
+    if context_md.exists():
+        top_docs.append(context_md)
+
+    for doc in [*top_docs, *operator_docs()]:
         check_stale_flags(doc)
         check_internal_links(doc, md_files)
 

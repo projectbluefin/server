@@ -4,7 +4,7 @@ description: Roadmap for future Bluefin Server architecture work. Use when plann
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-10-08"
+  last_updated: "2026-12-24"
   context7-sources:
     - /systemd/systemd
 ---
@@ -27,11 +27,11 @@ For reference, so future planning does not redo them:
 - Opt-in Ignition provisioning via system credentials, plus `bluefin-node.ign` next to the UKI on UEFI HTTP boot.
 - k0s role units (controller vs worker); KubeStellar is a homelab add-on sysext applied by the homelab applier on kubeadm or k0s.
 - Combined `SHA256SUMS` over the whole image set, signed inside `oci/bluefin-server-image.bst` and verified by both sysupdate and the diskless pull.
-- OCI artifact output (`ghcr.io/<owner>/bluefin-server:<ver>,stable`) alongside the raw release files, via ORAS in CI and `just publish-oci` locally.
+- OCI artifact output (`ghcr.io/<owner>/bluefin-server:<ver>,testing`, promoted to `:stable` and `:latest` on Tuesdays by `promote-stable.yml`) alongside the raw release files, via ORAS in CI and `just publish-oci` locally.
 - Booty HTTP boot: per-MAC serving of the UKI, DDI, `SHA256SUMS(.gpg)`, and per-host `bluefin-node.ign`, verified end to end in QEMU with Secure Boot; merged upstream in [jeefy/booty#39](https://github.com/jeefy/booty/pull/39).
-- ZFS and KubeStellar sysexts version-locked to the image, delivered in lock-step with OS updates through sysupdate features; rollback keeps the matching sysext.
+- 14 opt-in sysexts (12 image-locked, 2 independent) ship outside base `/usr` and update in lock-step (`host`) or independently (`component:k0s`, `component:nvidia-container-toolkit`); rollback keeps the matching image-locked sysexts.
 - Automatic updates on installed nodes (preset-enabled `systemd-sysupdate.timer` and `systemd-sysupdate-reboot.timer`), operator reboot lock files and a kured interlock for Kubernetes nodes (from #182), a boot health gate (`systemd-boot-check-no-failures.service`) whose deadline reboots an unhealthy counted boot back to the previous image (`bluefin-boot-deadline.timer`), and a signed update signal for diskless nodes that are not pinned to a versioned image (`bluefin-diskless-update-check`); see [ddi-installer.md](ddi-installer.md) "Updates".
-- Cluster-wide reboot lock for non-Kubernetes fleets: a FleetLock client (`bluefin-reboot-lock`, bash and curl, no daemon) takes a slot from a configured FleetLock server before the nightly and boot-deadline reboots and releases it after a good boot; see [ddi-installer.md](ddi-installer.md) "Updates".
+- Cluster-wide reboot lock for non-Kubernetes fleets: a FleetLock client (`bluefin-reboot-lock`, compiled into Go `bluefin-host`, no daemon) takes a slot from a configured FleetLock server before the nightly and boot-deadline reboots and releases it after a good boot; see [`docs/updates.md`](../updates.md).
 
 ## Planned work
 

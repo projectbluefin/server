@@ -14,9 +14,8 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 
 1. Read `AGENTS.md` first.
 2. Consult [`CONTEXT.md`](../../CONTEXT.md) for canonical project domain terminology (OS DDI, Installer, Netboot UKI, Disk UKI, Slot, Sysext, Transfer).
-3. Read this file.
-4. Read **one** skill file from the table below that matches the current task.
-5. Do not load unrelated skills. If a skill references another file, follow the link only when the referenced topic is part of the current task.
+3. For sysadmin/operator procedures, read [`docs/`](../boot-and-install.md) (and [`docs/sysexts/index.md`](../sysexts/index.md)).
+4. Read this file and **one** skill file from the table below that matches the current task.
 
 ## Routing table
 
@@ -33,6 +32,7 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 | [`diskless-troubleshooting.md`](diskless-troubleshooting.md) | Diskless node reboot-loops, RAM sizing, keeping logs, writing Ignition configs | Failure summary, minimum RAM, failure modes, logs, supported Ignition subset. |
 | [`factory-integration.md`](factory-integration.md) | Lab integration, boot-test workflow, factory role | How Bluefin Server is consumed by the CI lab. |
 | [`gap-analysis-distros.md`](gap-analysis-distros.md) | Comparing Bluefin Server to other server OSes | Source-verified comparison to Ubuntu, Talos, Flatcar, FCOS. |
+| [`homebrew-seed.md`](homebrew-seed.md) | Homebrew in the base image | Seed archive, pins, first-boot extraction. |
 | [`homelab-profile.md`](homelab-profile.md) | The homelab Ignition templates, how they pull in the sysexts, the USB installer's Homelab entries | Templates per runtime and role, what they turn on, publication, QEMU checks. |
 | [`kubeadm-sysext.md`](kubeadm-sysext.md) | Joining a kubeadm cluster, single-node kubeadm control plane, kubelet/containerd sysext, Kubernetes kernel options | Build and runtime contract for the kubeadm sysext (worker or single-node control plane). |
 | [`k0s-sysext-ops.md`](k0s-sysext-ops.md) | Operating k0s on Bluefin Server | Runtime operation and troubleshooting for the k0s sysext. |
@@ -46,7 +46,6 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 | [`server-reviewer.md`](server-reviewer.md) | Reviewing, SRE-testing, fixing, and landing `projectbluefin/server` PRs | Decoupled 7-gate maintainer review workflow into `main` (`testing`). |
 | [`skill-improvement.md`](skill-improvement.md) | Adding, splitting, or refactoring skills | Meta-skill that owns the documentation loop. |
 | [`system-containers.md`](system-containers.md) | Running `systemd-nspawn` toolboxes | System container operation with `machinectl`. |
-| [`homebrew-seed.md`](homebrew-seed.md) | Homebrew in the base image | Seed archive, pins, first-boot extraction. |
 | [`systemd-sysext-extensions.md`](systemd-sysext-extensions.md) | Optional layers via `systemd-sysext` / `systemd-confext` | Extension identity, loading, and version matching. |
 | [`systemd-sysupdate-verification.md`](systemd-sysupdate-verification.md) | Image-based A/B updates and signed manifests | Release signing, `systemd-sysupdate`, and trust model. |
 | [`tpm2-credential-sealing.md`](tpm2-credential-sealing.md) | First-boot credentials, root/SSH node access, TPM2 sealing | Provisioning credentials, node access, and sealing with `systemd-creds`. |

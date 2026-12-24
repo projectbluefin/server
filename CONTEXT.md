@@ -9,7 +9,7 @@ The discoverable disk image (`bluefin-server_<ver>.raw`) carrying the `/usr` ero
 _Avoid_: base image, OS rootfs, root tarball
 
 **Installer**:
-Stock `systemd-sysinstall`, run from either the offline USB installer (`bluefin-server-installer_<ver>.raw`, which boots straight into `systemd-sysinstall.service`) or a diskless-booted node; either way it block-copies `/usr` from the running image onto the target disk and installs the disk UKI. See `ddi-installer.md`.
+Stock `systemd-sysinstall`, run from either the offline USB installer (`bluefin-server-installer_<ver>.raw`, which boots straight into `systemd-sysinstall.service`) or a diskless-booted node; either way it block-copies `/usr` from the running image onto the target disk and installs the disk UKI. See [`docs/boot-and-install.md`](docs/boot-and-install.md).
 _Avoid_: live ISO, setup script, shell installer
 
 **Netboot UKI**:
