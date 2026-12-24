@@ -56,7 +56,18 @@ func TestResolvesNewestPrereleaseAndPreservesFeatures(t *testing.T) {
 	defer srv.Close()
 
 	root := setupRoot(t)
+	boot := t.TempDir()
+	linux := filepath.Join(boot, "EFI/Linux")
+	if err := os.MkdirAll(linux, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linux, "bluefin-server-26.12.4955+3-0.efi"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(root, "var/lib/k0s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "var/lib/k0s/k0s.raw"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -64,6 +75,7 @@ func TestResolvesNewestPrereleaseAndPreservesFeatures(t *testing.T) {
 	var seenTransfer, seenFeature, seenDropIn, seenK0s string
 	h := hosttest.New(map[string]string{
 		"BLUEFIN_ROOT":          root,
+		"BLUEFIN_BOOT_PATH":     boot,
 		"BLUEFIN_RELEASES_API":  srv.URL,
 		"BLUEFIN_DOWNLOAD_BASE": "https://dl.example/releases/download",
 	}, func(argv []string) (string, int) {
@@ -115,8 +127,17 @@ func TestResolvesNewestPrereleaseAndPreservesFeatures(t *testing.T) {
 
 func TestExplicitTagValidationAndDisklessGuard(t *testing.T) {
 	root := setupRoot(t)
+	boot := t.TempDir()
+	linux := filepath.Join(boot, "EFI/Linux")
+	if err := os.MkdirAll(linux, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linux, "bluefin-server-26.12.4955.efi"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	h := hosttest.New(map[string]string{
 		"BLUEFIN_ROOT":         root,
+		"BLUEFIN_BOOT_PATH":    boot,
 		"BLUEFIN_RELEASES_API": "http://127.0.0.1:0/unreachable",
 	}, func(argv []string) (string, int) { return "", 0 })
 
@@ -152,5 +173,66 @@ func TestPropagatesSysupdateFailure(t *testing.T) {
 	})
 	if code := Main(h.Host, []string{"v26.12.4955"}); code != 7 {
 		t.Fatalf("expected exit 7, got %d", code)
+	}
+}
+
+func TestFailsWhenNothingWasStaged(t *testing.T) {
+	root := setupRoot(t)
+	boot := t.TempDir()
+	h := hosttest.New(map[string]string{
+		"BLUEFIN_ROOT":      root,
+		"BLUEFIN_BOOT_PATH": boot,
+	}, func(argv []string) (string, int) { return "", 0 })
+	if code := Main(h.Host, []string{"v26.12.4955"}); code != 1 {
+		t.Fatalf("expected exit 1 when UKI not staged, got %d", code)
+	}
+	if !strings.Contains(h.Err.String(), "was not installed") {
+		t.Fatalf("expected clear error, got %q", h.Err.String())
+	}
+}
+
+func TestRespectsComponentMaskAndIgnoresBareDataDir(t *testing.T) {
+	root := setupRoot(t)
+	boot := t.TempDir()
+	linux := filepath.Join(boot, "EFI/Linux")
+	if err := os.MkdirAll(linux, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linux, "bluefin-server-26.12.4955.efi"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Bare /var/lib/k0s dir without k0s.raw must not trigger k0s update.
+	if err := os.MkdirAll(filepath.Join(root, "var/lib/k0s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Toolkit .raw exists, but /etc mask suppresses its transfer.
+	if err := os.MkdirAll(filepath.Join(root, "var/lib/nvidia-container-toolkit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	etcCtk := filepath.Join(root, "etc/sysupdate.nvidia-container-toolkit.d")
+	if err := os.MkdirAll(etcCtk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/dev/null", filepath.Join(etcCtk, "71-ctk.transfer")); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	h := hosttest.New(map[string]string{
+		"BLUEFIN_ROOT":      root,
+		"BLUEFIN_BOOT_PATH": boot,
+	}, func(argv []string) (string, int) {
+		if argv[0] == "systemd-sysupdate" {
+			calls++
+		}
+		return "", 0
+	})
+	if code := Main(h.Host, []string{"v26.12.4955"}); code != 0 {
+		t.Fatalf("exit %d stderr=%q", code, h.Err.String())
+	}
+	if calls != 1 {
+		t.Fatalf("expected only host sysupdate call, got %d", calls)
 	}
 }

@@ -50,8 +50,8 @@ type component struct {
 }
 
 var components = []component{
-	{dir: "sysupdate.k0s.d", state: "/var/lib/k0s"},
-	{dir: "sysupdate.nvidia-container-toolkit.d", state: "/var/lib/nvidia-container-toolkit"},
+	{dir: "sysupdate.k0s.d", state: "/var/lib/k0s/k0s.raw"},
+	{dir: "sysupdate.nvidia-container-toolkit.d", state: "/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw"},
 }
 
 // Main is `bluefin-host update-testing [v<version>]`. Test overrides:
@@ -97,12 +97,19 @@ func Main(h *sys.Host, args []string) int {
 
 	feedURL := downloadBase + "/" + tag + "/"
 	hostDefs := filepath.Join(tmp, "sysupdate.d")
-	if err := stageHostDefs(root, hostDefs, feedURL); err != nil {
+	if err := stageDefs(root, "sysupdate.d", hostDefs, feedURL); err != nil {
 		h.Eprintf("%s: %v\n", prog, err)
 		return 1
 	}
 	if rc := h.Exec("systemd-sysupdate", "--definitions="+hostDefs, "update"); rc != 0 {
 		return rc
+	}
+	// `systemd-sysupdate update` also exits 0 when it staged nothing (e.g. an older tag).
+	linux := filepath.Join(h.BootPath(), "EFI", "Linux")
+	uki := "bluefin-server-" + tag[1:]
+	if len(sys.Glob(linux, uki+".efi")) == 0 && len(sys.Glob(linux, uki+"+*.efi")) == 0 {
+		h.Eprintf("%s: %s was not installed; is it older than the installed version?\n", prog, tag)
+		return 1
 	}
 
 	for _, c := range components {
@@ -110,20 +117,20 @@ func Main(h *sys.Host, args []string) int {
 			continue
 		}
 		compDefs := filepath.Join(tmp, c.dir)
-		count, err := stageComponentDefs(root, c.dir, compDefs, feedURL)
-		if err != nil {
+		if err := stageDefs(root, c.dir, compDefs, feedURL); err != nil {
 			h.Eprintf("%s: %v\n", prog, err)
 			return 1
 		}
-		if count == 0 {
+		if len(sys.Glob(compDefs, "*.transfer")) == 0 {
 			continue
 		}
+		h.Printf("%s: also updating %s from %s; the timer does not update it, and k0s controllers must be updated before workers\n", prog, c.state, tag)
 		if rc := h.Exec("systemd-sysupdate", "--definitions="+compDefs, "update"); rc != 0 {
 			return rc
 		}
 	}
 
-	h.Printf("%s: updated from %s; reboot to boot it (stable resumes automatically once a newer stable ships)\n", prog, tag)
+	h.Printf("%s: updated from %s; reboot to boot it (the OS resumes stable automatically once a newer stable ships)\n", prog, tag)
 	return 0
 }
 
@@ -159,11 +166,11 @@ func latestPrerelease(h *sys.Host, apiURL string) (string, error) {
 	return best, nil
 }
 
-func stageHostDefs(root, dst, feedURL string) error {
+func stageDefs(root, relDir, dst, feedURL string) error {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
-	for _, src := range []string{root + "/usr/lib/sysupdate.d", root + "/etc/sysupdate.d"} {
+	for _, src := range []string{filepath.Join(root, "usr/lib", relDir), filepath.Join(root, "etc", relDir)} {
 		entries, err := os.ReadDir(src)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -205,42 +212,6 @@ func stageHostDefs(root, dst, feedURL string) error {
 		}
 	}
 	return nil
-}
-
-func stageComponentDefs(root, relDir, dst, feedURL string) (int, error) {
-	src := filepath.Join(root, "usr/lib", relDir)
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	count := 0
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".transfer") {
-			continue
-		}
-		full := filepath.Join(src, name)
-		if isMasked(full) {
-			continue
-		}
-		if count == 0 {
-			if err := os.MkdirAll(dst, 0o755); err != nil {
-				return 0, err
-			}
-		}
-		data, err := os.ReadFile(full)
-		if err != nil {
-			return 0, err
-		}
-		if err := os.WriteFile(filepath.Join(dst, name), rewritePath(data, feedURL), 0o644); err != nil {
-			return 0, err
-		}
-		count++
-	}
-	return count, nil
 }
 
 func copyDropIns(src, dst string) error {
