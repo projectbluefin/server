@@ -11,7 +11,7 @@ Environment=XTABLES_LIBDIR=/usr/lib/bluefin/docker/lib/xtables
 Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns
 Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=builtin
 Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR=%t/bluefin-docker-rootlesskit
-ExecStart=/usr/lib/bluefin/docker/bin/dockerd-rootless.sh --host=unix://%t/bluefin-docker/api.sock --data-root=%h/.local/share/bluefin-docker --exec-root=%t/bluefin-docker/exec --pidfile=%t/bluefin-docker/daemon.pid --userland-proxy=false
+ExecStart=/usr/lib/bluefin/docker/bin/dockerd-rootless.sh --host=unix://%t/bluefin-docker/api.sock --data-root=%h/.local/share/bluefin-docker --exec-root=%t/bluefin-docker/exec --pidfile=%t/bluefin-docker/daemon.pid --userland-proxy=false --firewall-backend=iptables
 RuntimeDirectory=bluefin-docker
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
