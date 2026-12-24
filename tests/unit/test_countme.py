@@ -116,6 +116,15 @@ def _unit_section(text: str, section: str) -> list[str]:
     return lines
 
 
+def test_countme_timer_uses_on_boot_sec_not_on_active_sec():
+    # OnActiveSec=0 re-fires on every daemon-reload via systemd timer_coldplug(),
+    # hitting StartLimitBurst=5 on boots with multiple reloads.
+    timer = (SYSTEM_UNITS / "projectbluefin-countme.timer").read_text(encoding="utf-8")
+    timer_section = _unit_section(timer, "Timer")
+    assert "OnBootSec=0" in timer_section
+    assert not any(line.startswith("OnActiveSec=") for line in timer_section)
+
+
 def test_disabled_file_opt_out_gates_the_service():
     # os-countme.bst documents creating /etc/projectbluefin/countme/disabled as
     # an opt-out next to masking the timer. Only this [Unit] condition makes

@@ -1208,7 +1208,7 @@ ssh-keygen -q -t ed25519 -N '' -f /run/dogfood-ssh
 install -d -m 0700 /root/.ssh
 cat /run/dogfood-ssh.pub >> /root/.ssh/authorized_keys
 out="$(printf 'exit\n' | timeout 60 ssh -tt -i /run/dogfood-ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@.host 2>&1 | tr -d '\r')"
-echo "PROBE ssh-motd=$(printf '%s\n' "${out}" | grep -m1 '^Bluefin Server')"
+echo "PROBE ssh-motd=$(printf '%s\n' "${out}" | sed -n 's/.*\(Bluefin Server.*\)/\1/p' | head -n1)"
 printf '%s\n' "${out}" | head -n 8 | sed 's/^/PROBE-LOG ssh: /'
 SSH
 source=""

@@ -23,10 +23,11 @@ func TestMigrateAppliesThePresetToEachUnitOnce(t *testing.T) {
 	var want []string
 	for _, u := range Units {
 		want = append(want, "sc list-unit-files --no-legend "+u)
-		want = append(want, "sc preset "+u)
+		want = append(want, "sc preset --no-reload "+u)
 		want = append(want, "sc is-enabled --quiet "+u)
 		want = append(want, "sc stop "+u)
 	}
+	want = append(want, "sc daemon-reload")
 	if got := h.Fake.Calls(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls %q; want %q", got, want)
 	}
