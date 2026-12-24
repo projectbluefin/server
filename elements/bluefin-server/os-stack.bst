@@ -54,9 +54,6 @@ depends:
   # First-Boot Credentials Provisioning
   - bluefin-server/os-creds-prov.bst
 
-  # system-container helper (machinectl wrapper)
-  - bluefin-server/os-system-container.bst
-
   # Console issue banner (the KubeStellar sysext adds its dashboard URL)
   - bluefin-server/os-issue.bst
 
