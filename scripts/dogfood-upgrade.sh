@@ -41,12 +41,20 @@ tail -n 15 /run/sysinstall.log | sed 's/^/PROBE-LOG /'
 EOF
 
 cat > "${state}/update.probe" <<'EOF'
+mkdir -p /etc/sysupdate.d
+override_rc=0
 for f in /usr/lib/sysupdate.d/*.transfer; do
     sed -e 's|^Path=https://.*|Path=http://10.0.2.2:@DOGFOOD_PORT@/|' \
-        "${f}" > "/etc/sysupdate.d/${f##*/}"
+        "${f}" > "/etc/sysupdate.d/${f##*/}" || override_rc=$?
 done
+override_count="$(ls /etc/sysupdate.d/*.transfer 2>/dev/null | wc -l)"
+echo "PROBE override=${override_rc} count=${override_count}"
 rc=0
-systemctl start --wait systemd-sysupdate.service || rc=$?
+if [ "${override_rc}" -eq 0 ] && [ "${override_count}" -gt 0 ]; then
+    systemctl start --wait systemd-sysupdate.service || rc=$?
+else
+    rc=1
+fi
 echo "PROBE update=${rc}"
 journalctl -b -o cat --no-pager -u systemd-sysupdate.service | tail -n 20 | sed 's/^/PROBE-LOG /'
 EOF
@@ -65,6 +73,7 @@ grep -q 'PROBE install=0' "${state}/1-install.log"
 
 echo "==> 2/3 systemd-sysupdate stable -> $(basename "${testing}")"
 DOGFOOD_TIMEOUT="${DOGFOOD_UPDATE_TIMEOUT:-900}" DOGFOOD_BOOT=disk run "${testing}" "${state}/update.probe" | tee "${state}/2-update.log"
+grep -q 'PROBE override=0 count=[1-9]' "${state}/2-update.log"
 grep -q 'PROBE update=0' "${state}/2-update.log"
 
 echo "==> 3/3 boot updated $(basename "${testing}")"
