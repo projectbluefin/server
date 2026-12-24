@@ -2,7 +2,10 @@
 Description=Send daily active-system ping to Project Bluefin
 
 [Timer]
-OnActiveSec=0
+# Use OnBootSec=0 rather than OnActiveSec=0: TIMER_ACTIVE anchors to "now" on
+# daemon-reload inside timer_coldplug(), which re-fires the service on every
+# reload and hits StartLimitBurst=5 on boots with multiple reloads.
+OnBootSec=0
 OnUnitInactiveSec=3h
 AccuracySec=30m
 

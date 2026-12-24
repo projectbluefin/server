@@ -302,3 +302,34 @@ def test_type_keys_widens_its_gap_under_console_noise(tmp_path: Path) -> None:
     # two without depending on per-key scheduling jitter.
     assert quiet < 3.0, f"quiet gap unexpectedly large: {quiet:.2f}s"
     assert noisy - quiet > 1.5, f"noise did not widen the gap: {quiet:.2f}s vs {noisy:.2f}s"
+
+
+@pytest.mark.parametrize(
+    ("ssh_output", "expected"),
+    [
+        (
+            "Bluefin Server 1.5259.1, automatic updates on\nLast update check: ok\n",
+            "PROBE ssh-motd=Bluefin Server 1.5259.1, automatic updates on",
+        ),
+        (
+            "exitBluefin Server 1.5259.1, automatic updates on\nLast update check: ok\n",
+            "PROBE ssh-motd=Bluefin Server 1.5259.1, automatic updates on",
+        ),
+        (
+            "Warning: Permanently added '.host'\nlogout\n",
+            "PROBE ssh-motd=",
+        ),
+    ],
+)
+def test_ssh_motd_extraction_handles_pty_echo(ssh_output: str, expected: str) -> None:
+    match = re.search(r'^echo "PROBE ssh-motd=.*"$', TEXT, re.M)
+    assert match, "no PROBE ssh-motd line in dogfood-installer.sh"
+    env = {**os.environ, "SSH_OUT": ssh_output}
+    result = subprocess.run(
+        ["bash", "-c", f'out="$SSH_OUT"\n{match[0]}\n'],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == expected

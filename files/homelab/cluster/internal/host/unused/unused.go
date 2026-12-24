@@ -27,22 +27,30 @@ func Migrate(h *sys.Host, _ []string) int {
 	systemctl := h.Env("BLUEFIN_SYSTEMCTL", "systemctl")
 	stamp := h.Env("BLUEFIN_DISABLE_UNUSED_STAMP", Stamp)
 	failed := false
+	presetRan := false
 	for _, unit := range Units {
 		// If the unit file is not installed on this image version, nothing to disable.
 		if h.Exec(systemctl, "list-unit-files", "--no-legend", unit) != 0 {
 			continue
 		}
-		if h.Exec(systemctl, "preset", unit) != 0 {
+		if h.Exec(systemctl, "preset", "--no-reload", unit) != 0 {
 			h.Eprintf("bluefin-disable-unused-migrate: systemctl preset %s failed\n", unit)
 			failed = true
 			continue
 		}
+		presetRan = true
 		// `systemctl preset` does not accept --now; stop the unit if preset left it disabled.
 		if h.Exec(systemctl, "is-enabled", "--quiet", unit) != 0 {
 			if h.Exec(systemctl, "stop", unit) != 0 {
 				h.Eprintf("bluefin-disable-unused-migrate: systemctl stop %s failed\n", unit)
 				failed = true
 			}
+		}
+	}
+	if presetRan {
+		if h.Exec(systemctl, "daemon-reload") != 0 {
+			h.Eprintf("bluefin-disable-unused-migrate: systemctl daemon-reload failed\n")
+			failed = true
 		}
 	}
 	if failed {
