@@ -12,7 +12,7 @@ Bluefin Server is an image-based Linux server OS composed from freedesktop-sdk (
 - an SPDX 2.3 SBOM `bluefin-server_<ver>.spdx.json` (`oci/bluefin-server-sbom.bst`)
 - a `SHA256SUMS` over the whole set, signed in-element (`SHA256SUMS.gpg`); nodes verify it against the image keyring (see the sysupdate verification skill). CI adds one unlisted, informational file to the release: `bluefin-server_<ver>.size.json`
 
-A release publishes `dist/diskless/` as-is: a GitHub Release `v<ver>` and an ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>,latest`, both with provenance and SBOM attestations; pull requests that build rehearse it in `release-dry-run`. `main` merges only through the merge queue, whose required checks include the full build and boot test of every merge group that can change the image set; before the queue, most pull requests run only `validate`, and the full build runs on pull requests labeled `full-build` or changing the FSDK junction or its patches, on `main` and nightly. Opt-in features get a weekly QEMU end-to-end run against the latest release (`e2e-opt-in.yml`).
+A green build on `main` publishes `dist/diskless/` as-is to the `testing` channel: an immutable GitHub Pre-release `v<ver>` and an ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>,testing`, both with provenance and SBOM attestations; pull requests that build rehearse it in `release-dry-run`. Every Tuesday, `promote-stable.yml` promotes the newest pre-release aged ≥48h to `stable` (GitHub Latest + OCI `:stable`, `:latest`) after verifying provenance and running the 6 opt-in E2E scenarios plus a stable-contract live upgrade check (`scripts/dogfood-upgrade.sh`). `main` merges only through the merge queue, whose required checks include the full build and boot test of every merge group that can change the image set; before the queue, most pull requests run only `validate`, and the full build runs on pull requests labeled `full-build` or changing the FSDK junction or its patches, on `main` and nightly.
 
 ## What agents should know first
 
@@ -69,10 +69,11 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 
 | Task | Skill |
 |---|---|
-| Boot / install / update architecture and local build + dogfood | [`docs/skills/ddi-installer.md`](docs/skills/ddi-installer.md), [`docs/skills/ddi-installer-build.md`](docs/skills/ddi-installer-build.md) |
+| Boot / install / update architecture and local build + dogfood | [`docs/skills/ddi-installer.md`](docs/skills/ddi-installer.md), [`docs/skills/updates-operations.md`](docs/skills/updates-operations.md), [`docs/skills/ddi-installer-build.md`](docs/skills/ddi-installer-build.md) |
 | Offline USB installer (unattended installs, install-time provisioning) | [`docs/skills/usb-installer.md`](docs/skills/usb-installer.md) |
 | Network boot at scale (Booty: HTTP boot, per-node Ignition) | [`docs/skills/booty-integration.md`](docs/skills/booty-integration.md) |
 | Diskless boot failures, RAM sizing, node logs, Ignition configs | [`docs/skills/diskless-troubleshooting.md`](docs/skills/diskless-troubleshooting.md) |
+| Deploy to Akamai Cloud (Linode), Ignition from the Metadata service | [`docs/skills/akamai.md`](docs/skills/akamai.md) |
 | Factory role, k0s sysext rationale, lab integration | [`docs/skills/factory-integration.md`](docs/skills/factory-integration.md) |
 | Work with `systemd-sysext` / `systemd-confext` | [`docs/skills/systemd-sysext-extensions.md`](docs/skills/systemd-sysext-extensions.md) |
 | Build or run the kubeadm worker sysext | [`docs/skills/kubeadm-sysext.md`](docs/skills/kubeadm-sysext.md) |

@@ -31,7 +31,7 @@ build-depends:
 - freedesktop-sdk.bst:components/openssl.bst
 - freedesktop-sdk.bst:components/systemd.bst
 - freedesktop-sdk.bst:components/_private/sbsigntools.bst
-- bluefin-server/keys/boot-keys.bst
+- bluefin-server/keys/secure-boot-keys.bst
 
 variables:
   shim-version: "16.1"
@@ -53,11 +53,6 @@ config:
   configure-commands:
   - |
     set -eu
-    # Baseline x86_64 only for now; the aarch64 build axis is roadmap work.
-    if [ "%{arch}" != x86_64 ]; then
-      echo "ERROR: shim is only built for x86_64 (arch=%{arch})" >&2
-      exit 1
-    fi
     # shim names the build host "buildhost" (no uname) when it is set.
     : "${SOURCE_DATE_EPOCH:?shim needs SOURCE_DATE_EPOCH for a reproducible build}"
     openssl x509 -in /boot-keys/DB.crt -outform DER -out vendor.cer

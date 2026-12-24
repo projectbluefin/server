@@ -47,6 +47,9 @@ The base OS `/usr/lib/os-release` identifies as `ID=bluefin-server` with
 sysext merges when its `extension-release` metadata matches the host `ID=` (or
 uses `ID=_any`) and, when it pins `VERSION_ID=`, the host version.
 
+Every first-party extension declares `NAME=` matching its unversioned image
+name; versioned image filenames do not change that identity.
+
 The first-party extensions make opposite choices:
 
 - **k0s** (`files/k0s/sysext/extension-release.k0s`) uses `ID=_any` and does
@@ -123,7 +126,13 @@ An administrator must provision non-overlapping subordinate UID/GID ranges and
 enable lingering for the intended nonroot user. After enabling/fetching the
 chosen feature and merging its sysext, that user runs `systemctl --user daemon-reload`
 then `systemctl --user enable --now bluefin-podman.socket` or
-`systemctl --user enable --now bluefin-docker.service`. The private endpoints are
+`systemctl --user enable --now bluefin-docker.service`. The Podman sysext also
+ships the rootless Quadlet generator (`podman-user-generator`, wired to
+`/usr/lib/bluefin/podman/podman`) and opt-in user units
+(`podman-auto-update.{service,timer}`, `podman-clean-transient.service`,
+`podman-kube@.service`, `podman-restart.service`, and
+`podman-user-wait-network-online.service`), all disabled by default in
+`80-bluefin-podman.preset`. The private endpoints are
 `$XDG_RUNTIME_DIR/bluefin-podman/api.sock` and
 `$XDG_RUNTIME_DIR/bluefin-docker/api.sock`; no client or engine enters base `/usr`.
 
@@ -258,8 +267,9 @@ A later refresh unmerges `/usr` for a moment, so a kernel module load running
 then (`zfs-load-module.service`, `nvidia-load.service`) finds no module and
 fails. Every unit that refreshes at boot (`bluefin-sysext-fetch.service`,
 `k0s-first-boot.service`, `nvidia-container-toolkit-activate.service`) is
-therefore ordered `After=` both load units; `tests/unit/test_kmod_sysexts.py`
-fails if a new refresher is not.
+therefore ordered `After=` both load units, and the three are ordered among
+themselves (fetch, then k0s, then the toolkit) so two refreshes never
+overlap; `tests/unit/test_kmod_sysexts.py` fails if a new refresher is not.
 
 ## Removing an extension
 

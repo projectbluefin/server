@@ -1,7 +1,7 @@
 diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
 --- a/files/linux/fdsdk-config.sh
 +++ b/files/linux/fdsdk-config.sh
-@@ -2813,3 +2813,17 @@
+@@ -2911,3 +2911,17 @@ fi
  
  # Needed and/or helpful for graphics and multimedia (e.g. libcamera and mesa).
  enable UDMABUF

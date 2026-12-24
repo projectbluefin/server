@@ -1,6 +1,7 @@
 """Behaviour of .github/scripts/track-binaries.py.
 
-No network: urllib.request.urlopen is replaced by a fake upstream serving the
+No external network: except for the dropped-connection tests, which use a
+loopback server, urllib.request.urlopen is replaced by a fake upstream serving the
 release listings, checksum files and assets each test registers. The fixture
 repository mirrors the layout of the real include/, elements/, Justfile and
 workflow files; the last tests read the real files, without network, so a
@@ -9,14 +10,19 @@ run.
 """
 
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
 import re
+import select
+import socket
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from email.message import Message
 from pathlib import Path
 
@@ -147,6 +153,7 @@ class Upstream:
         self.files: dict[str, bytes] = {}
         self.status: dict[str, int] = {}
         self.flaky: dict[str, list[int]] = {}
+        self.headers: dict[str, dict[str, str]] = {}
         self.requests: list[urllib.request.Request] = []
 
     def urlopen(self, request, timeout=None):
@@ -160,7 +167,9 @@ class Upstream:
             raise urllib.error.HTTPError(request.full_url, self.status[request.full_url], "Error", Message(), None)
         if request.full_url not in self.files:
             raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
-        return io.BytesIO(self.files[request.full_url])
+        response = io.BytesIO(self.files[request.full_url])
+        response.headers = self.headers.get(request.full_url, {})  # type: ignore[attr-defined]
+        return response
 
     def asset(self, url: str, sums_url: str | None = None, name: str | None = None) -> str:
         data = f"payload of {url}".encode()
@@ -393,6 +402,44 @@ def test_oras_image_that_is_not_an_index_writes_nothing(repo, upstream):
     assert snapshot(repo) == before
 
 
+def test_oras_index_served_under_a_different_digest_writes_nothing(repo, upstream):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    digest = oras_image(upstream)
+    upstream.headers[ORAS_INDEX] = {"Docker-Content-Digest": f"sha256:{sha(b'another index')}"}
+    before = snapshot(repo)
+
+    with pytest.raises(track.TrackError, match=f"Docker-Content-Digest sha256:{sha(b'another index')}, but the manifest hashes to sha256:{digest}"):
+        track.apply(repo, "oras", "1.3.5")
+
+    assert snapshot(repo) == before
+
+
+def test_oras_index_served_under_its_own_digest_is_pinned(repo, upstream):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    digest = oras_image(upstream)
+    upstream.headers[ORAS_INDEX] = {"Docker-Content-Digest": f"sha256:{digest}"}
+
+    track.apply(repo, "oras", "1.3.5")
+
+    assert f"ghcr.io/oras-project/oras:v1.3.5@sha256:{digest}\"" in (repo / "Justfile").read_text()
+
+
+def test_oras_registry_without_an_anonymous_token_writes_nothing(repo, upstream):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    oras_image(upstream)
+    upstream.files[ORAS_TOKEN] = json.dumps({"errors": [{"code": "DENIED"}]}).encode()
+    before = snapshot(repo)
+
+    with pytest.raises(track.TrackError, match="no anonymous pull token for oras-project/oras"):
+        track.apply(repo, "oras", "1.3.5")
+
+    assert snapshot(repo) == before
+    assert ORAS_INDEX not in [r.full_url for r in upstream.requests]
+
+
 def test_oras_pins_that_disagree_are_refused(repo, upstream):
     (repo / "Justfile").write_text(
         f'export oras_image := env("ORAS_IMAGE", "ghcr.io/oras-project/oras:v1.3.3@sha256:{OLD["oras-image"]}")\n'
@@ -418,6 +465,25 @@ def test_checksum_file_that_omits_the_asset_is_refused(repo, upstream):
     upstream.files[CONTAINERD + ".sha256sum"] = f"{sha(b'x')}  containerd-2.1.9-linux-amd64.tar.gz\n".encode()
     with pytest.raises(track.TrackError, match="lists 0 sha256 for containerd-static-2.1.9-linux-amd64.tar.gz"):
         track.apply(repo, "containerd", "2.1.9")
+
+
+@pytest.mark.parametrize(
+    "sums",
+    [
+        "<html><body>Release asset not found</body></html>\n",
+        f"{sha(b'a')}\n{sha(b'b')}\n",
+    ],
+    ids=["no-digest", "two-bare-digests"],
+)
+def test_checksum_file_without_one_digest_writes_nothing(repo, upstream, sums):
+    upstream.asset(CONTAINERD)
+    upstream.files[CONTAINERD + ".sha256sum"] = sums.encode()
+    before = snapshot(repo)
+
+    with pytest.raises(track.TrackError, match="is not a sha256 checksum file for containerd-static-2.1.9-linux-amd64.tar.gz"):
+        track.apply(repo, "containerd", "2.1.9")
+
+    assert snapshot(repo) == before
 
 
 def test_apply_is_a_no_op_when_the_pin_is_already_newest(repo, upstream, capsys):
@@ -497,6 +563,207 @@ def test_a_client_error_is_not_retried(repo, upstream):
     with pytest.raises(track.TrackError, match="releases.*: HTTP 403"):
         track.apply(repo, "containerd")
     assert [r.full_url for r in upstream.requests].count(CONTAINERD_RELEASES) == 1
+
+
+@contextmanager
+def local_server(handler):
+    """Serve raw TCP responses on 127.0.0.1 so real urllib/http.client errors run."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+    requests: list[bytes] = []
+    threads: list[threading.Thread] = []
+
+    def handle(conn: socket.socket, index: int) -> None:
+        try:
+            conn.settimeout(2.0)
+            requests.append(conn.recv(4096))
+            handler(conn, index, stop)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def accept_loop() -> None:
+        index = 0
+        while not stop.is_set():
+            ready, _, _ = select.select([srv], [], [], 0.01)
+            if not ready:
+                continue
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                break
+            t = threading.Thread(target=handle, args=(conn, index), daemon=True)
+            t.start()
+            threads.append(t)
+            index += 1
+
+    accepter = threading.Thread(target=accept_loop, daemon=True)
+    accepter.start()
+    try:
+        yield f"http://127.0.0.1:{port}/", requests
+    finally:
+        stop.set()
+        accepter.join(timeout=2.0)
+        for t in threads:
+            t.join(timeout=2.0)
+        srv.close()
+
+
+def _drop_mode(mode: str, conn: socket.socket, stop: threading.Event) -> None:
+    if mode == "close":
+        return
+    if mode == "stall":
+        stop.wait(2.0)
+        return
+    if mode == "incomplete":
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhello")
+        return
+    raise AssertionError(f"unknown drop mode: {mode}")
+
+
+@pytest.fixture
+def real_http(monkeypatch):
+    monkeypatch.setattr(track, "RETRY_DELAY", 0)
+    monkeypatch.setattr(track, "TIMEOUT", 0.2)
+    monkeypatch.delenv("http_proxy", raising=False)
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+
+
+@pytest.mark.parametrize("mode", ["close", "stall", "incomplete"])
+def test_real_connection_drops_are_retried_and_end_as_track_error(real_http, mode):
+    with local_server(lambda conn, _idx, stop: _drop_mode(mode, conn, stop)) as (url, requests):
+        with pytest.raises(track.TrackError, match=re.escape(f"GET {url}:")):
+            track._get(url)
+    assert len(requests) == track.RETRIES + 1
+
+
+@pytest.mark.parametrize("mode", ["close", "stall", "incomplete"])
+def test_a_passing_real_connection_drop_recovers_on_retry(real_http, mode):
+    def serve(conn: socket.socket, index: int, stop: threading.Event) -> None:
+        if index == 0:
+            _drop_mode(mode, conn, stop)
+        else:
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+
+    with local_server(serve) as (url, requests):
+        assert track._get(url) == b"ok"
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize("mode", ["content-length", "chunked"])
+def test_download_sha256_retries_truncated_body_and_restarts_hash(real_http, mode):
+    payload = b"real-binary"
+
+    def serve(conn: socket.socket, index: int, _stop: threading.Event) -> None:
+        if index == 0:
+            if mode == "content-length":
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial-garbage")
+            else:
+                conn.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n")
+        else:
+            conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(payload)}\r\n\r\n".encode() + payload)
+
+    with local_server(serve) as (url, requests):
+        assert track._download_sha256(url) == sha(payload)
+    assert len(requests) == 2
+
+
+def test_download_sha256_lasting_truncation_raises_track_error(real_http):
+    def serve(conn: socket.socket, _index: int, _stop: threading.Event) -> None:
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial")
+
+    with local_server(serve) as (url, requests):
+        with pytest.raises(track.TrackError, match=re.escape(f"GET {url}:")):
+            track._download_sha256(url)
+    assert len(requests) == track.RETRIES + 1
+
+
+def test_published_head_retries_connection_drop(real_http):
+    def serve(conn: socket.socket, index: int, _stop: threading.Event) -> None:
+        if index == 0:
+            return
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+
+    with local_server(serve) as (url, requests):
+        assert track._published(url) is True
+    assert len(requests) == 2
+
+
+def test_oras_registry_manifest_read_drop_is_retried_and_bounded(repo, upstream, monkeypatch):
+    url = "https://github.com/oras-project/oras/releases/download/v1.3.5/oras_1.3.5_linux_amd64.tar.gz"
+    upstream.asset(url, url.rsplit("/", 1)[0] + "/oras_1.3.5_checksums.txt")
+    digest = oras_image(upstream)
+
+    class DroppingBody:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self, _amt=-1):
+            raise http.client.IncompleteRead(b"partial", 10)
+
+    drops_left = [track.RETRIES + 5]
+    real_stub = upstream.urlopen
+
+    def flaky_index(request, timeout=None):
+        if request.full_url == ORAS_INDEX and drops_left[0] > 0:
+            upstream.requests.append(request)
+            drops_left[0] -= 1
+            return DroppingBody()
+        return real_stub(request, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "urlopen", flaky_index)
+
+    # A lasting drop on the manifest body read fails as TrackError after the retries and writes nothing.
+    before = snapshot(repo)
+    with pytest.raises(track.TrackError, match=re.escape(f"GET {ORAS_INDEX}:")):
+        track.apply(repo, "oras", "1.3.5")
+    assert [r.full_url for r in upstream.requests].count(ORAS_INDEX) == track.RETRIES + 1
+    assert snapshot(repo) == before
+
+    # A passing drop on the manifest body read recovers on retry and updates the Justfile digest.
+    upstream.requests.clear()
+    drops_left[0] = 1
+    track.apply(repo, "oras", "1.3.5")
+    assert f"ghcr.io/oras-project/oras:v1.3.5@sha256:{digest}\"" in (repo / "Justfile").read_text()
+    assert [r.full_url for r in upstream.requests].count(ORAS_INDEX) == 2
+
+
+@pytest.mark.parametrize("mode", ["close", "stall", "incomplete"])
+def test_check_json_keeps_other_components_when_one_connection_drops(repo, real_http, monkeypatch, capsys, mode):
+    fake = Upstream()
+    fake.releases("containerd/containerd", [containerd("2.1.9"), containerd("2.1.5")])
+    fake.releases("opencontainers/runc", [release("v1.3.3", "runc.amd64", "runc.sha256sum")])
+    real_urlopen = urllib.request.urlopen
+
+    def route(request, timeout=None):
+        if request.full_url.startswith("http://127.0.0.1:"):
+            return real_urlopen(request, timeout=timeout)
+        return fake.urlopen(request, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "urlopen", route)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+
+    with local_server(lambda conn, _idx, stop: _drop_mode(mode, conn, stop)) as (url, requests):
+        monkeypatch.setattr(track.COMPONENTS["kubernetes"], "stable_channel", url)
+        monkeypatch.setattr(
+            track, "COMPONENTS", {n: track.COMPONENTS[n] for n in ("kubernetes", "containerd", "runc")}
+        )
+        assert track.main(["check", "--json"], root=repo) == 1
+
+    out, err = capsys.readouterr()
+    assert json.loads(out) == [{"component": "containerd", "series": "2.1", "current": "2.1.5", "latest": "2.1.9"}]
+    assert "runc         1.3    1.3.3          1.3.3          current" in err
+    assert f"ERROR: kubernetes: GET {url}:" in err
+    assert len(requests) == track.RETRIES + 1
 
 
 ARM64_OLD = {name: sha(f"{name} arm64".encode()) for name in ("runc", "k0s")}
@@ -1367,3 +1634,105 @@ def test_real_netbird_element_pins_the_include_atoms():
         assert (pins[key].path, pins[key].url) == (NB_INCLUDE, nb_url(version, arch))
         assert pins[key].sums == nb_sums_url(version)
         assert f'"%{{{key}}}"' in tree[NB_ELEMENT]
+
+
+def test_select_newest_enforces_min_age_days_fail_closed(repo, netbird):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    r_new = nb_release("0.81.6")
+    r_new["published_at"] = "2026-12-21T12:00:00Z"  # 2 days old (cooling)
+    r_missing = nb_release("0.81.5")  # no published_at (fail closed)
+    r_old = nb_release("0.81.4")
+    r_old["published_at"] = "2026-12-15T12:00:00Z"  # 8 days old (eligible)
+    netbird.releases(NB_REPO, [r_new, r_missing, r_old])
+
+    latest, cooling = track.select_newest(
+        track.COMPONENTS["netbird"], track.Tree(repo), min_age_days=5, now=now
+    )
+    assert latest == "0.81.4"
+    assert cooling == [("0.81.5", None), ("0.81.6", 2.0)]
+
+
+def test_check_rejects_negative_min_age_days(repo, capsys):
+    assert track.main(["check", "--min-age-days", "-1"], root=repo) == 2
+    assert "non-negative" in capsys.readouterr().err
+
+
+def test_timestamp_parsers_reject_malformed_and_naive_values():
+    assert track._parse_iso_utc(None) is None
+    assert track._parse_iso_utc("not a date") is None
+    assert track._parse_iso_utc("2026-12-21T12:00:00") is None  # naive: no zone, fail closed
+    assert track._parse_iso_utc("2026-12-21T14:00:00+02:00").hour == 12
+    assert track._parse_http_date(None) is None
+    assert track._parse_http_date("garbage") is None
+    assert track._parse_http_date("Mon, 21 Dec 2026 12:00:00 GMT").hour == 12
+    assert track._parse_http_date("Mon, 21 Dec 2026 12:00:00 -0000").tzinfo is not None
+
+
+def test_head_last_modified_reports_presence_and_timestamp(upstream):
+    url = "https://example.test/a"
+    assert track._head_last_modified(url) == (False, None)
+    upstream.files[url] = b"x"
+    exists, modified = track._head_last_modified(url)
+    assert exists and modified is None
+    upstream.headers[url] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
+    exists, modified = track._head_last_modified(url)
+    assert exists and modified.day == 21
+
+
+def test_kubernetes_cooldown_reads_the_release_date_from_github(repo, upstream):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    upstream.files["https://dl.k8s.io/release/stable-1.34.txt"] = b"v1.34.12\n"
+    component = track.COMPONENTS["kubernetes"]
+    api = "https://api.github.com/repos/kubernetes/kubernetes/releases/tags/v1.34.12"
+
+    assert component.release_date("1.34.12") is None  # 404
+    upstream.files[api] = b"not json"
+    assert component.release_date("1.34.12") is None
+
+    upstream.files[api] = json.dumps({"published_at": "2026-12-22T12:00:00Z"}).encode()
+    latest, cooling = track.select_newest(component, track.Tree(repo), min_age_days=3, now=now)
+    assert latest == "1.34.3" and cooling == [("1.34.12", 1.0)]
+
+    upstream.files[api] = json.dumps({"published_at": "2026-12-01T12:00:00Z"}).encode()
+    latest, cooling = track.select_newest(component, track.Tree(repo), min_age_days=3, now=now)
+    assert latest == "1.34.12" and cooling == []
+
+    del upstream.files[api]
+    latest, cooling = track.select_newest(component, track.Tree(repo), min_age_days=3, now=now)
+    assert latest == "1.34.3" and cooling == [("1.34.12", None)]
+
+
+def test_release_date_without_a_repo_is_unknown(repo):
+    component = track.COMPONENTS["nvidia-open-595"]
+    assert component.release_date("595.105.00") is None
+
+
+def test_nvidia_cooldown_uses_the_last_modified_header(repo, nvidia):
+    from datetime import UTC, datetime
+
+    nvidia.files[NVIDIA_INDEX] = nvidia_index("595.104.02", "595.105.00")
+    nvidia_release(nvidia, "595.105.00")
+    run_url = f"{NVIDIA_INDEX}595.105.00/NVIDIA-Linux-x86_64-595.105.00.run"
+    nvidia.headers[run_url] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    latest, cooling = track.select_newest(track.COMPONENTS["nvidia-open-595"], track.Tree(repo), min_age_days=5, now=now)
+    assert latest == "595.104.02" and cooling == [("595.105.00", 2.0)]
+
+
+def test_check_reports_cooling_state_without_leaking_it_into_json(repo, nvidia, capsys):
+    nvidia.files[NVIDIA_INDEX] = nvidia_index("595.104.02", "595.105.00")
+    nvidia_release(nvidia, "595.105.00")  # no Last-Modified: fail closed
+
+    assert track.main(["check", "--json", "--min-age-days", "5"], root=repo) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out) == []
+    assert "cooling (595.105.00: no timestamp)" in err
+
+    row = {"latest": "1", "current": "1", "cooling": [{"version": "2", "age_days": 1.5}]}
+    assert track._format_state(row, 5) == "cooling (2: 1.5d/5d)"
+    assert track._format_state({"latest": "2", "current": "1"}, 5) == "update"
+    assert track._format_state({"latest": "1", "current": "1"}, 5) == "current"

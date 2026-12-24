@@ -22,6 +22,7 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 
 | Skill file | When to load | One-line scope |
 |---|---|---|
+| [`akamai.md`](akamai.md) | Deploying to Akamai Cloud (Linode), Ignition from the Metadata service | Why Akamai nodes are diskless BIOS, the Metadata user-data source, trust model. |
 | [`avoid-over-engineering.md`](avoid-over-engineering.md) | Cutting scope, deleting code, resisting bloat | Rules and red flags for keeping solutions small. |
 | [`architecture-roadmap.md`](architecture-roadmap.md) | Future architecture direction, long-lead design | Roadmap for systemd-native architecture work. |
 | [`booty-integration.md`](booty-integration.md) | HTTP boot, iPXE chainloading, per-node Ignition, kubeadm worker provisioning via Booty | How the Booty network boot server serves releases to nodes. |
@@ -45,6 +46,7 @@ This is the lazy-load routing table for agent skills. Keep this file in memory w
 | [`systemd-sysext-extensions.md`](systemd-sysext-extensions.md) | Optional layers via `systemd-sysext` / `systemd-confext` | Extension identity, loading, and version matching. |
 | [`systemd-sysupdate-verification.md`](systemd-sysupdate-verification.md) | Image-based A/B updates and signed manifests | Release signing, `systemd-sysupdate`, and trust model. |
 | [`tpm2-credential-sealing.md`](tpm2-credential-sealing.md) | First-boot credentials, root/SSH node access, TPM2 sealing | Provisioning credentials, node access, and sealing with `systemd-creds`. |
+| [`updates-operations.md`](updates-operations.md) | Automatic A/B updates, boot health gate, rollback deadline, kured/FleetLock interlocks, diskless update check | Runtime update, rollback, and reboot-coordination architecture. |
 | [`usb-installer.md`](usb-installer.md) | The offline USB installer image, unattended installs, install-time provisioning | `bluefin-server-installer_<ver>.raw` boot flow, sysinstall drop-in, ESP credentials. |
 
 ## Standing facts

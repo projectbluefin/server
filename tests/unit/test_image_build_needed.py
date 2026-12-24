@@ -73,7 +73,6 @@ def test_changes_job_runs_the_base_revision_classifier():
         "README.md",
         ".github/copilot-instructions.md",
         "tests/unit/test_repart_layout.py",
-        "tests/unit/os-justfile_test.bats",
         ".github/scripts/docs-checks.py",
         ".github/workflows/unit-tests.yml",
         ".github/workflows/lint-actions.yml",
@@ -83,6 +82,7 @@ def test_changes_job_runs_the_base_revision_classifier():
         # them feeds the image build or the boot test.
         ".github/workflows/track-binaries.yml",
         ".github/workflows/e2e-opt-in.yml",
+        ".github/workflows/promote-stable.yml",
         ".github/workflows/prow.yml",
         ".github/workflows/reproducibility.yml",
         ".github/scripts/track-binaries.py",

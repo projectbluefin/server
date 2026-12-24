@@ -17,6 +17,10 @@ that tag vendors, under one `.linuxbrew` directory. Pins (tag, commit, ruby vers
 per-arch sha256) live only in `include/homebrew.yml`; move them together. Brew 5.0.1
 is used because newer tags need a ruby published only on ghcr.io.
 
+The build restores the Git file objects omitted by the source plugin and sets
+`origin/main` to the pinned commit. The resulting shallow repository has the
+objects Git needs to fetch an update from Homebrew.
+
 ## First boot
 
 `bluefin-homebrew-seed.service` (also triggered by `bluefin-homebrew-seed.path` when

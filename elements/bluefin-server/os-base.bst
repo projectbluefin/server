@@ -28,6 +28,10 @@ depends:
 - freedesktop-sdk.bst:components/sudo.bst
 
 - freedesktop-sdk.bst:components/iproute2.bst
+# nft-compatible iptables (xtables-nft-multi) so host networking tools such as
+# Tailscale share the nf_tables compatibility tables with Cilium instead of
+# falling back to incompatible native nft tables (#655).
+- freedesktop-sdk.bst:components/iptables.bst
 - freedesktop-sdk.bst:components/openssh-systemd.bst
 - freedesktop-sdk.bst:components/curl.bst
 

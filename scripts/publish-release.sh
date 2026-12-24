@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Publish one Bluefin Server release set (dist/diskless/), or rehearse it.
 #
-#   publish-release.sh verify   DIR VERSION KEYRING
-#   publish-release.sh taggable VERSION
-#   publish-release.sh release  DIR VERSION [--dry-run]
-#   publish-release.sh oci      DIR VERSION REF [--plain-http] [--pull-back]
+#   publish-release.sh verify            DIR VERSION KEYRING
+#   publish-release.sh taggable          VERSION
+#   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
+#   publish-release.sh oci               DIR VERSION REF [--channel TAG] [--plain-http] [--pull-back]
+#   publish-release.sh promote-candidate [--soak-hours HOURS] [--release TAG] [--force]
+#   publish-release.sh promote-stable    VERSION REF [--plain-http]
 #
 # .github/workflows/build.yml runs these same commands in the `release` job
 # on main and in the `release-dry-run` job on every pull request. The dry
-# run only prints the `gh release create` command, and pushes the OCI
-# artifact to a throwaway local registry and pulls it back.
+# run only prints the `gh release` commands, and pushes the OCI artifact to
+# a throwaway local registry and pulls it back.
 #
 # A release publishes the top-level files of DIR: the ones SHA256SUMS lists,
 # plus SHA256SUMS and SHA256SUMS.gpg, and the size report image-check
@@ -20,7 +22,7 @@ set -euo pipefail
 
 ARTIFACT_TYPE=application/vnd.projectbluefin.server.release.v1
 TITLE_KEY=org.opencontainers.image.title
-IMAGE_SIZES="$(dirname "${BASH_SOURCE[0]}")/ci/image-sizes.py"
+RELEASE_NOTES="$(dirname "${BASH_SOURCE[0]}")/ci/release-notes.py"
 
 die() { echo "publish-release: $*" >&2; exit 1; }
 
@@ -44,6 +46,20 @@ published_digests() {
     } | LC_ALL=C sort -k2
 }
 
+# retry ATTEMPTS COMMAND...: run COMMAND until it succeeds, at most ATTEMPTS
+# times, waiting RETRY_DELAY seconds (default 15) times the attempt number
+# in between. For network calls: a dropped connection is not a failed release.
+retry() {
+    local attempts="$1" n=1
+    shift
+    until "$@"; do
+        [ "${n}" -lt "${attempts}" ] || return 1
+        echo "::warning title=Retrying::${1} ${2:-} failed (attempt ${n} of ${attempts})" >&2
+        sleep $(( ${RETRY_DELAY:-15} * n ))
+        n=$(( n + 1 ))
+    done
+}
+
 output() {
     echo "$1=$2"
     if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -63,33 +79,49 @@ is_newest() {
     [ -z "${current}" ] || [ "$(printf '%s\n' "${current}" "${ver}" | sort -V | tail -n1)" = "${ver}" ]
 }
 
-# The highest version published as a GitHub Release of REPO, or nothing.
-newest_github_release() {
+# Published versions of REPO (without the leading v), sorted ascending under sort -V.
+published_github_versions() {
     local tags
     tags="$(gh release list --repo "$1" --exclude-drafts --exclude-pre-releases \
         --limit 1000 --json tagName --jq '.[].tagName')" \
         || die "cannot list the releases of $1"
-    sed -n 's/^v\([0-9]\)/\1/p' <<<"${tags}" | sort -V | tail -n1
+    sed -n 's/^v\([0-9]\)/\1/p' <<<"${tags}" | sort -V
 }
 
-# The version REF:latest carries (its org.opencontainers.image.version
-# annotation), or nothing when there is no latest yet. Other errors abort.
-oci_latest_version() {
-    local ref="$1" manifest err version
-    shift
+# "published", "draft" or "none": what REPO has for the release tag TAG.
+# check_version keeps TAG to characters that are safe inside the jq program.
+release_state() {
+    local rows
+    rows="$(gh release list --repo "$1" --limit 1000 --json tagName,isDraft \
+        --jq ".[] | select(.tagName == \"$2\") | if .isDraft then \"draft\" else \"published\" end")" \
+        || die "cannot list the releases of $1"
+    if grep -qx published <<<"${rows}"; then
+        echo published
+    elif grep -qx draft <<<"${rows}"; then
+        echo draft
+    else
+        echo none
+    fi
+}
+
+# The version REF:CHANNEL carries (its org.opencontainers.image.version
+# annotation), or nothing when that tag does not exist yet. Other errors abort.
+oci_channel_version() {
+    local ref="$1" channel="$2" manifest err version
+    shift 2
     err="$(mktemp)"
-    if ! manifest="$(oras manifest fetch "$@" "${ref}:latest" 2>"${err}")"; then
+    if ! manifest="$(oras manifest fetch "$@" "${ref}:${channel}" 2>"${err}")"; then
         if grep -q ': not found' "${err}"; then
             rm -f "${err}"
             return 0
         fi
         cat "${err}" >&2
         rm -f "${err}"
-        die "cannot read ${ref}:latest"
+        die "cannot read ${ref}:${channel}"
     fi
     rm -f "${err}"
     version="$(jq -r '.annotations["org.opencontainers.image.version"] // empty' <<<"${manifest}")"
-    [ -n "${version}" ] || die "${ref}:latest has no org.opencontainers.image.version annotation"
+    [ -n "${version}" ] || die "${ref}:${channel} has no org.opencontainers.image.version annotation"
     echo "${version}"
 }
 
@@ -238,14 +270,17 @@ cmd_taggable() {
 }
 
 cmd_release() {
-    [ $# -ge 2 ] || die "usage: release DIR VERSION [--dry-run]"
-    local dir="$1" ver="$2" dry=0
+    [ $# -ge 2 ] || die "usage: release DIR VERSION [--dry-run] [--prerelease]"
+    local dir="$1" ver="$2" dry=0 prerelease=0
     shift 2
-    case "${1:-}" in
-        --dry-run) dry=1 ;;
-        "") ;;
-        *) die "unknown option: $1" ;;
-    esac
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry=1 ;;
+            --prerelease) prerelease=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
     check_version "${ver}"
     local sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
     local files=()
@@ -253,114 +288,106 @@ cmd_release() {
     [ "${#files[@]}" -gt 0 ] || die "nothing to publish in ${dir}"
 
     local repo="${GITHUB_REPOSITORY:-projectbluefin/server}"
-    local source="${GITHUB_SERVER_URL:-https://github.com}/${repo}"
-    local docs="${source}/blob/${sha}/docs/skills"
-    local notes
-    notes="$(cat <<EOF
-Image ${ver} built from [${sha}](${source}/commit/${sha}).
-
-## Install from a USB stick
-
-Download **bluefin-server-installer_${ver}.raw** from the assets below for an
-offline installation. On Linux, with curl and GNU coreutils installed:
-
-\`\`\`bash
-mkdir -p bluefin-server-${ver}
-cd bluefin-server-${ver}
-curl -fLO '${source}/releases/download/v${ver}/bluefin-server-installer_${ver}.raw'
-curl -fLO '${source}/releases/download/v${ver}/SHA256SUMS'
-sha256sum --check --ignore-missing SHA256SUMS
-lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINTS
-\`\`\`
-
-Continue only if the installer checksum says **OK**. Checksums detect download
-corruption; see [signature verification](${docs}/systemd-sysupdate-verification.md)
-for the signed manifest and trusted keyring.
-
-**Writing the image erases the entire USB stick.** Identify it by size and model
-in \`lsblk\`, unmount its mounted partitions, and replace \`/dev/<usb>\` below with
-its whole-disk device (not a partition):
-
-\`\`\`bash
-sudo dd if=bluefin-server-installer_${ver}.raw of=/dev/<usb> bs=4M conv=fsync status=progress
-\`\`\`
-
-Boot the stick in UEFI mode and follow the on-screen installer. **The selected
-target disk is erased too.** Remove the stick when the machine reboots, then set
-a non-empty root password at first boot. For Secure Boot setup, disk selection,
-Homelab boot entries and provisioning, read the [USB installer guide](${docs}/usb-installer.md).
-
-## Which asset do I need?
-
-In the names below, \`<ver>\` is \`${ver}\` and \`<uuid>\` identifies a partition.
-
-| Asset | Purpose |
-| --- | --- |
-| \`bluefin-server-installer_<ver>.raw\` | Offline USB installer; write this to your stick. |
-| \`bluefin-server_<ver>.raw\` | OS discoverable disk image (DDI); pulled into RAM for diskless boot and used as its installation payload. |
-| \`bluefin-server-netboot_<ver>.efi\` | Signed netboot unified kernel image (UKI) for UEFI HTTP/PXE boot; downloads the OS DDI. |
-| \`bluefin-server-netboot_<ver>.esp.raw\` | Netboot EFI System Partition image with systemd-boot and Secure Boot enrollment payloads; requires network access to the OS DDI. |
-| \`bluefin-server-<ver>.efi\` | Signed disk UKI for installed nodes and OS updates. |
-| \`bluefin-server_<ver>_<uuid>.usr.raw\`, \`*.usr-verity.raw\` | The /usr partition and its verification data, consumed by systemd-sysupdate for A/B updates. |
-| \`kubeadm_<ver>.raw.zst\`, \`k0s-<k0s-version>.raw.zst\` | Optional Kubernetes systemd-sysext images (kubeadm or k0s). |
-| \`homelab_<ver>.raw.zst\` | Optional homelab cluster tooling extension. |
-| \`argo-workflows_<ver>.raw.zst\`, \`mcp_<ver>.raw.zst\`, \`kubestellar_<ver>.raw.zst\` | Optional homelab extensions: Argo Workflows, MCP server and KubeStellar Console. |
-| \`zfs_<ver>.raw.zst\` | Optional OpenZFS extension. |
-| \`nvidia-open-595_<ver>.raw.zst\`, \`nvidia-container-toolkit-<toolkit-version>.raw.zst\` | Optional NVIDIA open kernel modules and Container Toolkit extensions. |
-| \`homelab-*.bu\`, \`homelab-*.ign\` | Editable Butane YAML and rendered Ignition JSON provisioning templates for control-plane/node roles, with kubeadm or k0s. Customise before use. |
-| \`podman_<ver>.raw.zst\`, \`docker_<ver>.raw.zst\` | Rootless host engine extensions; Home Server selects Podman by default. |
-| \`tailscale_<ver>.raw.zst\`, \`netbird_<ver>.raw.zst\` | Optional Tailscale and NetBird VPN extensions (daemon and CLI); disabled until enabled. |
-| \`nspawn-org_<ver>.raw.zst\` | Optional nspawn.org CLI extension for managing system containers. |
-| \`home-server*.bu\` | Home installer profiles, with an optional existing Homelab cluster. |
-| \`bluefin-server_<ver>.spdx.json\` | SPDX software bill of materials (SBOM), listing the image's components. |
-| \`SHA256SUMS\`, \`SHA256SUMS.gpg\` | Release asset checksums and their detached signature. |
-| GitHub's \`Source code\` archives | Repository source for developers; not bootable images. |
-
-See the [boot and install guide](${docs}/ddi-installer.md),
-[extension guide](${docs}/systemd-sysext-extensions.md) and
-[homelab guide](${docs}/homelab-profile.md) for other deployment options.
-EOF
-)"
-    local report
-    report="$(size_report "${ver}")"
-    if [ -f "${dir}/${report}" ]; then
-        notes+=$'\n\n## Image sizes\n\n'
-        notes+="Measured by CI; \`${report}\` has the exact bytes. It is information only: \`SHA256SUMS\` does not cover it."$'\n\n'
-        notes+="$(python3 "${IMAGE_SIZES}" --render "${dir}/${report}")"
-    fi
+    local server_url="${GITHUB_SERVER_URL:-https://github.com}"
 
     # GitHub's own choice of "Latest" goes by creation date, and
     # releases/latest/download/ must never step back to an older version.
-    local newest latest=--latest=false
-    newest="$(newest_github_release "${repo}")"
-    if is_newest "${ver}" "${newest}"; then
-        latest=--latest
-    else
-        echo "::notice title=Not the latest release::v${ver} is older than v${newest}, which stays Latest"
+    local raw_versions versions=() newest="" prev_ver="" cand
+    raw_versions="$(published_github_versions "${repo}")"
+    if [ -n "${raw_versions}" ]; then
+        mapfile -t versions <<<"${raw_versions}"
+        newest="${versions[-1]}"
+        for cand in "${versions[@]}"; do
+            if [ "${cand}" != "${ver}" ] && [ "$(printf '%s\n' "${cand}" "${ver}" | sort -V | tail -n1)" = "${ver}" ]; then
+                prev_ver="${cand}"
+            fi
+        done
     fi
 
-    # A version is published exactly once: gh refuses an existing tag, so
-    # assets nodes may already trust are never overwritten.
-    local cmd=(gh release create "v${ver}" --target "${sha}"
-        --title "Bluefin Server ${ver}"
-        "${latest}"
-        --notes "${notes}"
-        "${files[@]}")
+    # GitHub rejects --prerelease together with --latest (HTTP 422), so
+    # pre-releases always pass --prerelease --latest=false.
+    local latest=--latest=false publish_flags=()
+    if [ "${prerelease}" = 1 ]; then
+        publish_flags=(--prerelease --latest=false)
+    else
+        if is_newest "${ver}" "${newest}"; then
+            latest=--latest
+        else
+            echo "::notice title=Not the latest release::v${ver} is older than v${newest}, which stays Latest"
+        fi
+        publish_flags=("${latest}")
+    fi
+
+    local commits_json="[]"
+    local notes_args=(
+        --version "${ver}"
+        --sha "${sha}"
+        --repo "${repo}"
+        --server-url "${server_url}"
+        --commits-json -
+    )
+    if [ -n "${prev_ver}" ]; then
+        commits_json="$(gh api "repos/${repo}/compare/v${prev_ver}...${sha}" --jq '.commits' 2>/dev/null || echo '[]')"
+        notes_args+=(--prev-tag "v${prev_ver}")
+    fi
+
+    local report
+    report="$(size_report "${ver}")"
+    if [ -f "${dir}/${report}" ]; then
+        notes_args+=(--size-report "${dir}/${report}")
+    fi
+
+    local notes
+    notes="$(python3 "${RELEASE_NOTES}" "${notes_args[@]}" <<<"${commits_json}")"
+
+    # Nothing is visible until the last step: the release is a draft while its
+    # assets upload, the uploaded assets are checked against the verified set,
+    # and only then is the draft published (which is when the tag appears). A
+    # version is published exactly once: a published one is never touched, and
+    # a draft is only ever one an earlier, failed attempt of this job left.
+    local tag="v${ver}"
+    local create=(gh release create "${tag}" --repo "${repo}" --draft --target "${sha}"
+        --title "Bluefin Server ${ver}" --notes "${notes}")
+    local upload=(gh release upload "${tag}" --repo "${repo}" --clobber "${files[@]}")
+    local publish=(gh release edit "${tag}" --repo "${repo}" --draft=false "${publish_flags[@]}")
     if [ "${dry}" = 1 ]; then
         echo "dry run, would run:"
-        printf '%q ' "${cmd[@]}"
+        printf '%q ' "${create[@]}"
         echo
-    else
-        "${cmd[@]}"
+        printf '%q ' "${upload[@]}"
+        echo
+        printf '%q ' "${publish[@]}"
+        echo
+        return
     fi
+
+    local state
+    state="$(release_state "${repo}" "${tag}")"
+    [ "${state}" != published ] || die "${tag} is already published; a version is published exactly once"
+    if [ "${state}" = draft ]; then
+        echo "removing the unpublished draft an earlier attempt left for ${tag}"
+        gh release delete "${tag}" --repo "${repo}" --yes
+    fi
+
+    "${create[@]}"
+    retry 3 "${upload[@]}" || die "uploading the assets of ${tag} failed; the draft is left unpublished"
+    diff -u <(published_digests "${dir}" "${ver}") \
+        <(gh release view "${tag}" --repo "${repo}" --json assets \
+            --jq '.assets[] | "\(.digest | ltrimstr("sha256:")) \(.name)"' | LC_ALL=C sort -k2) \
+        || die "the assets uploaded to ${tag} do not match the verified release set; the draft is left unpublished"
+    retry 3 "${publish[@]}" || die "publishing ${tag} failed; the draft is left unpublished"
 }
 
 cmd_oci() {
-    [ $# -ge 3 ] || die "usage: oci DIR VERSION REF [--plain-http] [--pull-back]"
-    local dir="$1" ver="$2" ref="$3" pull_back=0 flags=()
+    [ $# -ge 3 ] || die "usage: oci DIR VERSION REF [--channel TAG] [--plain-http] [--pull-back]"
+    local dir="$1" ver="$2" ref="$3" channel=latest pull_back=0 flags=()
     shift 3
     while [ $# -gt 0 ]; do
         case "$1" in
+            --channel)
+                [ $# -ge 2 ] || die "--channel requires a tag name"
+                channel="$2"
+                shift ;;
             --plain-http) flags+=(--plain-http) ;;
             --pull-back) pull_back=1 ;;
             *) die "unknown option: $1" ;;
@@ -368,17 +395,18 @@ cmd_oci() {
         shift
     done
     check_version "${ver}"
+    [[ "${channel}" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid channel tag: ${channel}"
     local source="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-projectbluefin/server}"
     local files=()
     mapfile -t files < <(published_files "${dir}")
 
     local current tags="${ver}" newest=false
-    current="$(oci_latest_version "${ref}" "${flags[@]}")"
+    current="$(oci_channel_version "${ref}" "${channel}" "${flags[@]}")"
     if is_newest "${ver}" "${current}"; then
-        tags="${ver},latest"
+        tags="${ver},${channel}"
         newest=true
     else
-        echo "::notice title=latest not moved::${ref}:latest stays at ${current}, newer than ${ver}"
+        echo "::notice title=${channel} not moved::${ref}:${channel} stays at ${current}, newer than ${ver}"
     fi
 
     (cd "${dir}" && oras push "${flags[@]}" \
@@ -388,11 +416,11 @@ cmd_oci() {
         --annotation "org.opencontainers.image.revision=${GITHUB_SHA:-$(git rev-parse HEAD)}" \
         "${ref}:${tags}" "${files[@]}")
 
-    local digest latest
+    local digest channel_digest
     digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
     if [ "${newest}" = true ]; then
-        latest="$(oras resolve "${flags[@]}" "${ref}:latest")"
-        [ "${digest}" = "${latest}" ] || die "${ref}:latest is ${latest}, not ${digest}"
+        channel_digest="$(oras resolve "${flags[@]}" "${ref}:${channel}")"
+        [ "${digest}" = "${channel_digest}" ] || die "${ref}:${channel} is ${channel_digest}, not ${digest}"
     fi
 
     # The registry holds exactly the published files, byte for byte.
@@ -420,6 +448,146 @@ cmd_oci() {
     output name "${ref}"
     output digest "${digest}"
     output latest "${newest}"
+    output channel "${channel}"
+}
+
+cmd_promote_candidate() {
+    local soak_hours=48 requested="" force=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --soak-hours)
+                [ $# -ge 2 ] || die "--soak-hours requires an integer"
+                soak_hours="$2"
+                shift ;;
+            --release)
+                [ $# -ge 2 ] || die "--release requires a tag"
+                requested="$2"
+                shift ;;
+            --force) force=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    [[ "${soak_hours}" =~ ^[0-9]+$ ]] || die "invalid --soak-hours: ${soak_hours}"
+    local repo="${GH_REPO:-${GITHUB_REPOSITORY:-projectbluefin/server}}"
+    local now="${NOW_EPOCH:-$(date -u +%s)}"
+    local prev
+    prev="$(published_github_versions "${repo}" | tail -n1)"
+
+    if [ "${force}" = 0 ]; then
+        local issues blocker
+        # Anyone can open an issue with any title on a public repository, so
+        # the title only counts when tracking-issue.sh opened it with the
+        # workflow's GITHUB_TOKEN. Labels need triage rights already.
+        issues="$(gh issue list --repo "${repo}" --state open --limit 100 --json title,labels,author)" \
+            || die "cannot list open issues of ${repo}"
+        blocker="$(jq -r '
+            [ .[] | select((.title == "Nightly build failing" and .author.login == "app/github-actions")
+                           or any(.labels[]?; .name == "promotion-hold")) | .title ]
+            | first // empty
+        ' <<<"${issues}")"
+        if [ -n "${blocker}" ]; then
+            echo "::notice title=Promotion held::blocking issue open: ${blocker}"
+            output promote false
+            return 0
+        fi
+    fi
+
+    local ver=""
+    if [ -n "${requested}" ]; then
+        [[ "${requested}" =~ ^v[0-9][0-9A-Za-z.]{0,16}$ ]] || die "invalid release tag: ${requested}"
+        local draft
+        draft="$(gh release view "${requested}" --repo "${repo}" --json tagName,isDraft --jq '.isDraft')" \
+            || die "release ${requested} not found in ${repo}"
+        [ "${draft}" != true ] || die "release ${requested} is a draft"
+        ver="${requested#v}"
+    else
+        local releases eligible
+        releases="$(gh release list --repo "${repo}" --exclude-drafts --limit 100 \
+            --json tagName,isPrerelease,publishedAt)" \
+            || die "cannot list the releases of ${repo}"
+        # Pick from all pre-releases old enough to soak, not just the newest
+        # tip, so frequent merges to main never starve promotion.
+        eligible="$(jq -r --argjson now "${now}" --argjson min_age "$(( soak_hours * 3600 ))" '
+            .[]
+            | select(.isPrerelease == true)
+            | select(.tagName | test("^v[0-9][0-9A-Za-z.]{0,16}$"))
+            | select(.publishedAt != null and ($now - (.publishedAt | fromdateiso8601)) >= $min_age)
+            | .tagName | ltrimstr("v")
+        ' <<<"${releases}")"
+        if [ -n "${eligible}" ]; then
+            ver="$(sort -V <<<"${eligible}" | tail -n1)"
+        fi
+    fi
+
+    if [ -z "${ver}" ]; then
+        echo "::notice title=No eligible candidate::no pre-release has soaked for at least ${soak_hours}h"
+        output promote false
+        return 0
+    fi
+    if [ "${force}" = 0 ] && [ -n "${prev}" ] && { [ "${ver}" = "${prev}" ] || ! is_newest "${ver}" "${prev}"; }; then
+        echo "::notice title=Already up to date::candidate v${ver} is not newer than stable v${prev}"
+        output promote false
+        return 0
+    fi
+
+    output promote true
+    output tag "v${ver}"
+    output version "${ver}"
+    output previous_tag "${prev:+v${prev}}"
+    output previous_version "${prev}"
+}
+
+cmd_promote_stable() {
+    [ $# -ge 2 ] || die "usage: promote-stable VERSION REF [--plain-http]"
+    local ver="$1" ref="$2" flags=()
+    shift 2
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --plain-http) flags+=(--plain-http) ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    check_version "${ver}"
+    local repo="${GH_REPO:-${GITHUB_REPOSITORY:-projectbluefin/server}}"
+    local tag="v${ver}"
+
+    local state
+    state="$(release_state "${repo}" "${tag}")"
+    [ "${state}" = published ] || die "${tag} is ${state}, not a published release"
+
+    local digest manifest_ver
+    digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
+    manifest_ver="$(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
+        | jq -r '.annotations["org.opencontainers.image.version"] // empty')"
+    [ "${manifest_ver}" = "${ver}" ] \
+        || die "${ref}@${digest} declares version '${manifest_ver}', expected '${ver}'"
+
+    local t current tagged
+    for t in stable latest; do
+        current="$(oci_channel_version "${ref}" "${t}" "${flags[@]}")"
+        if is_newest "${ver}" "${current}"; then
+            oras tag "${flags[@]}" "${ref}@${digest}" "${t}"
+            tagged="$(oras resolve "${flags[@]}" "${ref}:${t}")"
+            [ "${tagged}" = "${digest}" ] || die "${ref}:${t} is ${tagged}, not ${digest}"
+        else
+            echo "::notice title=${t} not moved::${ref}:${t} stays at ${current}, newer than ${ver}"
+        fi
+    done
+
+    local newest latest=--latest=false
+    newest="$(published_github_versions "${repo}" | tail -n1)"
+    if is_newest "${ver}" "${newest}"; then
+        latest=--latest
+    else
+        echo "::notice title=Not the latest release::${tag} is older than v${newest}, which stays Latest"
+    fi
+    retry 3 gh release edit "${tag}" --repo "${repo}" --prerelease=false "${latest}" \
+        || die "promoting ${tag} to stable failed"
+
+    output digest "${digest}"
+    output latest "${latest}"
 }
 
 sub="${1:-}"
@@ -429,5 +597,7 @@ case "${sub}" in
     taggable) cmd_taggable "$@" ;;
     release) cmd_release "$@" ;;
     oci) cmd_oci "$@" ;;
-    *) die "usage: $0 verify|taggable|release|oci ..." ;;
+    promote-candidate) cmd_promote_candidate "$@" ;;
+    promote-stable) cmd_promote_stable "$@" ;;
+    *) die "usage: $0 verify|taggable|release|oci|promote-candidate|promote-stable ..." ;;
 esac

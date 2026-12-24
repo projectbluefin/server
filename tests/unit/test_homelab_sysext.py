@@ -135,7 +135,13 @@ def test_every_container_image_is_pinned_by_digest() -> None:
                 node = stack.pop()
                 if isinstance(node, dict):
                     if {"repository", "image", "version"} <= node.keys():
-                        assert re.fullmatch(r"sha256:[0-9a-f]{64}", node["version"]), node
+                        render = render_module()
+                        if f"{node['repository']}/{node['image']}" in render.OS_SUFFIXED:
+                            # The operator adds the node's OS to the tag; no digest exists.
+                            assert not node["version"].startswith("sha256:"), node
+                        else:
+                            assert re.fullmatch(r"sha256:[0-9a-f]{64}", node["version"]), node
+                            assert node["version"] != render.EMPTY_SHA256, f"{node}: the digest of no bytes"
                     stack.extend(node.values())
                 elif isinstance(node, list):
                     stack.extend(node)
@@ -447,7 +453,11 @@ def test_element_stages_applier_unit_wants_and_manifests() -> None:
     assert '"sysext%{datadir}/bluefin/homelab"' in text
     assert "%{sysext-pack}" in text
     release = (HOMELAB / "sysext" / "extension-release.homelab").read_text().splitlines()
-    assert release == ["NAME=homelab", "ID=bluefin-server"]
+    # It ships units (bluefin-cluster-join in multi-user.target.wants): the
+    # boot merge must reload PID 1 or bluefin-sysext-activate.service starts
+    # multi-user.target without them. The kubeadm sysext would reload too;
+    # the k0s one does not.
+    assert release == ["NAME=homelab", "ID=bluefin-server", "EXTENSION_RELOAD_MANAGER=1"]
 
 
 def test_homelab_sysext_ships_in_the_signed_release_set() -> None:

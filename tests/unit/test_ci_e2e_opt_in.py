@@ -50,6 +50,9 @@ def test_matrix_runs_every_scenario() -> None:
     assert scenarios()
     assert JOBS["e2e"]["strategy"]["matrix"]["scenario"] == scenarios()
     assert JOBS["e2e"]["strategy"]["fail-fast"] is False
+    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))
+    assert promote["jobs"]["e2e"]["strategy"]["matrix"]["scenario"] == scenarios()
+    assert promote["jobs"]["e2e"]["strategy"]["fail-fast"] is False
 
 
 def test_every_scenario_runs_an_existing_dogfood_script(tmp_path: Path) -> None:
@@ -163,13 +166,10 @@ def test_workflow_is_read_only_and_secret_free() -> None:
     assert WORKFLOW["permissions"] == {"contents": "read"}
     assert "secrets." not in json.dumps(WORKFLOW)
     for name, job in JOBS.items():
-        if name == "status":
-            assert job["permissions"] == {"issues": "write"}
-        else:
-            assert "permissions" not in job, name
+        assert "permissions" not in job, name
         assert isinstance(job.get("timeout-minutes"), int), name
     on = WORKFLOW.get("on", WORKFLOW.get(True))
-    assert set(on) == {"schedule", "workflow_dispatch"}, "never on pull_request: it runs a published release"
+    assert set(on) == {"workflow_dispatch"}, "never on pull_request: it runs a published release"
 
 
 def test_dispatch_input_reaches_the_shell_through_env_only() -> None:

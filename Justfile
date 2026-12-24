@@ -4,13 +4,13 @@ default:
     @just --list
 
 # Tooling for `just check-image` (erofs-utils, binutils, cpio, zstd, python3) -- pinned by digest.
-export check_image_base := env("CHECK_IMAGE_BASE", "registry.fedoraproject.org/fedora:44@sha256:9e6aa1917e422110bac3ee401f2b53ac4ade82f815b442a6a31164822fde88f9")
+export check_image_base := env("CHECK_IMAGE_BASE", "registry.fedoraproject.org/fedora:44@sha256:b8670ec4ae7a81d1494fc7e40e1aa8a4fc6b26646441ec48a162857456b90d86")
 # oras for `just publish-oci` -- pinned by digest; track-binaries.py moves it with CI's setup-oras pins.
 export oras_image := env("ORAS_IMAGE", "ghcr.io/oras-project/oras:v1.3.6@sha256:9cfb578be975b762fd898b9d004243d8003aeb807a3e15b2ed212cdd1326c9eb")
 # Same bst2 container image FSDK/dakota CI uses. Its tag names the
 # freedesktop-sdk-docker-images commit it was built from; it is a mutable tag,
 # not a digest pin.
-export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:6f164dcf4368b8ed6f7ce91c854153335165b41b")
+export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:14262ba9ef1ede5e7bbce88ddb16bddb4d9c8979")
 # bats for `just test-unit` when none is installed -- pinned by digest.
 export bats_image := env("BATS_IMAGE", "docker.io/bats/bats:1.14.0@sha256:5322b877351fda0cc435de8c6116de7d0a2ec79d7c680132a0ef329a633bc66f")
 # butane (built from the Ignition tree) for `just homelab-templates` -- pinned by digest.
@@ -122,8 +122,8 @@ build-sysext:
 # Every export-*sysext recipe goes through here so they stay order-independent:
 # dist/sysext/ is never wiped, and a re-export replaces its own SHA256SUMS line
 # instead of appending a duplicate. PREFIX is the element's sysext-image name
-# without the version; the artifact checkout also emits an uncompressed .raw,
-# but only the versioned .raw.zst release asset is published.
+# without the version; the artifact holds only the versioned .raw.zst release
+# asset and its SHA256SUMS (include/sysext.yml).
 _export-sysext-element ELEMENT PREFIX:
     #!/usr/bin/env bash
     set -euo pipefail

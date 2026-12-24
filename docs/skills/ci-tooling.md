@@ -183,12 +183,14 @@ one of these environments is refused before its first step.
 | Environment | Secrets | Jobs |
 |---|---|---|
 | `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build`, only when `changes` says `release=true` |
-| `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repository variable) | `sdk-cache`, `kernel-cache` in `cache-warm.yml` (main only) |
+| `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repository variable) | `sdk-cache`, `kernel-cache` in `cache-warm.yml` (`main` only), and `build` in `build.yml` on `merge_group` (`gh-readonly-queue/main/*`) |
 | `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries`' `propose` |
 
 `build` serves releases and every other build, so it names the environment
-with `${{ needs.changes.outputs.release == 'true' && 'release' || '' }}`: an
-empty name means no environment, which is how pull requests, the nightly
+with `${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}`:
+`merge_group` builds use `bst-cache` to push key-free shared and dev-kernel
+outputs, while pull requests and the nightly build run with an empty
+environment name (no secrets).
 build and branch dispatches run. Inside the job, the `&& secrets.X || ''`
 gates stay as a second layer. `release` publishes with `github.token` alone
 and names no environment. `tests/unit/test_release_workflow.py` fails if a
@@ -222,23 +224,24 @@ use: remove only this repository from their repository access.
 | `validate` | `build.yml` | `pull_request`, `merge_group` | `just validate` with throwaway keys: resolves every shipped element graph and runs the version-invariant checks, in minutes. Read-only token. |
 | `boot-test-preflight` | `build.yml` | when `changes` says `image=true` | Installs the boot test's tools with the same `scripts/ci/install-qemu-ovmf.sh` as `boot-test`, then runs `scripts/ci/dogfood-preflight.sh`: every host tool the dogfood scripts `boot-test` runs must be on the `PATH`, the OVMF files present and `/dev/kvm` read-writable. Each name its tool pattern matches in those scripts must be listed there, as a host tool or as one the runner never runs, so a new tool fails this job until it is. About a minute; `build` waits for it, so a missing tool (#486: `mcopy`) fails before the build instead of after it. Read-only token. |
 | `build` | `build.yml` | when `changes` says `image=true` | Resolves the element graph, sets `image-version`, and runs the full BuildStream compile of the image set (OS DDI, signed UKIs, netboot ESP, k0s/KubeStellar/kubeadm/OpenZFS/NVIDIA sysext assets), which also writes and signs the combined `SHA256SUMS` inside `oci/bluefin-server-image.bst`. For releases it runs in the `release` environment and installs its `BOOT_KEYS_TARBALL` and `SYSUPDATE_SIGNING_KEY` secrets; both are required there. Other builds use no environment. Every other build uses throwaway keys and also exports two higher-versioned sets (`1.<run>.1`, `1.<run>.2`) for the update test. It uploads each set in parts by what its consumers read: `dist/diskless/` as `image-set-netboot` (OS DDI, netboot UKI and ESP), `-installer`, `-sysupdate` (usr, usr-verity, disk UKI) and `-sysexts` (`*.raw.zst`), plus the catch-all `image-set-core` that excludes exactly what the others include, so no file is ever dropped; `1.<run>.1` as `image-next-boot` (catch-all) and `image-next-update` (sysupdate sources and sysexts); `1.<run>.2` as `image-broken`; the Ignition test signatures as `ignition-sigs`. The update sets leave out the installer. `image-check`, `release` and `release-dry-run` merge every `image-set-*` part back into `dist/diskless/`; `tests/unit/test_ci_image_artifacts.py` keeps the split exhaustive. Read-only token. |
-| `sdk-cache`, `kernel-cache` | `cache-warm.yml` | `push/main`, `workflow_dispatch` on main | Warms selected key-free SDK/Brew outputs once, then release/dev kernel and unsigned module variants in parallel. Separate workflow and concurrency group: never occupies the serialized release queue. Read-only token; mTLS credentials in `bst-cache` only. |
+| `sdk-cache`, `kernel-cache` | `cache-warm.yml` | `push/main`, `schedule` (03:30 UTC), `workflow_dispatch` on main | Warms selected key-free SDK, userspace, Brew, and runtime outputs once, then release/dev kernel and unsigned module variants in parallel. Separate workflow and concurrency group: never occupies the serialized release queue. Read-only token; mTLS credentials in `bst-cache` only. |
 | `boot-test` | `build.yml` | after `build` | Runs the Secure Boot QEMU checks on the exported sets (see Core Process step 4), with the harness checked out at the commit `build` built. A `fail-fast: false` matrix over the buckets of `scripts/ci/boot-test.sh`, one runner each, so its checks are `boot-test (<bucket>)`; each bucket downloads only the `build` artifacts its scenarios read, as listed in its matrix entry. Each bucket's wall time, passed or failed, is a notice and a row of its step summary. On failure each bucket uploads its logs as `boot-test-logs-<bucket>`. Read-only token. |
 | `boot-test-result` | `build.yml` | after `boot-test`, when `build` succeeded | The one result of every `boot-test` bucket: fails unless `boot-test` succeeded. `release` and `nightly-status` gate on it, and it is skipped like `boot-test` when nothing was built, so it is the boot test's required check. No checkout, `permissions: {}`. |
-| `image-check` | `build.yml` | after `build` | Runs `.github/scripts/check-image.py` on the built image set: no missing libraries, required dlopen libraries, or unit/udev programs in `/usr`, the disk UKI's initrd, or the sysexts (resolved over `/usr`); the step summary diffs `/usr` paths against the latest release. Then `scripts/ci/image-sizes.py` tables the size of every file, the disk UKI's `.linux` and `.initrd` and the unpacked initrd against the latest release's `bluefin-server_<ver>.size.json` (or its `*.usr.raw` alone), with a `::warning::` for each that grew by more than 5 % or 5 MiB (never a failure) and an `::error::` failing the job if `usr_raw` or `usr_verity_raw` fills over 90 % of its `files/os/repart.d` A/B slot, and uploads this set's report as the `image-size` artifact that `release` and `release-dry-run` publish with the set, unsigned (see "Publishing" in `systemd-sysupdate-verification.md`). `release` needs it. Read-only token. |
-| `release` | `build.yml` | `release=true` | Publishes `dist/diskless/` as-is through `scripts/publish-release.sh`: an immutable GitHub Release tagged `v<image-version>` plus an ORAS OCI artifact at `ghcr.io/<owner>/bluefin-server:<ver>,latest` (one layer per file, artifact type `application/vnd.projectbluefin.server.release.v1`), with provenance and SBOM attestations for both. It runs only when `build`, `boot-test-result` and `image-check` succeeded (`!cancelled()` plus each job's result, so a failed `kernel-cache` does not hold it back), and marks the set latest (GitHub "Latest", ghcr `latest`) only when no newer version is published (see "Publishing" in `systemd-sysupdate-verification.md`). Write permissions listed above. Main runs queue, so a merge that edits `build.yml` can land before an earlier run publishes; GitHub then refuses `GITHUB_TOKEN` a tag at that run's commit (it would need the `workflows` permission). `publish-release.sh taggable` detects this before anything is published and skips that version with a warning; the newer run releases its content. |
+| `image-check` | `build.yml` | after `build` | Runs `.github/scripts/check-image.py` on the built image set: no missing libraries, required dlopen libraries, or unit/udev programs in `/usr`, the disk UKI's initrd, or the sysexts (resolved over `/usr`); the step summary diffs `/usr` paths against the latest release. Then `scripts/ci/image-sizes.py` tables the size of every file, the disk UKI's `.linux` and `.initrd` and the unpacked initrd against the latest release's `bluefin-server_<ver>.size.json` (or its `*.usr.raw` alone), with a `::warning::` for each that grew by more than 5 % or 5 MiB (never a failure) and an `::error::` failing the job if `usr_raw` or `usr_verity_raw` fills over 90 % of the minimum size (`SizeMinBytes=`, 2 GiB) of its `files/os/repart.d` A/B slot, and uploads this set's report as the `image-size` artifact that `release` and `release-dry-run` publish with the set, unsigned (see "Publishing" in `systemd-sysupdate-verification.md`). `release` needs it. Read-only token. |
+| `release` | `build.yml` | `release=true` | Publishes `dist/diskless/` as-is through `scripts/publish-release.sh` to the `testing` channel: an immutable GitHub Pre-release tagged `v<image-version>` (`--prerelease --latest=false`) plus an ORAS OCI artifact at `ghcr.io/<owner>/bluefin-server:<ver>,testing` (one layer per file, artifact type `application/vnd.projectbluefin.server.release.v1`), with provenance and SBOM attestations for both. It runs only when `build`, `boot-test-result` and `image-check` succeeded (`!cancelled()` plus each job's result, so a failed `kernel-cache` does not hold it back), and moves `testing` only when no newer version is published (see "Publishing" in `systemd-sysupdate-verification.md`). Write permissions listed above. Main runs queue, so a merge that edits `build.yml` can land before an earlier run publishes; GitHub then refuses `GITHUB_TOKEN` a tag at that run's commit (it would need the `workflows` permission). `publish-release.sh taggable` detects this before anything is published and skips that version with a warning; the newer run releases its content. |
 | `release-dry-run` | `build.yml` | `pull_request` or `merge_group` that builds | Runs the same `scripts/publish-release.sh` commands against the PR's or merge group's image set, with `image-check`'s size report when that job passed: verify, a real `oras push` to a `registry` service container (pinned by digest) that it pulls back, then render `gh release create`. Read-only token, no secrets. |
-| `nightly-status` | `build.yml` | `schedule`, after `boot-test-result` and `image-check` | Opens the "Nightly build failing" issue (or comments on the open one) with the run URL when `changes`, `boot-test-preflight`, `build`, `boot-test-result` or `image-check` failed, was cancelled or was skipped (a nightly always builds), and closes it when a later nightly passes, through `.github/scripts/tracking-issue.sh` (finds the open issue by exact title). `issues: write` only. |
-| `status` | `track-junctions.yml`, `track-binaries.yml`, `e2e-opt-in.yml` | after every other job, unless cancelled (`e2e-opt-in.yml`: `schedule` only) | The same script and semantics: "Junction tracker failing" / "Binary tracker failing" / "Opt-in feature e2e failing". `issues: write` only. |
+| `nightly-status` | `build.yml` | `schedule`, after `boot-test-result` and `image-check` | Opens the "Nightly build failing" issue (or comments on the open one) with the run URL when `changes`, `boot-test-preflight`, `build`, `boot-test-result` or `image-check` failed, was cancelled or was skipped (a nightly always builds), and closes it when a later nightly passes, through `.github/scripts/tracking-issue.sh` (finds the open issue by exact title and `app/github-actions` author). `issues: write` only. |
+| `status` | `track-junctions.yml`, `track-binaries.yml`, `promote-stable.yml` | after every other job, unless cancelled (`promote-stable.yml`: `schedule` only) | The same script and semantics: "Junction tracker failing" / "Binary tracker failing" / "Stable promotion failing". `issues: write` only. |
 | `docs` | `docs-checks.yml` | every `pull_request`, `merge_group`, `push/main` | Runs markdown and skill metadata checks via `docs-checks.py`. No `paths:` filter, so it can be a required check. Read-only token. |
-| `release`, `e2e` | `e2e-opt-in.yml` | `schedule` (Wednesdays 09:00 UTC), `workflow_dispatch` (optional `release` tag) | QEMU end to end of the opt-in features the boot test never boots, on a published release: `release` resolves the latest release (or the dispatched tag); `e2e` is a `fail-fast: false` matrix over `scripts/ci/e2e-opt-in.sh --scenarios`, one runner each: `mdns` (two appliances resolve each other), `kubeadm` (single-node control plane with Cilium), `nvidia` (each driver flavour's sysext on a disk install, no GPU), `homelab-cluster`, `homelab-templates` and `homelab-installer` (the homelab sysexts as a two-node cluster from Ignition, from the published templates, and from the USB installer's Homelab entries). Each checks out the release's tag, downloads the set to `/mnt`, verifies it with `publish-release.sh verify` against the committed release keyring, and runs one dogfood script; the guests need internet. `e2e-opt-in.sh --install-tools` adds swtpm, xfsprogs and helm (pinned by version and sha256, bumped by hand) to what `install-qemu-ovmf.sh` installs. Logs upload as `e2e-logs-<scenario>`. Never on `pull_request`; nothing built or published. Read-only token. |
-| `reproducibility` | `reproducibility.yml` | `schedule` (Mondays 09:00 UTC), `workflow_dispatch` | Builds the image set, deletes the final-assembly artifacts, rebuilds them without remote caches and diffs every output except `*.gpg` (see "Reproducible builds" in `ddi-installer-build.md`). Throwaway keys, nothing published. Read-only token. |
+| `release`, `e2e` | `e2e-opt-in.yml` | `workflow_dispatch` (optional `release` tag) | Manual ad-hoc QEMU end to end of the opt-in features the boot test never boots, on any published release (`scripts/ci/e2e-opt-in.sh`). Weekly scheduled runs live in `promote-stable.yml` (Tuesdays) to avoid duplicating the 6-runner matrix. Read-only token; nothing built or published. |
+| `select`, `verify-provenance`, `e2e`, `e2e-upgrade`, `promote` | `promote-stable.yml` | `schedule` (Tuesdays 09:00 UTC), `workflow_dispatch` (optional `release`, `soak_hours`, `force`) | Picks the newest GitHub Pre-release aged ≥48h (unless an open `"Nightly build failing"` issue authored by `app/github-actions` or a `promotion-hold` label blocks it), verifies OCI SLSA provenance (`--signer-workflow` + `--source-ref refs/heads/main`), runs the 6 `e2e-opt-in.sh` scenarios plus `scripts/dogfood-upgrade.sh` (stable-contract `stable` → `testing` live upgrade check), then promotes the exact immutable digest via `publish-release.sh promote-stable` (`:stable`, `:latest`, `--prerelease=false --latest`). Only `promote` holds `contents: write` + `packages: write`; only `status` holds `issues: write`. |
+| `reproducibility` | `reproducibility.yml` | `schedule` (Mondays 09:00 UTC), `workflow_dispatch` | Builds the image set, deletes the artifact of every project element it is made of (the roots below and what they build from: signed kernel modules, ZFS and NVIDIA modules, the Go helpers, the initrd; FSDK's own elements and `efi-keys` stay cached), rebuilds them without remote caches and diffs every output except `*.gpg` (see "Reproducible builds" in `ddi-installer-build.md`). A `status` job opens, updates and closes "Reproducibility check failing" like the trackers (`schedule` only; a cancelled run counts); a failed run uploads both checksum lists. Throwaway keys, nothing published. Read-only token apart from that job's `issues: write`. |
 | `unit`, `go` | `unit-tests.yml` | every `pull_request`, `merge_group`, `push/main` | `unit` runs `just lint-python` (see [Python lint](#python-lint)), then the pytest and BATS suites, then the `root`-marked tests under `sudo`; `go` runs `gofmt -l`, `go vet` and `go test -race` for each Go module in the repository (a matrix; `tests/unit/test_ci_workflows.py` fails if a `go.mod` is missing from it). No `paths:` filter, so both can be required checks. Read-only token. |
 | `actionlint`, `zizmor` | `lint-actions.yml` | every `pull_request`, `merge_group`, `push/main` | Lint the workflows (see [Workflow linting](#workflow-linting)). Read-only token; zizmor uses it for its online audits. |
 | `authorize` | `prow.yml` | `issue_comment` | Calls `projectbluefin/.project`'s reusable `prow-authorize.yml` (pinned by SHA) to look the commenter up in the org's `maintainers.yaml` roster; its `triage` output unlocks `/triage`, `/priority` and `/label` for the `prow` job. A failed lookup blocks the comment's commands. `contents: read`. |
-| `prow` | `prow.yml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review`, `check_suite`, `schedule` (hourly) | Runs `cncf/prow-github-actions` v3.5.0 (pinned by SHA): `/` commands from the `prow-commands` allowlist, `needs-kind` on issues, reviewers and approvers from `OWNERS`, and merging through the merge queue once a PR has `lgtm` + `approved` (the hourly schedule is a backstop). `pull_request_target` is safe because nothing checks out or runs PR code. Write scopes granted per job. |
-| `label-sync` | `prow.yml` | `workflow_dispatch`, `push` of a repository `.github/prow.yaml` (none exists) | Same reusable workflow with `jobs: label-sync`: syncs repository labels from the org config at `projectbluefin/.project/prow.yaml`. Run by hand after every change to that config. |
-| `check`, `propose` | `track-binaries.yml` | `schedule` (08:30 UTC), `workflow_dispatch` | `check` finds the newest patch release in each pinned series of the upstream components pinned by version + sha256 (Kubernetes, cri-tools, containerd, runc, CNI plugins, k0s, each NVIDIA driver flavour inside its branch, Tailscale, NetBird, ORAS) or by version + git commit (NVIDIA Container Toolkit), and the newest dated snapshot of the IANA registries behind `/etc/protocols` and `/etc/services` (`iana-etc`, no series), with `.github/scripts/track-binaries.py`; `propose` moves each version together with its sha256 pins for every pinned architecture (amd64 and the `arch == "aarch64"` sources), verified against upstream's checksum files and the downloaded assets (a git commit: the GitHub API and `git ls-remote` must agree), and opens or updates one PR per component on `auto/track-binaries/<component>`. Minor bumps stay manual (`kubeadm-sysext.md`, `k0s-sysext.md`); a new NVIDIA branch is a new flavour (`nvidia-sysext.md`). Read-only `GITHUB_TOKEN`; writes use the mergeraptor app token (`trackers` environment, `propose` only), minted after the apply step and narrowed to `contents` + `pull-requests` (+ `workflows` for ORAS, pinned in `build.yml`). Never on `pull_request`. |
+| `prow` | `prow.yml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review`, `check_suite`, `schedule` (`23 */4 * * *`, every 4 hours) | Runs `cncf/prow-github-actions` v3.5.0 (pinned by SHA): `lgtm` on events, `sweep lgtm` on the four-hour reconciliation schedule (as a backstop for missed merges), `/` commands from the `prow-commands` allowlist, `needs-kind` on issues, reviewers and approvers from `OWNERS`, and merging through the merge queue once a PR has `lgtm` + `approved`. `pull_request_target` is safe because nothing checks out or runs PR code. Write scopes granted per job; keeps `PROW_TOKEN`. |
+| `label-sync` | `prow.yml` | `schedule` (`23 3 * * 0`, Sundays 03:23 UTC), `workflow_dispatch`, `push` of a repository `.github/prow.yaml` (none exists) | Same reusable workflow with `jobs: label-sync`: syncs repository labels from the org config at `projectbluefin/.project/prow.yaml` weekly or on demand (never on the reconciliation cron). |
+| `check`, `propose` | `track-binaries.yml` | `schedule` (Tuesdays 14:00 UTC), `workflow_dispatch` (optional `min_age_days`, default `5`) | `check` finds the newest patch release aged at least `--min-age-days` (default 5 days, failing closed on missing timestamps) in each pinned series of the upstream components pinned by version + sha256 (Kubernetes, cri-tools, containerd, runc, CNI plugins, k0s, each NVIDIA driver flavour inside its branch, Tailscale, NetBird, ORAS) or by version + git commit (NVIDIA Container Toolkit), and the newest dated snapshot of the IANA registries behind `/etc/protocols` and `/etc/services` (`iana-etc`, no series), with `.github/scripts/track-binaries.py`; `propose` moves each version together with its sha256 pins for every pinned architecture (amd64 and the `arch == "aarch64"` sources), verified against upstream's checksum files and the downloaded assets (a git commit: the GitHub API and `git ls-remote` must agree), and batches components into one human-reviewed PR on `auto/track-binaries/batch` (a component that fails to apply is skipped and reported, not blocking), while keeping `oras` (edits `build.yml`) and `nvidia-open-*` (uses HTTP `Last-Modified`) as individual PRs on `auto/track-binaries/<component>`. Minor bumps stay manual (`kubeadm-sysext.md`, `k0s-sysext.md`); a new NVIDIA branch is a new flavour (`nvidia-sysext.md`). Read-only `GITHUB_TOKEN`; writes use the mergeraptor app token (`trackers` environment, `propose` only), minted after the apply step and narrowed to `contents` + `pull-requests` (+ `workflows` for ORAS, pinned in `build.yml`). Never on `pull_request`. |
 
 Both trackers commit, push and open or update their pull request through
 `.github/scripts/propose-pr.sh`. It pushes nothing when the paths already
@@ -267,6 +270,7 @@ those of the org config `projectbluefin/.project/prow.yaml`; the hive
 | `agent/*`, `hive/*`, `from-review`, `quality`, `security`, `testing` | the hive | provenance and hive routing | leave them |
 | `approved-direction` | the hive on `/hive approve` or `/hive decision <text>`; people | a hive-filed issue is accepted, so a PR for it is not held | `/hive approve` on the issue |
 | `kind/*`, `area/*`, `triage/accepted`, `priority/*`, `blocked`, `needs-kind`, `needs-triage`, `ok-to-test`, `help wanted`, `good first issue` | Prow commands (`/triage`, `/priority`, `/label` only for the maintainers roster); `needs-*` on issues without `kind/*` or `triage/*` | classification and hive ranking; `ok-to-test` approves a non-member PR's held Actions runs, now and on later pushes; the `area/*` values are the org's desktop areas | the command or its `/remove-` form |
+| `promotion-hold` | people | `promote-stable.yml` (`publish-release.sh promote-candidate`) | add to any open issue to pause Tuesday stable promotions; remove or close to resume |
 | `chore/deps`, `automerge` | Renovate, as the mergeraptor app (not from `renovate.json`) | nothing in this repository | Renovate's configuration |
 
 - `approved` from `github-actions[bot]` as a PR opens is Prow counting the
@@ -301,27 +305,24 @@ those of the org config `projectbluefin/.project/prow.yaml`; the hive
    Fedora's `edk2-ovmf` is pinned by Koji URL + SHA-256 in `scripts/ci/install-qemu-ovmf.sh`:
    Ubuntu 26.04's OVMF 2025.11 rejects PK enrollment and boots with Secure Boot off
    ([details](ddi-installer-build.md)). Bump by hand: Renovate cannot update the SHA-256.
-   - diskless netboot, no failed units; `tests/fixtures/nfs/netdb.probe`
-     must resolve `tcp` and `sunrpc`, reach the local portmapper (`rpcinfo`)
-     and get an NFSv3 mount past the protocol lookup (`DOGFOOD_EXPECT`);
-   - `DOGFOOD_TAMPER=raw` and `=sums`: the pull must refuse a corrupted DDI
-     (checksum) and that DDI with `SHA256SUMS` re-hashed to match it
-     (signature), and nothing may boot;
-   - Ignition from the `ignition.config` credential and from
-     `bluefin-node.ign` over UEFI HTTP boot, both with
-     `tests/fixtures/ignition/apply-marker.ign` (`DOGFOOD_EXPECT`); outside
-     releases also signed with the Ignition config key (applied), with the
-     image signing key or over other bytes (refused), and unsigned on the
-     `1.<run>.1` set, built with `ignition_allow_unsigned` off (refused;
-     see booty-integration.md);
+   - diskless netboot, no failed units; `tests/fixtures/nfs/netdb.probe` must resolve `tcp` and
+     `sunrpc`, reach the local portmapper (`rpcinfo`) and get an NFSv3 mount past the protocol
+     lookup (`DOGFOOD_EXPECT`);
+   - `DOGFOOD_TAMPER=raw` and `=sums`: the pull must refuse a corrupted DDI (checksum) and that
+     DDI with `SHA256SUMS` re-hashed to match it (signature), and nothing may boot;
+   - `DOGFOOD_FIRMWARE=foreign-keys`: firmware with vendor keys, not the Bluefin db
+     (`OVMF_VARS_FOREIGN`), refuses the netboot ESP's loader before systemd-boot runs (#450);
+   - Ignition from the `ignition.config` credential and from `bluefin-node.ign` over UEFI HTTP
+     boot, both with `tests/fixtures/ignition/apply-marker.ign` (`DOGFOOD_EXPECT`); outside
+     releases also signed with the Ignition config key (applied), with the image signing key or
+     over other bytes (refused), and unsigned on the `1.<run>.1` set, built with
+     `ignition_allow_unsigned` off (refused; see booty-integration.md);
    - releases: diskless boot, `systemd-sysinstall` to disk, boot the disk;
-   - every other build (the nightly build of `main`, `full-build` and FSDK
-     pull requests, dispatches): the same, then `systemd-sysupdate` A->B to
-     `1.<run>.1` and a boot-counted rollback from a corrupted `1.<run>.2`,
-     with the ZFS and NVIDIA sysexts merged (`DOGFOOD_SYSEXT=zfs,nvidia`;
-     versions: [ddi-installer-build.md](ddi-installer-build.md)). Releases
-     skip it: their extra sets would be release-signed versions nobody
-     publishes.
+   - every other build (the nightly build of `main`, `full-build` and FSDK pull requests,
+     dispatches): the same, then `systemd-sysupdate` A->B to `1.<run>.1` and a boot-counted
+     rollback from a corrupted `1.<run>.2`, with the ZFS and NVIDIA sysexts merged
+     (`DOGFOOD_SYSEXT=zfs,nvidia`; versions: [ddi-installer-build.md](ddi-installer-build.md)).
+     Releases skip it: their extra sets would be release-signed versions nobody publishes.
    - `scripts/dogfood-installer.sh`: offline unattended install onto a blank disk, then boot
      with and without the stick. Outside releases, update to `1.<run>.1`: unreachable and
      foreign-signed sources must fail `systemd-sysupdate.service` and appear on the login banner;
@@ -336,6 +337,9 @@ those of the org config `projectbluefin/.project/prow.yaml`; the hive
      `boot-test-logs-installer` retains serial journals, screen snapshots and console proof, plus
      `installer-artifact-identity.txt`: the source commit and pre-boot SHA-256 of the installer,
      manifest and signature. Partial logs survive regressions; disks and credentials stay excluded.
+     `DOGFOOD_INSTALL=diskless-console` (#450) logs in at a diskless boot's tty1 with a per-run root
+     password (hashed, masked), types the "From a diskless node" commands of [ddi-installer.md](ddi-installer.md),
+     answers `systemd-sysinstall`'s disk, keep/erase, firmware and `yes` questions, boots the disk.
 5. **Version Derivation:** The release version is set per build with
    `just set-version`: `YY.MM.<run>` for releases, `0.<run>` for every other
    build so it can never sort above a release.
@@ -395,26 +399,22 @@ version) and the NVIDIA Container Toolkit (Go); the driver sysext adds about
   if any tracked build input (`elements/`, `files/`, `include/`, `patches/`,
   `scripts/`, `tests/fixtures/`, `project.conf`, `Justfile`, `build.yml`) would skip.
   A skipped job reports as passing, so its required check does not hold it.
-- **Key-free build cache in the project CAS.** `cache-warm.yml` runs on pushes
-  to `main` or a main-only dispatch. `sdk-cache` runs `seed shared` on the
-  standard `ubuntu-26.04` runner. Its outputs are certificate-independent;
-  Ruby and systemd are explicit targets so cached Brew does not bypass them.
+- **Key-free build cache in the project CAS.** `cache-warm.yml` runs on `push/main`,
+  a daily `schedule` (`03:30 UTC`, before the `05:30 UTC` nightly build), or a main-only
+  dispatch. `sdk-cache` runs `seed shared` on `ubuntu-26.04` to warm certificate-independent
+  userspace, runtime, Brew, and sysext inputs (`base/base-stack.bst`, FSDK userspace/tools,
+  `homebrew/seed.bst`, `runtimes/podman-runtime.bst`, `runtimes/docker-bin.bst`,
+  `kubeadm/kubeadm-bin.bst`, `oci/k0s-sysext.bst`, `oci/nvidia-container-toolkit-sysext.bst`,
+  plus Ruby and `systemd-base` so cached Brew does not bypass them).
 
-  Then `kernel-cache` runs release/dev variants in parallel with independent
-  failures. Each stages only its committed public module certificate in
-  `files/boot-keys/modules/` and builds the kernel and unsigned ZFS/NVIDIA
-  outputs. The shared seed avoids duplicate compiler work; its failure stays
-  visible but does not suppress either kernel variant. Separate `cache-seed-*`
-  concurrency keeps warming out of the release queue without cancelling
-  legacy `cache-warm-*` runs. Cold image builds may compile concurrently.
+  `kernel-cache` then runs release/dev variants in parallel with independent failures,
+  staging only each variant's public module certificate in `files/boot-keys/modules/`
+  to build the kernel and unsigned ZFS/NVIDIA outputs. Separate `cache-seed-*` concurrency
+  keeps warming out of the release queue without cancelling legacy `cache-warm-*` runs.
 
-  Ordinary `bst build` reuses cached compiler parents instead of forcing
-  reconstruction of bootstrap ancestors. `bst artifact push --deps none`
-  copies every selected output to `cache.projectbluefin.io:11002`, including
-  those pulled from upstream; metadata alone never skips seeding. Dependencies
-  built along the way also push normally. This warms useful outputs, not a
-  complete historical SDK closure: `build --deps all` plus `push --deps all`
-  would reconstruct missing build-only tools just to mirror cached parents.
+  Ordinary `bst build` reuses cached compiler parents, and `bst artifact push --deps run`
+  mirrors every selected output and its runtime dependencies to `cache.projectbluefin.io:11002`
+  (insulating builds from upstream FSDK cache evictions without forcing `build --deps all`).
   The push endpoint takes mTLS: its client certificate is the repository variable
   `CASD_CLIENT_CERT` and its key the `bst-cache` environment secret
   `CASD_CLIENT_KEY`, given to that step only and written to a gitignored `.casd.*/` directory that the script
@@ -429,25 +429,27 @@ version) and the NVIDIA Container Toolkit (Go); the driver sysext adds about
   match, and run `scripts/check-release-keys.sh`, which fails the build if
   the module certificate or key is the dev pair; `seed release` runs it too.
   The CAS is publicly readable: `seed` refuses if
-  `bluefin-server/keys/boot-keys.bst` is anywhere in its full dependency graph,
+  one of the key elements (`module-signing-key.bst`, `secure-boot-keys.bst`,
+  `image-signing-keys.bst`, listed in `KEY_ELEMENTS`) is anywhere in its full dependency graph,
   shared seeding also rejects the module certificate import, and no seed job
   holds a signing secret. A content grep is no guard here: FSDK
   sources (Go's TLS test data and others) carry 307 PEM private keys.
   The independent warming workflow fails visibly on seed errors; its result
   does not gate image building or publication.
-- **No other cache push.** `bluefin-server/keys/boot-keys.bst` imports
-  `files/boot-keys/`, which on `main` holds the Secure Boot, module-signing
-  and sysupdate private keys, and the image, UKIs, `kernel-modules.bst`,
-  `efi-keys.bst`, `os-sd-boot-signed.bst`, `shim.bst`, `openzfs-signed.bst`
-  and the `nvidia-open-*-signed.bst` elements
-  build-depend on it, so a release build's own cache must never be saved or
-  pushed anywhere a pull request can read.
+- **No other cache push.** The key elements (`bluefin-server/keys/`:
+  `module-signing-key`, `secure-boot-keys`, `image-signing-keys`) import the
+  `files/boot-keys/` files that, on `main`, hold the private keys; the image,
+  UKIs and every signing element build-depend on one of them, so a release
+  build's own cache must never be saved or pushed anywhere a pull request can
+  read. Each signer depends only on the key it signs with, so the signed
+  modules stay cached across pull requests, which make new Secure Boot and
+  image keys every run (`tests/unit/test_key_elements.py`).
 - **Most pull requests build the image only in the merge queue.** Before
   the queue, only `full-build`, SDK junction and patch changes build; the
   rest run `validate`. Every image-changing merge group builds and boots.
   Dev builds reuse the public module certificate, so their kernel keys
   match `kernel-cache (dev)`; after a kernel change it stays cold until seeded.
-- **No `actions/cache`.** A full build's cache holds `boot-keys.bst`, and
+- **No `actions/cache`.** A full build's cache holds the key elements, and
   pull requests can restore caches saved on `main`; the key-free kernel
   cache lives in the project CAS instead.
 

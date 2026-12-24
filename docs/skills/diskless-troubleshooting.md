@@ -130,7 +130,12 @@ root), so nothing survives a reboot by default.
 
 Configs arrive as the `ignition.config` / `ignition.config.url` credentials or
 as `bluefin-node.ign` next to the netboot UKI (see
-the Ignition section of [ddi-installer.md](ddi-installer.md)). Ignition kernel
+the Ignition section of [ddi-installer.md](ddi-installer.md)). On Akamai Cloud
+(Linode), with the `bluefin.ignition.platform=linode` opt-in and no config
+credential, the instance's Metadata user data is used first
+([akamai.md](akamai.md)); a failed token or user-data fetch fails
+`bluefin-ignition-credentials.service` the way a refused `bluefin-node.ign`
+does. Ignition kernel
 arguments (`ignition.config.url=`, `ignition.platform.id=`, ...) are never read;
 if any are on the command line, `bluefin-ignition-kargs.service` prints a
 framed warning naming them (not their values) and the failure summary repeats
@@ -142,13 +147,15 @@ Stages wired into the initrd (`files/initrd-ignition/`), in order:
 `kargs` stage is not wired, so `kernelArguments` is silently not applied: the
 command line is sealed in the signed UKI.
 
-When the failure summary of a network-booted node lists
-`bluefin-ignition-credentials.service`, the node most likely refused the
+When the failure summary of a network-booted node without the Linode opt-in
+lists `bluefin-ignition-credentials.service`, the node most likely refused the
 `bluefin-node.ign` next to its UKI (the rules are in "Per-node configuration"
 in [booty-integration.md](booty-integration.md)). The unit's journal lines
 under it say why: `gpgv`'s own reason when the signature does not verify, the
 HTTP status or curl error when the signature could not be fetched, a keyring
-that cannot be read, or an unsigned config without the opt-out.
+that cannot be read, or an unsigned config without the opt-out. With the Linode
+opt-in ([akamai.md](akamai.md)) the same failure is a Metadata token or
+user-data error, or user data that is not base64; the journal lines name which.
 
 | Config section | Supported |
 |---|---|
@@ -175,10 +182,15 @@ disabled since stays disabled until the config changes its selection.
 Disabling is Ignition's own: its files stage runs `systemctl disable` on
 every enabled unit the config disables, on each boot, so an operator's
 `systemctl enable` of such a unit lasts only until the next boot, and a
-preset sorting before `20-ignition.preset` (such as
-`03-projectbluefin-countme.preset`) cannot re-enable it. A diskless node's fresh
-`/etc` gets every selection on every boot; a unit that is missing or masked
-is retried on the next boot.
+preset sorting before `20-ignition.preset` cannot re-enable it. A diskless
+node's fresh `/etc` gets every selection on every boot; a unit that is missing
+or masked is retried on the next boot.
+
+The daily countme reporter (`projectbluefin-countme.timer`) records its
+once-per-UTC-day marker in `/var/lib/projectbluefin-countme/last`. On a
+diskless node whose `/var` is volatile (no Ignition-provisioned state disk), a
+reboot within the same UTC day pings again, so that day's count reflects boots
+rather than unique systems.
 
 There is no first-boot marker: every diskless boot runs every stage against a
 fresh `/etc`, so a config must be idempotent or the node fails the same stage

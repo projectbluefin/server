@@ -20,25 +20,34 @@
 #    builds, so they pull the kernel instead of compiling it. Only the
 #    certificate is staged; its private key never enters this graph.
 #
-# `seed shared` warms certificate-independent tools once. Release/dev then
-# warm their kernel and modules. Ordinary builds reuse cached compiler parents
-# instead of reconstructing every bootstrap ancestor. Each seed explicitly
-# pushes its selected outputs with an mTLS-authenticated BuildStream config;
+# `seed shared` warms certificate-independent SDK, userspace, Brew, and runtime
+# outputs once. Release/dev then warm their kernel and modules. Ordinary builds
+# reuse cached compiler parents instead of reconstructing every bootstrap ancestor.
+# Each seed explicitly pushes its selected outputs and their runtime dependencies
+# (`artifact push --deps run`) with an mTLS-authenticated BuildStream config;
 # newly built dependencies and sources also push normally. Every build reads
 # them back through the anonymous remote that the FSDK patch adds to the junction's
 # project.conf (the top-level project.conf remote does not reach junction
 # elements such as the kernel). `available` only proves remote metadata exists;
-# `bst build` must check selected payloads before `artifact push --deps none`.
+# `bst build` must check selected payloads before `artifact push --deps run`.
 #
 # The CAS is publicly readable. What `seed` pushes is key-free by
 # construction: the seed job holds no signing secrets, `seed` refuses to
-# build if bluefin-server/keys/boot-keys.bst (the only element that stages
-# private keys) is anywhere in its full graph. Shared outputs must not reach
+# build if one of the elements that stage private keys (KEY_ELEMENTS: the
+# module, Secure Boot and image signing keys) is anywhere in its full graph.
+# Shared outputs must not reach
 # the module certificate either. Variant seeds refuse a files/boot-keys/modules/
 # containing anything but the public certificate; that import may be pushed.
 set -euo pipefail
 
-KEYS_ELEMENT=bluefin-server/keys/boot-keys.bst
+# Every element that stages private key material, one per kind of key. A new
+# one must be added here (tests/unit/test_key_elements.py fails when a key
+# element is missing).
+KEY_ELEMENTS=(
+    bluefin-server/keys/module-signing-key.bst
+    bluefin-server/keys/secure-boot-keys.bst
+    bluefin-server/keys/image-signing-keys.bst
+)
 PUSH_URL=https://cache.projectbluefin.io:11002
 
 cd "$(dirname "$0")/.."
@@ -102,10 +111,42 @@ seed() {
     : "${CASD_CLIENT_KEY:?kernel-cache: CASD_CLIENT_KEY is not set}"
     if [ "${variant}" = shared ]; then
         elements=(
+            base/base-stack.bst
             freedesktop-sdk.bst:components/go.bst
             freedesktop-sdk.bst:bootstrap/build/gcc-stage2.bst
             freedesktop-sdk.bst:components/ruby.bst
             freedesktop-sdk.bst:components/_private/systemd-base.bst
+            freedesktop-sdk.bst:components/systemd.bst
+            freedesktop-sdk.bst:components/dbus.bst
+            freedesktop-sdk.bst:components/dbus-broker.bst
+            freedesktop-sdk.bst:components/openssh-systemd.bst
+            freedesktop-sdk.bst:components/cryptsetup.bst
+            freedesktop-sdk.bst:components/lvm2.bst
+            freedesktop-sdk.bst:components/tpm2-tss.bst
+            freedesktop-sdk.bst:components/open-iscsi.bst
+            freedesktop-sdk.bst:components/sudo.bst
+            freedesktop-sdk.bst:components/xfsprogs.bst
+            freedesktop-sdk.bst:components/e2fsprogs.bst
+            freedesktop-sdk.bst:components/dosfstools.bst
+            freedesktop-sdk.bst:components/erofs-utils.bst
+            freedesktop-sdk.bst:components/fakecap.bst
+            freedesktop-sdk.bst:components/gnupg.bst
+            freedesktop-sdk.bst:components/jq.bst
+            freedesktop-sdk.bst:components/git.bst
+            freedesktop-sdk.bst:components/util-linux-full.bst
+            freedesktop-sdk.bst:components/iproute2.bst
+            freedesktop-sdk.bst:components/curl.bst
+            freedesktop-sdk.bst:components/libarchive.bst
+            freedesktop-sdk.bst:components/mtools.bst
+            bluefin-server/nfs-utils.bst
+            bluefin-server/rpcbind.bst
+            bluefin-server/os-host.bst
+            homebrew/seed.bst
+            runtimes/podman-runtime.bst
+            runtimes/docker-bin.bst
+            kubeadm/kubeadm-bin.bst
+            oci/k0s-sysext.bst
+            oci/nvidia-container-toolkit-sysext.bst
         )
     else
         elements=(
@@ -120,10 +161,12 @@ seed() {
     # writing, and a failed `bst show` would look like a graph without the keys.
     graph="$(bst_show show --deps all --format "'%{name}'" "${elements[@]}")" \
         || { echo "kernel-cache: cannot list the graph of ${elements[*]}; refusing to publish" >&2; exit 1; }
-    if grep -qxF "${KEYS_ELEMENT}" <<< "${graph}"; then
-        echo "kernel-cache: ${KEYS_ELEMENT} is in the graph of ${elements[*]}; refusing to publish" >&2
-        exit 1
-    fi
+    for key_element in "${KEY_ELEMENTS[@]}"; do
+        if grep -qxF "${key_element}" <<< "${graph}"; then
+            echo "kernel-cache: ${key_element} is in the graph of ${elements[*]}; refusing to publish" >&2
+            exit 1
+        fi
+    done
     if [ "${variant}" = shared ] && grep -qxF bluefin-server/keys/linux-module-cert.bst <<< "${graph}"; then
         echo "kernel-cache: shared outputs depend on the variant certificate; refusing to publish" >&2
         exit 1
@@ -145,10 +188,10 @@ seed() {
         echo "kernel-cache: cannot reach ${PUSH_URL}; refusing to build without pushing" >&2
         exit 1
     fi
-    # Push cached upstream outputs too, without demanding missing bootstrap
-    # ancestors.
+    # Push cached upstream outputs and their runtime dependencies too, without
+    # demanding missing build-only bootstrap ancestors.
     just bst build "${elements[@]}"
-    just bst artifact push --deps none "${elements[@]}"
+    just bst artifact push --deps run "${elements[@]}"
     echo "kernel-cache: ${variant}: pushed ${elements[*]} to ${PUSH_URL}"
 }
 
