@@ -23,7 +23,7 @@ Operator usage (templates, mDNS join, add-on UIs, CA trust) lives in [`docs/syse
 
 ## Runtime Architecture
 
-- `bluefin-homelab-apply.service` runs only when `/etc/bluefin/homelab.conf` exists and `HOMELAB_ROLE` is not `node`. It applies base manifests and enabled add-ons in order, skips unset inputs, retries failures, and never deletes resources.
+- `bluefin-homelab-apply.service` runs only when `/etc/bluefin/homelab.conf` exists and `HOMELAB_ROLE` is not `node`. It applies base manifests and enabled add-ons in order, skips unset inputs, retries failures, and never deletes resources. `HOMELAB_GATEWAY_ISSUER` (default `homelab-ca`) selects the `ClusterIssuer` for Gateway TLS (`45-cert-manager/23-gateway-cert.yaml`).
 - `bluefin-cluster-prepare.service` / `bluefin-cluster-serve.service` run on control planes; `bluefin-cluster-join.service` and `bluefin-cluster-hosts.timer` run on nodes.
 - All 4 sysexts are image-locked and bundled on the USB installer ESP (`bluefin/extensions/`).
 
