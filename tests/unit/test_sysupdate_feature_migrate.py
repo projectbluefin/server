@@ -22,6 +22,7 @@ These tests pin the shipped fix:
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,8 +43,67 @@ USR = ROOT / "elements" / "oci" / "bluefin-server-usr.bst"
 ELEMENT = ROOT / "elements" / "bluefin-server" / "os-sysupdate-feature-migrate.bst"
 STACK = ROOT / "elements" / "bluefin-server" / "os-stack.bst"
 
+_KEYRING_CACHE: dict[str, tuple[Path, Path]] = {}
 
-def run_helper(etc_dir: Path, lib_dir: Path) -> subprocess.CompletedProcess:
+
+def _get_signer(name: str = "release") -> tuple[Path, Path]:
+    """Create (once per process) a throwaway GPG home + exported keyring."""
+    if name not in _KEYRING_CACHE:
+        home = Path(tempfile.mkdtemp(prefix=f"sysupdate-gpg-{name}-"))
+        os.chmod(home, 0o700)
+        keyring = home / "import-pubring.pgp"
+        subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--passphrase",
+                "",
+                "--quick-generate-key",
+                f"Bluefin Test {name} <{name}@example.invalid>",
+                "ed25519",
+                "sign",
+                "0",
+            ],
+            env={**os.environ, "GNUPGHOME": str(home)},
+            check=True,
+            capture_output=True,
+        )
+        exported = subprocess.run(
+            ["gpg", "--export"],
+            env={**os.environ, "GNUPGHOME": str(home)},
+            check=True,
+            capture_output=True,
+        )
+        keyring.write_bytes(exported.stdout)
+        _KEYRING_CACHE[name] = (home, keyring)
+    return _KEYRING_CACHE[name]
+
+
+def _sign_manifest(manifest: Path, signer: str = "release") -> Path:
+    home, keyring = _get_signer(signer)
+    sig = manifest.with_name(manifest.name + ".gpg")
+    subprocess.run(
+        [
+            "gpg",
+            "--batch",
+            "--yes",
+            "--detach-sign",
+            "--output",
+            str(sig),
+            str(manifest),
+        ],
+        env={**os.environ, "GNUPGHOME": str(home)},
+        check=True,
+        capture_output=True,
+    )
+    return keyring
+
+
+def run_helper(
+    etc_dir: Path, lib_dir: Path, keyring: Path | None = None
+) -> subprocess.CompletedProcess:
+    if keyring is None:
+        _, keyring = _get_signer("release")
     return subprocess.run(
         [str(SCRIPT)],
         env={
@@ -51,6 +111,7 @@ def run_helper(etc_dir: Path, lib_dir: Path) -> subprocess.CompletedProcess:
             "SYSUPDATE_ETC_DIR": str(etc_dir),
             "SYSUPDATE_LIB_DIR": f"{etc_dir}:{lib_dir}",
             "SYSUPDATE_BLOCKED_FILE": str(etc_dir.parent / "blocked"),
+            "SYSUPDATE_IMPORT_KEYRING": str(keyring),
         },
         capture_output=True,
         text=True,
@@ -126,9 +187,11 @@ def _make_tree(
     rel = tmp_path / "release"
     for d in (etc, lib, rel):
         d.mkdir(parents=True)
-    (rel / "SHA256SUMS").write_text(
+    manifest = rel / "SHA256SUMS"
+    manifest.write_text(
         "".join(f"{'0' * 64} *{name}\n" for name in remote), encoding="utf-8"
     )
+    _sign_manifest(manifest)
     for i, (feature, pattern) in enumerate(local.items()):
         (lib / f"{10 + i}-{feature}.transfer").write_text(
             f"[Transfer]\nFeatures={feature}\n\n[Source]\nType=url-file\n"
@@ -291,15 +354,18 @@ def test_manifest_is_fetched_once_per_url(tmp_path: Path) -> None:
     curl = bindir / "curl"
     curl.write_text(f'#!/bin/sh\necho x >> {log}\nexec /usr/bin/curl "$@"\n')
     curl.chmod(0o755)
+    _, keyring = _get_signer("release")
     env = {
         **os.environ,
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "SYSUPDATE_ETC_DIR": str(etc),
         "SYSUPDATE_LIB_DIR": str(lib),
         "SYSUPDATE_BLOCKED_FILE": str(tmp_path / "blocked"),
+        "SYSUPDATE_IMPORT_KEYRING": str(keyring),
     }
     subprocess.run([str(SCRIPT)], env=env, check=True, capture_output=True)
-    assert len(log.read_text().splitlines()) == 1
+    # SHA256SUMS + SHA256SUMS.gpg, each fetched once across all 3 transfers.
+    assert len(log.read_text().splitlines()) == 2
 
 
 def test_feature_with_transfer_in_etc_dir_is_not_archived(tmp_path: Path) -> None:
@@ -337,6 +403,69 @@ def test_higher_precedence_transfer_masks_same_name_below(tmp_path: Path) -> Non
         body.replace("homebrew_@v", "k0s_@v"), encoding="utf-8"
     )
     # etc copy wins: pattern matches nothing remote, so feature is archived.
+    result = run_helper(etc, lib)
+    assert result.returncode == 0, result.stderr
+    assert (etc / "homebrew.feature.d.disabled").is_dir()
+
+
+def test_unsigned_manifest_leaves_features_alone(tmp_path: Path) -> None:
+    etc, lib = _make_tree(
+        tmp_path,
+        remote=["k0s_1.2.raw.zst"],
+        local={"homebrew": "homebrew_@v.raw.zst"},
+        enabled=["homebrew"],
+    )
+    (tmp_path / "release" / "SHA256SUMS.gpg").unlink()
+    result = run_helper(etc, lib)
+    assert result.returncode == 0, result.stderr
+    assert (etc / "homebrew.feature.d").is_dir(), "unsigned manifest must never archive"
+
+
+def test_tampered_manifest_leaves_features_alone(tmp_path: Path) -> None:
+    etc, lib = _make_tree(
+        tmp_path,
+        remote=["homebrew_1.2.raw.zst"],
+        local={"homebrew": "homebrew_@v.raw.zst"},
+        enabled=["homebrew"],
+    )
+    (tmp_path / "release" / "SHA256SUMS").write_text(
+        f"{'0' * 64} *k0s_1.2.raw.zst\n", encoding="utf-8"
+    )
+    result = run_helper(etc, lib)
+    assert result.returncode == 0, result.stderr
+    assert (etc / "homebrew.feature.d").is_dir(), "tampered manifest must never archive"
+
+
+def test_untrusted_key_leaves_features_alone(tmp_path: Path) -> None:
+    etc, lib = _make_tree(
+        tmp_path,
+        remote=["k0s_1.2.raw.zst"],
+        local={"homebrew": "homebrew_@v.raw.zst"},
+        enabled=["homebrew"],
+    )
+    untrusted_keyring = _sign_manifest(
+        tmp_path / "release" / "SHA256SUMS", signer="other"
+    )
+    assert untrusted_keyring != _get_signer("release")[1]
+    result = run_helper(etc, lib)
+    assert result.returncode == 0, result.stderr
+    assert (etc / "homebrew.feature.d").is_dir(), "untrusted signature must never archive"
+
+
+def test_verify_no_allows_unsigned_manifest(tmp_path: Path) -> None:
+    etc, lib = _make_tree(
+        tmp_path,
+        remote=["k0s_1.2.raw.zst"],
+        local={"homebrew": "homebrew_@v.raw.zst"},
+        enabled=["homebrew"],
+    )
+    rel = tmp_path / "release"
+    (rel / "SHA256SUMS.gpg").unlink()
+    (lib / "10-homebrew.transfer").write_text(
+        f"[Transfer]\nFeatures=homebrew\nVerify=no\n\n[Source]\nType=url-file\n"
+        f"Path=file://{rel}/\nMatchPattern=homebrew_@v.raw.zst\n",
+        encoding="utf-8",
+    )
     result = run_helper(etc, lib)
     assert result.returncode == 0, result.stderr
     assert (etc / "homebrew.feature.d.disabled").is_dir()

@@ -15,9 +15,6 @@
 package updatepending
 
 import (
-	"path/filepath"
-	"strings"
-
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
@@ -35,30 +32,19 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		return 0
 	}
-	linux := filepath.Join(boot, "EFI", "Linux")
 	staged, rejected, rejectedBase := "", "", ""
-	for _, prefix := range []string{"bluefin-server-", "bluefin-server_mainline-"} {
-		for _, uki := range sys.Glob(linux, prefix+"*.efi") {
-			if !sys.Exists(uki) {
-				continue
+	for _, u := range sys.ScanUKIs(boot) {
+		if !h.VersionGT(u.Version, booted, false) {
+			continue
+		}
+		if u.NoTriesLeft {
+			if rejected == "" || h.VersionGT(u.Version, rejected, false) {
+				rejected = u.Version
+				rejectedBase = u.File
 			}
-			base := filepath.Base(uki)
-			name := strings.TrimPrefix(base, prefix)
-			version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
-			if !h.VersionGT(version, booted, false) {
-				continue
-			}
-			plain, _ := filepath.Match("*+0.efi", name)
-			done, _ := filepath.Match("*+0-*.efi", name)
-			if plain || done {
-				if rejected == "" || h.VersionGT(version, rejected, false) {
-					rejected = version
-					rejectedBase = base
-				}
-			} else {
-				if staged == "" || h.VersionGT(version, staged, false) {
-					staged = version
-				}
+		} else {
+			if staged == "" || h.VersionGT(u.Version, staged, false) {
+				staged = u.Version
 			}
 		}
 	}

@@ -117,6 +117,8 @@ func TestBanner(t *testing.T) {
 		{"staged mainline", []string{"bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 staged, it boots at the next reboot\n"},
 		{"rejected", []string{"bluefin-server-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
 		{"rejected mainline next to untried LTS", []string{"bluefin-server-1.1+3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"rejected LTS next to untried mainline", []string{"bluefin-server-1.1+0-3.efi", "bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"mainline rejected", []string{"bluefin-server_mainline-1.2+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
 		{"newer rejected LTS beats older staged mainline", []string{"bluefin-server_mainline-1.1+3.efi", "bluefin-server-1.2+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
 		{"newer staged LTS beats older rejected mainline", []string{"bluefin-server_mainline-1.1+0-3.efi", "bluefin-server-1.2+3-0.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 staged, it boots at the next reboot\n"},
 		{"newer rejected LTS beats older rejected mainline", []string{"bluefin-server-1.2+0-3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},

@@ -236,3 +236,24 @@ func TestRespectsComponentMaskAndIgnoresBareDataDir(t *testing.T) {
 		t.Fatalf("expected only host sysupdate call, got %d", calls)
 	}
 }
+
+func TestAcceptsMainlineOnlyUKI(t *testing.T) {
+	root := setupRoot(t)
+	boot := t.TempDir()
+	linux := filepath.Join(boot, "EFI/Linux")
+	if err := os.MkdirAll(linux, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linux, "bluefin-server_mainline-26.12.4955+3-0.efi"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := hosttest.New(map[string]string{
+		"BLUEFIN_ROOT":      root,
+		"BLUEFIN_BOOT_PATH": boot,
+	}, func(argv []string) (string, int) {
+		return "", 0
+	})
+	if code := Main(h.Host, []string{"v26.12.4955"}); code != 0 {
+		t.Fatalf("exit %d stderr=%q", code, h.Err.String())
+	}
+}

@@ -2,8 +2,9 @@
 // shell helpers ran curl: http and https only, no redirects followed,
 // connect and total timeouts, an optional size limit, and curl's --retry
 // (timeouts, DNS failures and HTTP 408/429/500/502/503/504/522/524, waiting
-// 1 s, then 2 s, or what Retry-After says). Failures carry curl's exit code
-// for the same failure, which the helpers' log lines report.
+// 1 s, then 2 s, or what Retry-After says, at most MaxTime, or 60 s when
+// unset). Failures carry curl's exit code for the same failure, which the
+// helpers' log lines report.
 package fetch
 
 import (
@@ -75,6 +76,15 @@ const (
 	fileSize            = 63
 )
 
+const defaultMaxRetryAfter = 60 * time.Second
+
+func (c *Client) maxRetryAfter() time.Duration {
+	if c.MaxTime > 0 {
+		return c.MaxTime
+	}
+	return defaultMaxRetryAfter
+}
+
 // Do sends req, retrying like curl --retry. It returns the last response,
 // or an *Error when no attempt got one (or, with Fail, the last one was an
 // HTTP error; the response is then returned too).
@@ -106,6 +116,9 @@ func (c *Client) Do(req Request) (*Response, error) {
 		if after == 0 {
 			after = wait
 			wait *= 2
+		}
+		if maxWait := c.maxRetryAfter(); after > maxWait {
+			after = maxWait
 		}
 		c.sleep(after)
 	}
@@ -171,7 +184,7 @@ func (c *Client) once(client *http.Client, req Request, target *url.URL, user, p
 	}
 	defer hresp.Body.Close()
 	if c.Fail && hresp.StatusCode >= 400 {
-		return &Response{Code: hresp.StatusCode}, retryAfter(hresp, time.Now()),
+		return &Response{Code: hresp.StatusCode}, retryAfter(hresp, time.Now(), c.maxRetryAfter()),
 			&Error{httpError, fmt.Errorf("the requested URL returned error: %d", hresp.StatusCode)}
 	}
 	if c.MaxSize > 0 && hresp.ContentLength > c.MaxSize {
@@ -188,10 +201,10 @@ func (c *Client) once(client *http.Client, req Request, target *url.URL, user, p
 	if c.MaxSize > 0 && int64(len(data)) > c.MaxSize {
 		return nil, 0, &Error{fileSize, errors.New("maximum file size exceeded")}
 	}
-	return &Response{Code: hresp.StatusCode, Body: data}, retryAfter(hresp, time.Now()), nil
+	return &Response{Code: hresp.StatusCode, Body: data}, retryAfter(hresp, time.Now(), c.maxRetryAfter()), nil
 }
 
-func retryAfter(resp *http.Response, now time.Time) time.Duration {
+func retryAfter(resp *http.Response, now time.Time, maxWait time.Duration) time.Duration {
 	if !transient(resp.StatusCode) {
 		return 0
 	}
@@ -203,10 +216,17 @@ func retryAfter(resp *http.Response, now time.Time) time.Duration {
 		if n <= 0 {
 			return 0
 		}
+		if n >= int64(maxWait/time.Second) {
+			return maxWait
+		}
 		return time.Duration(n) * time.Second
 	}
 	if t, err := http.ParseTime(v); err == nil && t.After(now) {
-		return t.Sub(now).Truncate(time.Second)
+		d := t.Sub(now).Truncate(time.Second)
+		if d > maxWait {
+			return maxWait
+		}
+		return d
 	}
 	return 0
 }

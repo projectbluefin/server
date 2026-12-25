@@ -15,7 +15,6 @@ package updatestatus
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -137,24 +136,17 @@ func Main(h *sys.Host, _ []string) int {
 	// (bluefin-server-<ver>+0[-<done>].efi or bluefin-server_mainline-<ver>+0[-<done>].efi)
 	// already failed its boot tries.
 	staged, rejected := "", ""
-	for _, prefix := range []string{"bluefin-server-", "bluefin-server_mainline-"} {
-		for _, uki := range sys.Glob(filepath.Join(h.BootPath(), "EFI", "Linux"), prefix+"*.efi") {
-			if !sys.Exists(uki) || booted == "" {
-				continue
+	for _, u := range sys.ScanUKIs(h.BootPath()) {
+		if booted == "" || !h.VersionGT(u.Version, booted, true) {
+			continue
+		}
+		if u.NoTriesLeft {
+			if rejected == "" || h.VersionGT(u.Version, rejected, true) {
+				rejected = u.Version
 			}
-			name := strings.TrimPrefix(filepath.Base(uki), prefix)
-			version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
-			if !h.VersionGT(version, booted, true) {
-				continue
-			}
-			if noTriesLeft(name) {
-				if rejected == "" || h.VersionGT(version, rejected, true) {
-					rejected = version
-				}
-			} else {
-				if staged == "" || h.VersionGT(version, staged, true) {
-					staged = version
-				}
+		} else {
+			if staged == "" || h.VersionGT(u.Version, staged, true) {
+				staged = u.Version
 			}
 		}
 	}
@@ -209,12 +201,6 @@ func Main(h *sys.Host, _ []string) int {
 	write(h, motd, text+"\n")
 	h.Test(true, agetty, "--reload")
 	return 0
-}
-
-func noTriesLeft(name string) bool {
-	plain, _ := filepath.Match("*+0.efi", name)
-	done, _ := filepath.Match("*+0-*.efi", name)
-	return plain || done
 }
 
 // when is `date -d @<ts> '+%Y-%m-%d %H:%M %Z'`, or @<ts> when ts is no time.

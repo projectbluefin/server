@@ -53,29 +53,62 @@ trim() {
     printf '%s' "${v%"${v##*[![:space:]]}"}"
 }
 
+resolve_keyring() {
+    if [ -n "${SYSUPDATE_IMPORT_KEYRING:-}" ]; then
+        printf '%s' "$SYSUPDATE_IMPORT_KEYRING"
+    elif [ -e /etc/systemd/import-pubring.pgp ]; then
+        printf '%s' /etc/systemd/import-pubring.pgp
+    else
+        printf '%s' /usr/lib/systemd/import-pubring.pgp
+    fi
+}
+
 # Fetch (once per URL) the SHA256SUMS next to a transfer's Source Path.
-# Sets the caller's "manifest" variable (no subshell, so the cache persists);
-# returns 1 when it cannot be read.
+# When verify is 1 (default, matching systemd-sysupdate), also fetch
+# SHA256SUMS.gpg and verify it with gpgv against the import keyring before
+# trusting the manifest. Sets the caller's "manifest" variable (no subshell,
+# so the cache persists); returns 1 when it cannot be read or verified.
 fetch_manifest() {
-    local url="${1%/}/SHA256SUMS" body
-    if [ -z "${manifest_cache[$url]+x}" ]; then
-        if body="$(curl -fsSL --max-time "$fetch_timeout" -- "$url" 2>/dev/null)"; then
-            # `curl -f` only fails on HTTP >= 400, so a captive portal or proxy
-            # error page can come back 200 with an HTML body and be trusted as a
-            # manifest. Only trust a real SHA256SUMS: at least one "<64 hex>
-            # <filename>" line. Anything else is treated as unreachable, so a
-            # non-release response never archives a working feature.
-            if printf '%s\n' "$body" | grep -qE '^[0-9a-f]{64}([[:space:]]|\*)'; then
-                manifest_cache[$url]="$body"
-            else
-                manifest_cache[$url]="__FETCH_FAILED__"
+    local base="${1%/}" verify="${2:-1}"
+    local url="${base}/SHA256SUMS" sig_url="${base}/SHA256SUMS.gpg"
+    local cache_key="${verify}:${url}" tmp keyring body
+    if [ -z "${manifest_cache[$cache_key]+x}" ]; then
+        tmp="$(mktemp -d)" || { warn "could not create a temporary directory"; return 1; }
+        if curl -fsSL --max-time "$fetch_timeout" -o "${tmp}/SHA256SUMS" -- "$url" 2>/dev/null; then
+            if [ "$verify" = 1 ]; then
+                keyring="$(resolve_keyring)"
+                mkdir -m 700 "${tmp}/gnupg"
+                if [ ! -s "$keyring" ]; then
+                    warn "keyring ${keyring} missing or empty; refusing unverified ${url}"
+                    manifest_cache[$cache_key]="__FETCH_FAILED__"
+                elif ! curl -fsSL --max-time "$fetch_timeout" -o "${tmp}/SHA256SUMS.gpg" -- "$sig_url" 2>/dev/null; then
+                    warn "could not fetch ${sig_url}; refusing unverified ${url}"
+                    manifest_cache[$cache_key]="__FETCH_FAILED__"
+                elif ! GNUPGHOME="${tmp}/gnupg" gpgv --keyring "$keyring" "${tmp}/SHA256SUMS.gpg" "${tmp}/SHA256SUMS" >/dev/null 2>&1; then
+                    warn "signature verification failed for ${url}"
+                    manifest_cache[$cache_key]="__FETCH_FAILED__"
+                fi
+            fi
+            if [ -z "${manifest_cache[$cache_key]+x}" ]; then
+                body="$(cat "${tmp}/SHA256SUMS")"
+                # `curl -f` only fails on HTTP >= 400, so a captive portal or proxy
+                # error page can come back 200 with an HTML body and be trusted as a
+                # manifest. Only trust a real SHA256SUMS: at least one "<64 hex>
+                # <filename>" line. Anything else is treated as unreachable, so a
+                # non-release response never archives a working feature.
+                if grep -qE '^[0-9a-f]{64}([[:space:]]|\*)' <<< "$body"; then
+                    manifest_cache[$cache_key]="$body"
+                else
+                    manifest_cache[$cache_key]="__FETCH_FAILED__"
+                fi
             fi
         else
-            manifest_cache[$url]="__FETCH_FAILED__"
+            manifest_cache[$cache_key]="__FETCH_FAILED__"
         fi
+        rm -rf "$tmp"
     fi
-    [ "${manifest_cache[$url]}" != "__FETCH_FAILED__" ] || return 1
-    manifest="${manifest_cache[$url]}"
+    [ "${manifest_cache[$cache_key]}" != "__FETCH_FAILED__" ] || return 1
+    manifest="${manifest_cache[$cache_key]}"
 }
 
 # Turn a MatchPattern into an anchored regex; @v is the version wildcard.
@@ -100,7 +133,7 @@ collect_feature_state() {
         # A transfer in a higher-precedence directory masks the same name below.
         [ -z "${seen_transfer[$base]:-}" ] || continue
         seen_transfer["$base"]=1
-        features="" path="" pattern="" section=""
+        features="" path="" pattern="" section="" verify=1
         while IFS= read -r line; do
             line="$(trim "$line")"
             case "$line" in
@@ -111,6 +144,12 @@ collect_feature_state() {
             value="$(trim "${line#*=}")"
             case "$section:$key" in
                 "[Transfer]:Features") features="$features ${value//,/ }" ;;
+                "[Transfer]:Verify")
+                    case "${value,,}" in
+                        no|false|0|off) verify=0 ;;
+                        *) verify=1 ;;
+                    esac
+                    ;;
                 "[Source]:Path") path="$value" ;;
                 "[Source]:MatchPattern") pattern="${value%% *}" ;;
             esac
@@ -118,7 +157,7 @@ collect_feature_state() {
 
         [ -n "$features" ] || continue
         found=unknown
-        if [ -n "$path" ] && [ -n "$pattern" ] && fetch_manifest "$path"; then
+        if [ -n "$path" ] && [ -n "$pattern" ] && fetch_manifest "$path" "$verify"; then
             found=no
             regex="$(pattern_regex "$pattern")"
             while IFS= read -r line; do

@@ -81,6 +81,8 @@ func TestPending(t *testing.T) {
 		{"newer staged LTS beats older rejected mainline", true, []string{"bluefin-server_mainline-26.09.4+0-3.efi", "bluefin-server-26.09.5+3-0.efi"}, 0, ""},
 		{"failed tries, plain counter", true, []string{"bluefin-server-26.09.10+0.efi"}, 1, "(bluefin-server-26.09.10+0.efi)"},
 		{"older exhausted UKI", true, []string{"bluefin-server-26.09.2+0-3.efi", "bluefin-server-26.09.5+3-0.efi"}, 0, ""},
+		{"mainline failed tries", true, []string{"bluefin-server_mainline-26.09.4+0-3.efi"}, 1,
+			"(bluefin-server_mainline-26.09.4+0-3.efi)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := host(t, tc.pending, tc.ukis...)
