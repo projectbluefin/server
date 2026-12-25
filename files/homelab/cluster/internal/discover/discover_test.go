@@ -119,3 +119,18 @@ func TestResolveHostPrefersIPv4(t *testing.T) {
 		t.Fatal(addr, err)
 	}
 }
+
+func TestManualResolvesLocalViaResolved(t *testing.T) {
+	orig := resolveSocket
+	t.Cleanup(func() { resolveSocket = orig })
+	resolveSocket = fakeResolved(t)
+
+	c, err := Manual(context.Background(), "cp1.local")
+	if err != nil || c.Name != "cp1.local" || len(c.Addrs) != 1 || c.Addrs[0].String() != "192.0.2.10:6447" {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+	c, err = Manual(context.Background(), "cp1.local:8443")
+	if err != nil || len(c.Addrs) != 1 || c.Addrs[0].String() != "192.0.2.10:8443" {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+}

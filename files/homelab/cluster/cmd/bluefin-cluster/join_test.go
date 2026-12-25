@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,5 +121,59 @@ func TestAttemptManualControlPlaneBadPort(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "bad port") {
 			t.Errorf("%s: want a bad port error, got %v", manual, err)
 		}
+	}
+}
+
+func TestRecordJoinedCreatesStateDir(t *testing.T) {
+	orig := ops.Root
+	t.Cleanup(func() { ops.Root = orig })
+	ops.Root = t.TempDir()
+
+	if err := recordJoined("lab"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(ops.Root, stateDir)
+	st, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat %s: %v", dir, err)
+	}
+	if st.Mode().Perm() != 0o700 {
+		t.Fatalf("state dir mode %o, want 0700", st.Mode().Perm())
+	}
+	data, err := os.ReadFile(filepath.Join(ops.Root, joinedMarker))
+	if err != nil || string(data) != "lab\n" {
+		t.Fatalf("joined marker %q, %v", data, err)
+	}
+}
+
+func TestRunJoinAlreadyJoinedStripsPassphrase(t *testing.T) {
+	origRoot, origConf := ops.Root, conf.DefaultPath
+	t.Cleanup(func() { ops.Root, conf.DefaultPath = origRoot, origConf })
+	ops.Root = t.TempDir()
+	conf.DefaultPath = filepath.Join(t.TempDir(), "homelab.conf")
+
+	kubelet := filepath.Join(ops.Root, ops.K0sKubelet)
+	if err := os.MkdirAll(filepath.Dir(kubelet), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kubelet, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conf.DefaultPath, []byte("HOMELAB_ROLE=node\nHOMELAB_JOIN_PASSPHRASE=secret-pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runJoin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ops.Root, joinedMarker)); err != nil {
+		t.Fatalf("expected joined marker: %v", err)
+	}
+	got, err := os.ReadFile(conf.DefaultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "HOMELAB_JOIN_PASSPHRASE") {
+		t.Fatalf("expected passphrase to be stripped, got %q", string(got))
 	}
 }

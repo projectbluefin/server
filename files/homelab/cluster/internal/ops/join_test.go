@@ -83,7 +83,16 @@ func kubeadmGrant() Grant {
 
 func TestJoinK0sWritesTokenAndStartsFirstBoot(t *testing.T) {
 	root := withRoot(t)
-	calls := fakeRun(t, nil)
+	origTimeout, origPoll := K0sJoinTimeout, K0sJoinPoll
+	t.Cleanup(func() { K0sJoinTimeout, K0sJoinPoll = origTimeout, origPoll })
+	K0sJoinTimeout, K0sJoinPoll = time.Second, 5*time.Millisecond
+
+	calls := fakeRun(t, func(name string, args []string) ([]byte, error) {
+		if name == "systemctl" && strings.Join(args, " ") == "enable --now k0s-first-boot.service" {
+			touch(t, root, K0sKubelet)
+		}
+		return nil, nil
+	})
 	if err := Join(context.Background(), Grant{Runtime: RuntimeK0s, K0sToken: k0sToken, TTLSeconds: 900}); err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +104,25 @@ func TestJoinK0sWritesTokenAndStartsFirstBoot(t *testing.T) {
 	if st, _ := os.Stat(file); st.Mode().Perm() != 0o600 {
 		t.Fatalf("token file mode %v, want 0600", st.Mode().Perm())
 	}
-	if want := []string{"systemctl enable --now k0s-first-boot.service"}; strings.Join(*calls, "\n") != strings.Join(want, "\n") {
+	want := []string{
+		"systemctl try-restart k0sworker.service",
+		"systemctl enable --now k0s-first-boot.service",
+	}
+	if strings.Join(*calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("commands %q, want %q", *calls, want)
+	}
+}
+
+func TestJoinK0sFailsWhenKubeletConfNeverAppears(t *testing.T) {
+	withRoot(t)
+	origTimeout, origPoll := K0sJoinTimeout, K0sJoinPoll
+	t.Cleanup(func() { K0sJoinTimeout, K0sJoinPoll = origTimeout, origPoll })
+	K0sJoinTimeout, K0sJoinPoll = 50*time.Millisecond, 5*time.Millisecond
+
+	fakeRun(t, nil)
+	err := Join(context.Background(), Grant{Runtime: RuntimeK0s, K0sToken: k0sToken, TTLSeconds: 900})
+	if err == nil || !strings.Contains(err.Error(), K0sKubelet) {
+		t.Fatalf("got %v, want error mentioning %s", err, K0sKubelet)
 	}
 }
 
