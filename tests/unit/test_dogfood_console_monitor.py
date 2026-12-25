@@ -273,3 +273,57 @@ def test_screen_capture_fails_on_truncated_ppm(tmp_path: Path) -> None:
 
 def test_console_install_omits_locked_root_password_credential() -> None:
     assert 'if [ "${install_mode}" != console ]; then\n    install_creds+=(-smbios "$(cred passwd.hashed-password.root "${state}/passwd.hashed-password.root")")\nfi' in TEXT
+
+
+def test_console_install_types_every_wrong_disk_answer_before_the_right_one() -> None:
+    body = function("console_install")
+    steps = ["type_keys \"${name}\" $'9\\n'", "There is no disk 9",
+             "type_keys \"${name}\" $'disk\\n'", "Not a disk number: disk",
+             "type_keys \"${name}\" $'\\n'\n    wait_disk_question \"${name}\"",
+             "type_keys \"${name}\" \"${n}\"$'\\n'"]
+    at = [body.index(step) for step in steps]
+    assert at == sorted(at)
+
+
+def wait_disk_question(tmp_path: Path, screen: str, count: int) -> subprocess.CompletedProcess:
+    (tmp_path / "t.screen.log").write_text(screen)
+    script = (
+        'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+        "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + re.search(r"^last_screen\(\) .*\n", TEXT, re.M)[0]
+        + re.search(r"^disk_questions\(\) .*\n", TEXT, re.M)[0]
+        + function("wait_prompt") + function("wait_disk_question")
+        + f"wait_disk_question t {count} 2\n"
+    )
+    return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_wait_disk_question_needs_a_new_question_after_an_empty_answer(tmp_path: Path) -> None:
+    question = "Disk number (1-2), or q to cancel:"
+
+    def screen(lines: list[str]) -> str:
+        return ("=== screen 0 " + str(len(lines) - 1) + "\n" + "\n".join(lines)
+                + "\n=== console 1 printk=0 mute=active noise=0\n")
+
+    before = [question + " disk", "Not a disk number: disk", question]
+    unanswered = wait_disk_question(tmp_path, screen(before), 3)
+    assert unanswered.returncode != 0
+    assert "did not ask for the disk again" in unanswered.stderr
+    asked_again = wait_disk_question(tmp_path, screen([*before, question]), 3)
+    assert asked_again.returncode == 0, asked_again.stderr
+
+
+def test_first_boot_types_two_different_passwords_before_the_real_one() -> None:
+    body = function("console_first_boot")
+    wrong = body.index("type_keys \"${name}\" \"${pw}x\"$'\\n'")
+    fresh = re.search(r"'(new root password\([^']+)' 60", body[wrong:])
+    assert fresh, "the first password question is not awaited after a mismatch"
+    assert "type_keys \"${name}\" \"${pw}\"$'\\n'" in body[wrong + fresh.end():]
+    # The "again" question must not pass for the first one.
+    for line, first in (("Please enter the new root password (empty to skip):", True),
+                        ("Please enter new root password:", True),
+                        ("Please enter the new root password again:", False)):
+        found = subprocess.run(["grep", "-qE", fresh[1]], input=line, text=True).returncode == 0
+        assert found is first, line

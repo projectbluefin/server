@@ -38,14 +38,16 @@
 #   2. stop the stock stick's systemd-boot countdown and pick the profile's
 #      entry with the arrow keys (screendumps of each step; #450), then
 #      pick the target among two disks by its number in the installer's disk
-#      list (size, model, by-id name), type "yes" at sysinstall's
+#      list (size, model, by-id name; a number not in the list, a word and
+#      an empty answer are asked again), type "yes" at sysinstall's
 #      confirmation, and see "installed ... remove the USB stick" before the
 #      restart; the other disk stays untouched. Each of these screens is
 #      also a screendump while it waits for its answer (#876):
 #      <name>.screen-{disk-question,install-summary,install-done}.png
 #      (plus home-server-options for DOGFOOD_PROFILE=home-server)
 #   3. the first boot asks for a root password on tty1: an empty answer is
-#      refused and asked again, then a password typed twice; the tty1 login
+#      refused and asked again, and so are two different passwords, then a
+#      password typed twice; the tty1 login
 #      banner shows the hostname and IP address, a wrong password is refused,
 #      and root logs in at tty1 with the password typed; screendumps
 #      <name>.screen-{root-password,login-prompt,first-login}.png (#876)
@@ -874,11 +876,31 @@ check_console_install() {
     check_done_screen "${name}"
 }
 
+# disk_questions <name>: how often the newest snapshot of the monitor shows the
+# installer's disk question, answered or not.
+disk_questions() { last_screen "$1" | grep -cE '^Disk number \(1-2\), or q to cancel:' || true; }
+
+# wait_disk_question <name> <count> [<seconds>]: wait until the monitor shows
+# the disk question <count> times and the last one still waits for its answer.
+wait_disk_question() {
+    local deadline=$(( $(date +%s) + ${3:-60} ))
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        if [ "$(disk_questions "$1")" -ge "$2" ]; then
+            wait_prompt "$1" 'Disk number \(1-2\), or q to cancel:$' 60 console
+            return 0
+        fi
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the installer did not ask for the disk again after an empty answer"
+}
+
 # console_install <name>: install the way a person at the monitor does: pick
 # the target by its number among two disks, confirm with "yes", see the
 # "installed" screen, press Enter to restart (or retain a genuine failure).
 console_install() {
-    local name="$1" log="${state}/$1" decoy="${state}/decoy.raw" list n
+    local name="$1" log="${state}/$1" decoy="${state}/decoy.raw" list n asked
     rm -f "${decoy}"
     truncate -s 8G "${decoy}"
     cat > "${state}/done-probe.conf" <<EOF
@@ -921,6 +943,13 @@ FAILURE
     type_keys "${name}" $'9\n'
     wait_screen "${name}" 'There is no disk 9\.'
     wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
+    type_keys "${name}" $'disk\n'
+    wait_screen "${name}" 'Not a disk number: disk$'
+    wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
+    # Two disks have no default: Enter alone asks again, without a message.
+    asked="$(disk_questions "${name}")"
+    type_keys "${name}" $'\n'
+    wait_disk_question "${name}" "$(( asked + 1 ))"
     type_keys "${name}" "${n}"$'\n'
     if [ "${console_failure}" = kernel ]; then
         wait_screen "${name}" 'Failed to open kernel image' "${timeout_s}"
@@ -1316,7 +1345,13 @@ console_first_boot() {
     screen_capture "${name}" root-password
     type_keys "${name}" $'\n'
     wait_screen "${name}" 'not accepted here' 60
-    wait_prompt "${name}" 'new root password' 60
+    # Two different passwords are refused and asked again from the start. The
+    # second question is "... root password again", so do not match that one.
+    wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
+    type_keys "${name}" "${pw}"$'\n'
+    wait_prompt "${name}" 'root password again' 60
+    type_keys "${name}" "${pw}x"$'\n'
+    wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
     type_keys "${name}" "${pw}"$'\n'
     wait_prompt "${name}" 'root password again' 60
     type_keys "${name}" "${pw}"$'\n'
@@ -1388,7 +1423,7 @@ if [ "${target_kind}" = prior-install ]; then
 fi
 
 if [ "${install_mode}" = console ]; then
-    login_proof="the first boot refused an empty root password, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
+    login_proof="the first boot refused an empty root password and two that differ, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
     [ "${profile}" != home-server ] || login_proof="${login_proof}; the Homebrew seed archive and its first-boot unit were in place"
     echo "PASS: offline installer installed ${ver} at the console: the target picked by number from a list with size and model, confirmed, 'installed, remove the USB stick' shown before the restart; ${login_proof}"
     exit 0
