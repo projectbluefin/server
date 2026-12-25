@@ -437,7 +437,7 @@ CANCELLED = {
              "PROBE cancel-sysinstall-state=inactive invocation=\nPROBE cancel-disk-choice=\n"
              "PROBE failure-done-invocation=\nPROBE cancel-disks=2\nPROBE failure-parts=0 decoy-parts=0\n",
     "ttyS2": "bluefin-installer-disk[9]: bluefin-installer-disk: installation cancelled: no disk was chosen\n"
-             "systemd[1]: Dependency failed for systemd-sysinstall.service - System Installation.\n",
+             "systemd[1]: Dependency failed for System Install Tool.\n",
 }
 
 
@@ -451,7 +451,11 @@ CANCELLED = {
     ("ttyS1", "failure-parts=0", "failure-parts=2", "left partitions on the target or other disk"),
     ("ttyS1", "done-invocation=", "done-invocation=0123", "the done unit ran after failure"),
     ("ttyS2", "Dependency failed for", "Starting", "did not stop systemd-sysinstall from starting"),
-    ("ttyS2", "systemd[1]: ", "systemd[1]: Starting systemd-sysinstall.service - x\nsystemd[1]: ",
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Starting System Install Tool...\nsystemd[1]: ",
+     "systemd-sysinstall started after the cancel"),
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Started System Install Tool.\nsystemd[1]: ",
+     "systemd-sysinstall started after the cancel"),
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Starting systemd-sysinstall.service - System Install Tool...\nsystemd[1]: ",
      "systemd-sysinstall started after the cancel"),
 ])
 def test_a_cancelled_disk_question_must_not_start_sysinstall(

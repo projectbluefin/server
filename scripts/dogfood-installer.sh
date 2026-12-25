@@ -945,6 +945,8 @@ wait_confirm_again() {
 # check_disk_cancelled <name>: the disk question failed without naming a disk
 # and systemd-sysinstall.service never started: no invocation when the probe
 # looked, and no start in the journal until the machine was powered off.
+# systemd logs the unit's description ("Starting System Install Tool...") or,
+# with another status format, its name first: match both.
 check_disk_cancelled() {
     local name="$1" log="${state}/$1"
     grep -aq 'PROBE cancel-result=exit-code status=1 action=none$' "${log}.ttyS1.log" \
@@ -959,9 +961,9 @@ check_disk_cancelled() {
         || fail "${name}: no cancellation reason in the serial journal"
     ! grep -aqF 'bluefin-installer-disk: chose ' "${log}.ttyS2.log" \
         || fail "${name}: the disk question chose a disk before the cancel"
-    grep -aqE 'Dependency failed for systemd-sysinstall\.service|systemd-sysinstall\.service: Job .* failed with result .dependency.' "${log}.ttyS2.log" \
+    grep -aqE 'Dependency failed for (systemd-sysinstall\.service|System Install Tool)|systemd-sysinstall\.service: Job .* failed with result .dependency.' "${log}.ttyS2.log" \
         || fail "${name}: the cancel did not stop systemd-sysinstall from starting"
-    ! grep -aqE 'Start(ing|ed) systemd-sysinstall\.service' "${log}.ttyS2.log" \
+    ! grep -aqE 'Start(ing|ed) (systemd-sysinstall\.service|System Install Tool)' "${log}.ttyS2.log" \
         || fail "${name}: systemd-sysinstall started after the cancel"
     last_screen "${name}" | grep -qF 'No disk was changed.' \
         || fail "${name}: the monitor does not say that no disk was changed"
