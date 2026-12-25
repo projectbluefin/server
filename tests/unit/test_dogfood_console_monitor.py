@@ -16,6 +16,9 @@ TEXT = (ROOT / "scripts/dogfood-installer.sh").read_text()
 
 
 def function(name: str) -> str:
+    match = re.search(rf"^{name}\(\) \{{.*?\n", TEXT, re.M)
+    if match and match[0].rstrip().endswith("}"):
+        return match[0]
     match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", TEXT, re.M | re.S)
     assert match, name
     return match[0]
@@ -273,3 +276,76 @@ def test_screen_capture_fails_on_truncated_ppm(tmp_path: Path) -> None:
 
 def test_console_install_omits_locked_root_password_credential() -> None:
     assert 'if [ "${install_mode}" != console ]; then\n    install_creds+=(-smbios "$(cred passwd.hashed-password.root "${state}/passwd.hashed-password.root")")\nfi' in TEXT
+
+
+def test_console_install_types_every_wrong_disk_answer_before_the_right_one() -> None:
+    body = function("console_install")
+    steps = ["type_keys \"${name}\" $'9\\n'", "There is no disk 9",
+             "type_keys \"${name}\" $'disk\\n'", "Not a disk number: disk",
+             "type_keys \"${name}\" $'\\n'\n    wait_disk_question \"${name}\"",
+             "type_keys \"${name}\" \"${n}\"$'\\n'"]
+    at = [body.index(step) for step in steps]
+    assert at == sorted(at)
+
+
+def wait_disk_question(tmp_path: Path, screen: str, count: int) -> subprocess.CompletedProcess:
+    (tmp_path / "t.screen.log").write_text(screen)
+    script = (
+        'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+        "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("last_screen")
+        + function("disk_questions")
+        + function("wait_prompt") + function("wait_disk_question")
+        + f"wait_disk_question t {count} 2\n"
+    )
+    return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_wait_disk_question_needs_a_new_question_after_an_empty_answer(tmp_path: Path) -> None:
+    question = "Disk number (1-2), or q to cancel:"
+
+    def screen(lines: list[str], cursor: int | None = None) -> str:
+        cur = len(lines) - 1 if cursor is None else cursor
+        return ("=== screen 0 " + str(cur) + "\n" + "\n".join(lines)
+                + "\n=== console 1 printk=0 mute=active noise=0\n")
+
+    before = [question + " disk", "Not a disk number: disk", question]
+    unanswered = wait_disk_question(tmp_path, screen(before), 3)
+    assert unanswered.returncode != 0
+    assert "did not ask for the disk again" in unanswered.stderr
+    asked_again = wait_disk_question(tmp_path, screen([*before, question]), 3)
+    assert asked_again.returncode == 0, asked_again.stderr
+    # Count met, but cursor is not on the unanswered prompt: must honor the 2s deadline.
+    off_prompt = wait_disk_question(tmp_path, screen([*before, question, "still busy"]), 3)
+    assert off_prompt.returncode != 0
+    assert "the monitor never asked" in off_prompt.stderr
+
+
+def test_first_boot_types_two_different_passwords_before_the_real_one() -> None:
+    body = function("console_first_boot")
+    before_login = body[:body.index("login-screen.log")]
+    fresh_re = re.search(r"'(new root password\([^']+)' 60", before_login)
+    assert fresh_re, "the first password question is not awaited after a mismatch"
+    steps = [
+        'type_keys "${name}" "${pw}a"$\'\\n\'',
+        "wait_prompt \"${name}\" 'root password again' 60",
+        'type_keys "${name}" "${pw}b"$\'\\n\'',
+        "wait_screen \"${name}\" 'Entered passwords did not match, please try again\\.' 60",
+        f"wait_prompt \"${{name}}\" '{fresh_re[1]}' 60",
+        'type_keys "${name}" "${pw}"$\'\\n\'',
+        "wait_prompt \"${name}\" 'root password again' 60",
+        'type_keys "${name}" "${pw}"$\'\\n\'',
+    ]
+    pos = 0
+    for step in steps:
+        found_at = before_login.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step before login: {step}"
+        pos = found_at + len(step)
+    # The "again" question must not pass for the first one.
+    for line, first in (("Please enter the new root password (empty to skip):", True),
+                        ("Please enter new root password:", True),
+                        ("Please enter the new root password again:", False)):
+        found = subprocess.run(["grep", "-qE", fresh_re[1]], input=line, text=True).returncode == 0
+        assert found is first, line
