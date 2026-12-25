@@ -15,9 +15,6 @@
 package updatepending
 
 import (
-	"path/filepath"
-	"strings"
-
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
@@ -35,17 +32,10 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		return 0
 	}
-	linux := filepath.Join(boot, "EFI", "Linux")
-	ukis := append(sys.Glob(linux, "bluefin-server-*+0-*.efi"), sys.Glob(linux, "bluefin-server-*+0.efi")...)
-	for _, uki := range ukis {
-		if !sys.Exists(uki) {
-			continue
-		}
-		name := strings.TrimPrefix(filepath.Base(uki), "bluefin-server-")
-		version, _, _ := strings.Cut(name, "+")
-		if h.VersionGT(version, booted, false) {
+	for _, u := range sys.ScanUKIs(boot) {
+		if u.NoTriesLeft && h.VersionGT(u.Version, booted, false) {
 			h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
-				version, filepath.Base(uki), booted)
+				u.Version, u.File, booted)
 			return 1
 		}
 	}

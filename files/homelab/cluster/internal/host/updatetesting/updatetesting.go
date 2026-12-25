@@ -105,9 +105,7 @@ func Main(h *sys.Host, args []string) int {
 		return rc
 	}
 	// `systemd-sysupdate update` also exits 0 when it staged nothing (e.g. an older tag).
-	linux := filepath.Join(h.BootPath(), "EFI", "Linux")
-	uki := "bluefin-server-" + tag[1:]
-	if len(sys.Glob(linux, uki+".efi")) == 0 && len(sys.Glob(linux, uki+"+*.efi")) == 0 {
+	if !sys.HasUKI(h.BootPath(), tag[1:]) {
 		h.Eprintf("%s: %s was not installed; is it older than the installed version?\n", prog, tag)
 		return 1
 	}

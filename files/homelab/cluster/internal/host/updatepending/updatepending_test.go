@@ -76,6 +76,8 @@ func TestPending(t *testing.T) {
 			"Bluefin Server 26.09.4 is installed but failed its boot tries (bluefin-server-26.09.4+0-3.efi); staying on 26.09.3 until a newer release replaces it\n"},
 		{"failed tries, plain counter", true, []string{"bluefin-server-26.09.10+0.efi"}, 1, "(bluefin-server-26.09.10+0.efi)"},
 		{"older exhausted UKI", true, []string{"bluefin-server-26.09.2+0-3.efi", "bluefin-server-26.09.5+3-0.efi"}, 0, ""},
+		{"mainline failed tries", true, []string{"bluefin-server_mainline-26.09.4+0-3.efi"}, 1,
+			"(bluefin-server_mainline-26.09.4+0-3.efi)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := host(t, tc.pending, tc.ukis...)

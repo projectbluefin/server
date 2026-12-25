@@ -15,7 +15,6 @@ package updatestatus
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -134,21 +133,16 @@ func Main(h *sys.Host, _ []string) int {
 	booted := sys.ImageVersion(osRelease)
 
 	// A UKI newer than the booted one is staged; one with no tries left
-	// (bluefin-server-<ver>+0[-<done>].efi) already failed its boot tries.
+	// (bluefin-server-<ver>+0[-<done>].efi or mainline) already failed its boot tries.
 	staged, rejected := "", ""
-	for _, uki := range sys.Glob(filepath.Join(h.BootPath(), "EFI", "Linux"), "bluefin-server-*.efi") {
-		if !sys.Exists(uki) || booted == "" {
+	for _, u := range sys.ScanUKIs(h.BootPath()) {
+		if booted == "" || !h.VersionGT(u.Version, booted, true) {
 			continue
 		}
-		name := strings.TrimPrefix(filepath.Base(uki), "bluefin-server-")
-		version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
-		if !h.VersionGT(version, booted, true) {
-			continue
-		}
-		if noTriesLeft(name) {
-			rejected = version
+		if u.NoTriesLeft {
+			rejected = u.Version
 		} else {
-			staged = version
+			staged = u.Version
 		}
 	}
 
@@ -202,12 +196,6 @@ func Main(h *sys.Host, _ []string) int {
 	write(h, motd, text+"\n")
 	h.Test(true, agetty, "--reload")
 	return 0
-}
-
-func noTriesLeft(name string) bool {
-	plain, _ := filepath.Match("*+0.efi", name)
-	done, _ := filepath.Match("*+0-*.efi", name)
-	return plain || done
 }
 
 // when is `date -d @<ts> '+%Y-%m-%d %H:%M %Z'`, or @<ts> when ts is no time.
