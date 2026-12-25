@@ -37,14 +37,7 @@ sudo systemd-sysupdate --component=nvidia-container-toolkit update
 
 ### Try a Testing Release
 
-Installed nodes can pull one `testing` pre-release without changing `/etc`:
-
-```bash
-sudo bluefin-host update-testing            # newest pre-release
-sudo bluefin-host update-testing v<ver>     # a specific one
-```
-
-Enable any optional extensions first so they update with the OS, then reboot. The command also updates `k0s` and `nvidia-container-toolkit` if installed; update k0s controllers before workers. The OS returns to `stable` once a newer `stable` release ships. Diskless nodes cannot use this command; boot a testing image instead.
+See [Opt into the testing branch](troubleshooting.md#opt-into-the-testing-branch) for instructions covering installed nodes (`sudo bluefin-host update-testing`), diskless/network-boot nodes, fresh USB installs, and returning to `stable`.
 
 ## Kernel Selection (LTS Default vs. Mainline)
 
