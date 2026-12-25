@@ -114,7 +114,13 @@ func TestBanner(t *testing.T) {
 			"Last update check: 2023-11-14 22:13 UTC, up to date\n\n"},
 		{"in progress", nil, []sysupdateRun{{invocation: "a", active: "activating", result: "success"}}, "Last update check: never\n\n"},
 		{"staged", []string{"bluefin-server-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 staged, it boots at the next reboot\n"},
+		{"staged mainline", []string{"bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 staged, it boots at the next reboot\n"},
 		{"rejected", []string{"bluefin-server-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"rejected mainline next to untried LTS", []string{"bluefin-server-1.1+3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"newer rejected LTS beats older staged mainline", []string{"bluefin-server_mainline-1.1+3.efi", "bluefin-server-1.2+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
+		{"newer staged LTS beats older rejected mainline", []string{"bluefin-server_mainline-1.1+0-3.efi", "bluefin-server-1.2+3-0.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 staged, it boots at the next reboot\n"},
+		{"newer rejected LTS beats older rejected mainline", []string{"bluefin-server-1.2+0-3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
+		{"newer staged LTS beats older staged mainline", []string{"bluefin-server-1.2+3.efi", "bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 staged, it boots at the next reboot\n"},
 		{"timer off", nil, []sysupdateRun{{timer: "disabled"}}, "Bluefin Server 1.0, automatic updates off (systemd-sysupdate.timer is disabled)\n"},
 		{"escapes", nil, []sysupdateRun{{invocation: "e", exit: "@1700000000", result: "x", journal: "bad C:\\x\x1b[2J"}}, "FAILED 2023-11-14 22:13 UTC: bad C:\\\\x[2J\n"},
 	} {

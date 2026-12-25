@@ -31,6 +31,7 @@ KEY_ELEMENTS = {
 }
 MODULE_SIGNERS = {
     "bluefin-server/kernel-modules.bst",
+    "bluefin-server/kernel-modules-mainline.bst",
     "zfs/openzfs-signed.bst",
     "nvidia/nvidia-open-595-signed.bst",
     "nvidia/nvidia-open-620-signed.bst",

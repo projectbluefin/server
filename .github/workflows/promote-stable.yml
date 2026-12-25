@@ -141,7 +141,10 @@ jobs:
         run: |
           set -euo pipefail
           gh release download "${PREV_TAG}" --dir dist/stable
-          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+          # The candidate's own script; releases before the mainline UKIs lack --existing.
+          existing=()
+          if grep -q -- --existing scripts/publish-release.sh; then existing=(--existing); fi
+          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg "${existing[@]}"
           gh release download "${TAG}" --dir dist/testing
           bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
 

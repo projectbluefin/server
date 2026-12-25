@@ -35,7 +35,9 @@ def release_files(version: str) -> list[str]:
         f"bluefin-server_{version}_{UUID_A}.usr.raw",
         f"bluefin-server_{version}_{UUID_B}.usr-verity.raw",
         f"bluefin-server-{version}.efi",
+        f"bluefin-server_mainline-{version}.efi",
         f"bluefin-server-netboot_{version}.efi",
+        f"bluefin-server-netboot-mainline_{version}.efi",
         f"bluefin-server-netboot_{version}.esp.raw",
         f"bluefin-server-installer_{version}.raw",
         f"bluefin-server_{version}.spdx.json",
@@ -197,6 +199,57 @@ def test_missing_artifact_kind_is_refused(release: Path, signers) -> None:
     result = verify(release, signers[0].keyring)
     assert result.returncode != 0
     assert "needs exactly one file matching bluefin-server_26\\.09\\.7\\.spdx\\.json, found 0" in result.stderr
+
+
+def test_missing_mainline_uki_is_refused_by_default(release: Path, signers) -> None:
+    drop = f"bluefin-server_mainline-{VERSION}.efi"
+    names = [n for n in release_files(VERSION) if n != drop]
+    (release / drop).unlink()
+    write_sums(release, names)
+    signers[0].sign(release / "SHA256SUMS")
+    result = verify(release, signers[0].keyring)
+    assert result.returncode != 0
+    assert "needs exactly one file matching bluefin-server_mainline-26\\.09\\.7\\.efi, found 0" in result.stderr
+
+
+def test_existing_mode_accepts_previous_release_without_mainline_ukis(release: Path, signers) -> None:
+    dropped = {
+        f"bluefin-server_mainline-{VERSION}.efi",
+        f"bluefin-server-netboot-mainline_{VERSION}.efi",
+    }
+    names = [n for n in release_files(VERSION) if n not in dropped]
+    for name in dropped:
+        (release / name).unlink()
+    write_sums(release, names)
+    signers[0].sign(release / "SHA256SUMS")
+    result = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert result.returncode == 0, result.stderr
+
+
+def test_existing_mode_still_enforces_integrity_and_signature(release: Path, signers) -> None:
+    # Bad signature
+    signers[1].sign(release / "SHA256SUMS")
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and "SHA256SUMS.gpg does not verify" in res.stderr
+    # Restore signature, test unsigned extra file
+    signers[0].sign(release / "SHA256SUMS")
+    extra = release / "extra.bin"
+    extra.write_text("rogue\n")
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and "not covered by SHA256SUMS: extra.bin" in res.stderr
+    extra.unlink()
+    # Bad checksum
+    raw = release / f"bluefin-server_{VERSION}.raw"
+    orig = raw.read_bytes()
+    raw.write_text("tampered\n")
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and "checksum mismatch" in res.stderr
+    raw.write_bytes(orig)
+    # Missing listed file
+    zfs = release / f"zfs_{VERSION}.raw.zst"
+    zfs.unlink()
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and f"listed in SHA256SUMS but missing: zfs_{VERSION}.raw.zst" in res.stderr
 
 
 @pytest.mark.parametrize(

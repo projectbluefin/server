@@ -46,6 +46,10 @@ sudo bluefin-host update-testing v<ver>     # a specific one
 
 Enable any optional extensions first so they update with the OS, then reboot. The command also updates `k0s` and `nvidia-container-toolkit` if installed; update k0s controllers before workers. The OS returns to `stable` once a newer `stable` release ships. Diskless nodes cannot use this command; boot a testing image instead.
 
+## Kernel Selection (LTS Default vs. Mainline)
+
+Bluefin Server boots an LTS kernel by default and offers a mainline kernel as an opt-in feature (`kernel-mainline`). See [Switching Kernels](switching-kernels.md).
+
 ## Automatic Updates and Rollback
 
 Installed nodes enable `systemd-sysupdate.timer` and `systemd-sysupdate-reboot.timer` by default.

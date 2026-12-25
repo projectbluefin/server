@@ -177,6 +177,7 @@ func Main(h *sys.Host, _ []string) int {
 
 	var transfers []transfer
 	seen := map[string]bool{}
+	matched := map[string]bool{}
 	for _, d := range dirs {
 		for _, t := range sys.Glob(d, "*.transfer") {
 			if !sys.Exists(t) || seen[filepath.Base(t)] {
@@ -184,18 +185,29 @@ func Main(h *sys.Host, _ []string) int {
 			}
 			seen[filepath.Base(t)] = true
 			data, _ := os.ReadFile(t)
-			want := false
+			var hit []string
 			for _, f := range sys.Fields(ini("Transfer", "Features", data)) {
 				for _, e := range enabled {
-					want = want || f == e
+					if f == e {
+						hit = append(hit, f)
+					}
 				}
 			}
-			if !want {
+			if len(hit) == 0 {
 				continue
 			}
 			path, target, source := ini("Target", "Path", data), ini("Target", "MatchPattern", data), ini("Source", "MatchPattern", data)
+			rel := ini("Target", "PathRelativeTo", data)
+			// Only fetch version-locked sysext transfers; skip UKI features
+			// (e.g. kernel-mainline targeting PathRelativeTo=boot).
+			if rel != "" && rel != "root" {
+				continue
+			}
 			if path == "" || target == "" || source == "" {
 				return die(t + ": needs [Target] Path=, MatchPattern= and [Source] MatchPattern=")
+			}
+			for _, f := range hit {
+				matched[f] = true
 			}
 			transfers = append(transfers, transfer{
 				file:   t,
@@ -208,6 +220,12 @@ func Main(h *sys.Host, _ []string) int {
 		log("enabled features " + features + " have no transfers; nothing to fetch")
 		return 0
 	}
+	var matchedList []string
+	for name := range matched {
+		matchedList = append(matchedList, name)
+	}
+	sort.Strings(matchedList)
+	sysextFeatures := strings.Join(matchedList, " ")
 
 	missing := func() []transfer {
 		var need []transfer
@@ -249,7 +267,7 @@ func Main(h *sys.Host, _ []string) int {
 
 	need := missing()
 	if len(need) == 0 {
-		log("the " + features + " sysext(s) for " + version + " are already installed")
+		log("the " + sysextFeatures + " sysext(s) for " + version + " are already installed")
 		return 0
 	}
 	log("fetching for " + version + ": " + list(need, func(t transfer) string { return filepath.Base(t.target) }))
@@ -339,7 +357,7 @@ func Main(h *sys.Host, _ []string) int {
 			return rc
 		}
 	}
-	log("merged the " + features + " sysext(s) for " + version + " (" + mode + ")")
+	log("merged the " + sysextFeatures + " sysext(s) for " + version + " (" + mode + ")")
 	return 0
 }
 

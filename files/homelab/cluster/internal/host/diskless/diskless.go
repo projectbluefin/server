@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	pinnedRE  = regexp.MustCompile(`^bluefin-server(-netboot)?_[0-9A-Za-z.]+\.(raw|efi)$`)
+	pinnedRE  = regexp.MustCompile(`^bluefin-server(-netboot(-mainline)?)?_[0-9A-Za-z.]+\.(raw|efi)$`)
 	releaseRE = regexp.MustCompile(`^bluefin-server_([0-9A-Za-z.]+)\.raw$`)
 )
 
@@ -159,10 +159,10 @@ func Check(h *sys.Host, _ []string) int {
 }
 
 // MaskUKITransfer is systemd-sysupdated.service's ExecStartPre= on diskless
-// boots: no ESP is mounted, so 20-uki.transfer (PathRelativeTo=boot) cannot
-// resolve $BOOT and systemd-sysupdate would refuse every verb for the host
-// (#375). Diskless nodes never update their UKI, so mask that one transfer
-// for this boot. --root=DIR is for tests.
+// boots: no ESP is mounted, so 20-uki.transfer and 21-uki-mainline.transfer
+// (PathRelativeTo=boot) cannot resolve $BOOT and systemd-sysupdate would
+// refuse every verb for the host (#375). Diskless nodes never update their
+// UKI, so mask both transfers for this boot. --root=DIR is for tests.
 func MaskUKITransfer(h *sys.Host, args []string) int {
 	root := ""
 	for _, arg := range args {
@@ -177,14 +177,15 @@ func MaskUKITransfer(h *sys.Host, args []string) int {
 		return 0
 	}
 	dir := root + "/run/sysupdate.d"
-	if err := sys.MkdirP(dir); err == nil {
-		err = sys.SymlinkForce("/dev/null", dir+"/20-uki.transfer")
-		if err == nil {
-			return 0
-		}
+	if err := sys.MkdirP(dir); err != nil {
 		h.Eprintf("bluefin-host mask-uki-transfer: %v\n", err)
-	} else {
-		h.Eprintf("bluefin-host mask-uki-transfer: %v\n", err)
+		return 1
 	}
-	return 1
+	for _, transfer := range []string{"20-uki.transfer", "21-uki-mainline.transfer"} {
+		if err := sys.SymlinkForce("/dev/null", dir+"/"+transfer); err != nil {
+			h.Eprintf("bluefin-host mask-uki-transfer: %v\n", err)
+			return 1
+		}
+	}
+	return 0
 }

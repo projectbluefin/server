@@ -36,18 +36,36 @@ func Main(h *sys.Host, _ []string) int {
 		return 0
 	}
 	linux := filepath.Join(boot, "EFI", "Linux")
-	ukis := append(sys.Glob(linux, "bluefin-server-*+0-*.efi"), sys.Glob(linux, "bluefin-server-*+0.efi")...)
-	for _, uki := range ukis {
-		if !sys.Exists(uki) {
-			continue
+	staged, rejected, rejectedBase := "", "", ""
+	for _, prefix := range []string{"bluefin-server-", "bluefin-server_mainline-"} {
+		for _, uki := range sys.Glob(linux, prefix+"*.efi") {
+			if !sys.Exists(uki) {
+				continue
+			}
+			base := filepath.Base(uki)
+			name := strings.TrimPrefix(base, prefix)
+			version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
+			if !h.VersionGT(version, booted, false) {
+				continue
+			}
+			plain, _ := filepath.Match("*+0.efi", name)
+			done, _ := filepath.Match("*+0-*.efi", name)
+			if plain || done {
+				if rejected == "" || h.VersionGT(version, rejected, false) {
+					rejected = version
+					rejectedBase = base
+				}
+			} else {
+				if staged == "" || h.VersionGT(version, staged, false) {
+					staged = version
+				}
+			}
 		}
-		name := strings.TrimPrefix(filepath.Base(uki), "bluefin-server-")
-		version, _, _ := strings.Cut(name, "+")
-		if h.VersionGT(version, booted, false) {
-			h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
-				version, filepath.Base(uki), booted)
-			return 1
-		}
+	}
+	if rejected != "" && (staged == "" || !h.VersionGT(staged, rejected, false)) {
+		h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
+			rejected, rejectedBase, booted)
+		return 1
 	}
 	return 0
 }

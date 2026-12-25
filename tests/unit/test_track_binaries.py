@@ -1740,3 +1740,157 @@ def test_check_reports_cooling_state_without_leaking_it_into_json(repo, nvidia, 
     assert track._format_state(row, 5) == "cooling (2: 1.5d/5d)"
     assert track._format_state({"latest": "2", "current": "1"}, 5) == "update"
     assert track._format_state({"latest": "1", "current": "1"}, 5) == "current"
+
+
+LINUX_LTS_DIR = "https://www.kernel.org/pub/linux/kernel/v7.x/"
+LINUX_LTS_SUMS = f"{LINUX_LTS_DIR}sha256sums.asc"
+LINUX_LTS_PIN = "8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e"
+LINUX_LTS_INCLUDE = "include/linux-lts.yml"
+LINUX_LTS_ELEMENT = "elements/kernel/linux-lts.bst"
+LINUX_LTS_FILES = {
+    "include/aliases.yml": FILES["include/aliases.yml"] + "  kernel_pub: https://www.kernel.org/pub/\n",
+    LINUX_LTS_INCLUDE: f"""variables:
+  linux-lts-version: "7.3.11"
+  linux-lts-sha256: "{LINUX_LTS_PIN}"
+""",
+    LINUX_LTS_ELEMENT: """kind: manual
+
+(@):
+- include/linux-lts.yml
+
+sources:
+- kind: tar
+  url: kernel_pub:linux/kernel/v7.x/linux-%{linux-lts-version}.tar.xz
+  ref: "%{linux-lts-sha256}"
+""",
+}
+
+
+def linux_lts_url(version: str) -> str:
+    major = version.split(".", 1)[0]
+    return f"https://www.kernel.org/pub/linux/kernel/v{major}.x/linux-{version}.tar.xz"
+
+
+def linux_lts_sums(entries: list[tuple[str, str]]) -> bytes:
+    lines = [f"{digest}  {name}" for digest, name in entries]
+    return ("\n".join(lines) + "\n").encode()
+
+
+@pytest.fixture
+def linux_lts(repo, upstream, monkeypatch):
+    for path, text in LINUX_LTS_FILES.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(track, "COMPONENTS", {"linux-lts": track.COMPONENTS["linux-lts"]})
+    return upstream
+
+
+def test_linux_lts_proposes_newest_in_pinned_series(repo, linux_lts):
+    tar_12 = linux_lts_url("7.3.12")
+    tar_13 = linux_lts_url("7.3.13")
+    tar_14 = linux_lts_url("7.3.14")
+    sha_12 = linux_lts.asset(tar_12)
+    sha_13 = linux_lts.asset(tar_13)
+    # 7.3.14 listed in sums but tarball returns 404 on HEAD; 7.4.1 is another series.
+    linux_lts.files[LINUX_LTS_SUMS] = linux_lts_sums([
+        (sha(b"old"), "linux-7.3.10.tar.xz"),
+        (LINUX_LTS_PIN, "linux-7.3.11.tar.xz"),
+        (sha_12, "linux-7.3.12.tar.xz"),
+        (sha_13, "linux-7.3.13.tar.xz"),
+        (sha(b"missing"), "linux-7.3.14.tar.xz"),
+        (sha(b"other"), "linux-7.4.1.tar.xz"),
+        (sha(b"patch"), "patch-7.3.15.xz"),
+    ])
+
+    assert newest("linux-lts", repo) == "7.3.13"
+
+    probes = [(r.get_method(), r.full_url) for r in linux_lts.requests if r.full_url != LINUX_LTS_SUMS]
+    assert {method for method, _ in probes} == {"HEAD"}
+    assert {url for _, url in probes} == {tar_12, tar_13, tar_14}
+
+
+def test_linux_lts_errors_when_sums_omits_pinned_version(repo, linux_lts):
+    linux_lts.files[LINUX_LTS_SUMS] = linux_lts_sums([
+        (sha(b"12"), "linux-7.3.12.tar.xz"),
+    ])
+    with pytest.raises(track.TrackError, match="does not list the pinned 7.3.11"):
+        newest("linux-lts", repo)
+
+
+def test_linux_lts_cooldown_uses_last_modified_header(repo, linux_lts):
+    from datetime import UTC, datetime
+
+    tar_12 = linux_lts_url("7.3.12")
+    sha_12 = linux_lts.asset(tar_12)
+    linux_lts.headers[tar_12] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
+    linux_lts.files[LINUX_LTS_SUMS] = linux_lts_sums([
+        (LINUX_LTS_PIN, "linux-7.3.11.tar.xz"),
+        (sha_12, "linux-7.3.12.tar.xz"),
+    ])
+    now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
+    latest, cooling = track.select_newest(track.COMPONENTS["linux-lts"], track.Tree(repo), min_age_days=5, now=now)
+    assert latest == "7.3.11" and cooling == [("7.3.12", 2.0)]
+
+
+def test_linux_lts_apply_updates_version_and_sha256_in_include(repo, linux_lts, tmp_path):
+    tar_12 = linux_lts_url("7.3.12")
+    sha_12 = linux_lts.asset(tar_12)
+    linux_lts.files[LINUX_LTS_SUMS] = linux_lts_sums([
+        (LINUX_LTS_PIN, "linux-7.3.11.tar.xz"),
+        (sha_12, "linux-7.3.12.tar.xz"),
+    ])
+    body = tmp_path / "body.md"
+    before = snapshot(repo, LINUX_LTS_FILES)
+
+    assert track.main(["apply", "linux-lts", "--summary", str(body)], root=repo) == 0
+
+    assert changed_lines(before, repo) == {
+        LINUX_LTS_INCLUDE: [
+            ('  linux-lts-version: "7.3.11"', '  linux-lts-version: "7.3.12"'),
+            (f'  linux-lts-sha256: "{LINUX_LTS_PIN}"', f'  linux-lts-sha256: "{sha_12}"'),
+        ],
+    }
+    text = body.read_text(encoding="utf-8")
+    assert "Patch release of **linux-lts** in the pinned `7.3` series: `7.3.11` → `7.3.12`." in text
+    assert f"Release notes: {LINUX_LTS_DIR}ChangeLog-7.3.12" in text
+    assert f"- {LINUX_LTS_SUMS}" in text
+    assert "a new LTS branch is a deliberate decision." in text
+
+
+def test_linux_lts_tampered_tarball_writes_nothing(repo, linux_lts, capsys):
+    tar_12 = linux_lts_url("7.3.12")
+    sha_12 = linux_lts.asset(tar_12)
+    linux_lts.files[tar_12] = b"tampered"
+    linux_lts.files[LINUX_LTS_SUMS] = linux_lts_sums([
+        (LINUX_LTS_PIN, "linux-7.3.11.tar.xz"),
+        (sha_12, "linux-7.3.12.tar.xz"),
+    ])
+    before = snapshot(repo, LINUX_LTS_FILES)
+
+    assert track.main(["apply", "linux-lts"], root=repo) == 1
+
+    assert snapshot(repo, LINUX_LTS_FILES) == before
+    assert f"{tar_12} hashes to {sha(b'tampered')}" in capsys.readouterr().err
+
+
+def test_linux_lts_pins_requires_one_matching_source(repo, linux_lts):
+    bst = repo / LINUX_LTS_ELEMENT
+    bst.write_text(bst.read_text(encoding="utf-8") + """- kind: tar
+  url: kernel_pub:linux/kernel/v7.x/linux-%{linux-lts-version}.tar.xz
+  ref: "%{linux-lts-sha256}"
+""", encoding="utf-8")
+    with pytest.raises(track.TrackError, match="expected one source url with %{linux-lts-version}, found 2"):
+        track.COMPONENTS["linux-lts"].pins(track.Tree(repo))
+
+
+def test_real_linux_lts_element_pins_include_atom():
+    tree = track.Tree(ROOT)
+    component = track.COMPONENTS["linux-lts"]
+    version = component.current(tree)
+    (pin,) = component.pins(tree)
+    assert pin.path == LINUX_LTS_INCLUDE
+    assert pin.key == "linux-lts-sha256"
+    assert pin.url == linux_lts_url(version)
+    major = version.split(".", 1)[0]
+    assert pin.sums == f"https://www.kernel.org/pub/linux/kernel/v{major}.x/sha256sums.asc"
+    assert "%{linux-lts-sha256}" in tree[LINUX_LTS_ELEMENT]

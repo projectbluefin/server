@@ -2,8 +2,8 @@
 
 Bluefin Server ships NVIDIA GPU support as an image-locked driver sysext (open kernel modules, Turing and newer GPUs) and an independent Container Toolkit sysext:
 
-- **`nvidia-open-620`** (recommended): 620 LTS branch driver, userspace libraries, and `nvidia-smi`.
-- **`nvidia-open-595`**: 595 branch driver, userspace libraries, and `nvidia-smi`.
+- **`nvidia-open-620`** (recommended): 620 LTS branch driver, userspace libraries, and `nvidia-smi` (built for the default LTS `*-lts` kernel only).
+- **`nvidia-open-595`**: 595 branch driver, userspace libraries, and `nvidia-smi` (built for the default LTS `*-lts` kernel only).
 - **`nvidia-container-toolkit`** (independent component): CDI spec generation and containerd runtime integration.
 
 ## Enable a Driver

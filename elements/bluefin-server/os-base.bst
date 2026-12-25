@@ -53,3 +53,4 @@ depends:
 - bluefin-server/rpcbind.bst
 
 - bluefin-server/kernel-modules.bst
+- bluefin-server/kernel-modules-mainline.bst

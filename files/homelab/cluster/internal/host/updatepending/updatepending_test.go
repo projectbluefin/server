@@ -74,6 +74,11 @@ func TestPending(t *testing.T) {
 		{"nothing pending", false, []string{"bluefin-server-26.09.3.efi"}, 1, ""},
 		{"failed tries, done counter", true, []string{"bluefin-server-26.09.4+0-3.efi", "bluefin-server-26.09.3.efi"}, 1,
 			"Bluefin Server 26.09.4 is installed but failed its boot tries (bluefin-server-26.09.4+0-3.efi); staying on 26.09.3 until a newer release replaces it\n"},
+		{"failed mainline tries next to untried LTS", true, []string{"bluefin-server-26.09.4+3.efi", "bluefin-server_mainline-26.09.4+0-3.efi"}, 1,
+			"Bluefin Server 26.09.4 is installed but failed its boot tries (bluefin-server_mainline-26.09.4+0-3.efi); staying on 26.09.3 until a newer release replaces it\n"},
+		{"newer rejected LTS beats older staged mainline", true, []string{"bluefin-server_mainline-26.09.4+3.efi", "bluefin-server-26.09.5+0-3.efi"}, 1,
+			"Bluefin Server 26.09.5 is installed but failed its boot tries (bluefin-server-26.09.5+0-3.efi); staying on 26.09.3 until a newer release replaces it\n"},
+		{"newer staged LTS beats older rejected mainline", true, []string{"bluefin-server_mainline-26.09.4+0-3.efi", "bluefin-server-26.09.5+3-0.efi"}, 0, ""},
 		{"failed tries, plain counter", true, []string{"bluefin-server-26.09.10+0.efi"}, 1, "(bluefin-server-26.09.10+0.efi)"},
 		{"older exhausted UKI", true, []string{"bluefin-server-26.09.2+0-3.efi", "bluefin-server-26.09.5+3-0.efi"}, 0, ""},
 	} {

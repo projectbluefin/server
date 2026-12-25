@@ -134,21 +134,28 @@ func Main(h *sys.Host, _ []string) int {
 	booted := sys.ImageVersion(osRelease)
 
 	// A UKI newer than the booted one is staged; one with no tries left
-	// (bluefin-server-<ver>+0[-<done>].efi) already failed its boot tries.
+	// (bluefin-server-<ver>+0[-<done>].efi or bluefin-server_mainline-<ver>+0[-<done>].efi)
+	// already failed its boot tries.
 	staged, rejected := "", ""
-	for _, uki := range sys.Glob(filepath.Join(h.BootPath(), "EFI", "Linux"), "bluefin-server-*.efi") {
-		if !sys.Exists(uki) || booted == "" {
-			continue
-		}
-		name := strings.TrimPrefix(filepath.Base(uki), "bluefin-server-")
-		version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
-		if !h.VersionGT(version, booted, true) {
-			continue
-		}
-		if noTriesLeft(name) {
-			rejected = version
-		} else {
-			staged = version
+	for _, prefix := range []string{"bluefin-server-", "bluefin-server_mainline-"} {
+		for _, uki := range sys.Glob(filepath.Join(h.BootPath(), "EFI", "Linux"), prefix+"*.efi") {
+			if !sys.Exists(uki) || booted == "" {
+				continue
+			}
+			name := strings.TrimPrefix(filepath.Base(uki), prefix)
+			version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
+			if !h.VersionGT(version, booted, true) {
+				continue
+			}
+			if noTriesLeft(name) {
+				if rejected == "" || h.VersionGT(version, rejected, true) {
+					rejected = version
+				}
+			} else {
+				if staged == "" || h.VersionGT(version, staged, true) {
+					staged = version
+				}
+			}
 		}
 	}
 
@@ -177,10 +184,10 @@ func Main(h *sys.Host, _ []string) int {
 		check = when(s.lastSuccess)
 	}
 	switch {
+	case rejected != "" && (staged == "" || !h.VersionGT(staged, rejected, true)):
+		check += "; " + rejected + " failed its boot tries, staying on " + booted
 	case staged != "":
 		check += "; " + staged + " staged, it boots at the next reboot"
-	case rejected != "":
-		check += "; " + rejected + " failed its boot tries, staying on " + booted
 	case s.lastSuccess != "" && !failing:
 		check += ", up to date"
 	}

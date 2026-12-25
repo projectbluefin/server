@@ -53,6 +53,10 @@ bucket_diskless() {
         DOGFOOD_EXTRA_PROBE=tests/fixtures/nfs/netdb.probe \
         "DOGFOOD_EXPECT=PROBE netdb protocols=0 services=0 rpcinfo=0 nfs3-tcp=resolved " \
         -- scripts/dogfood-diskless.sh dist/diskless --check
+    scenario "Diskless HTTP boot (mainline kernel)" \
+        DOGFOOD_BOOT=http DOGFOOD_KERNEL=mainline \
+        "DOGFOOD_EXPECT=PROBE kernel=[0-9]+\\.[0-9]+\\.[0-9]+$" \
+        -- scripts/dogfood-diskless.sh dist/diskless --check
     scenario "Refuse a tampered image" DOGFOOD_TAMPER=raw \
         -- scripts/dogfood-diskless.sh dist/diskless --check
     scenario "Refuse an unsigned manifest" DOGFOOD_TAMPER=sums \

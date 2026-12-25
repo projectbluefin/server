@@ -23,7 +23,7 @@ Operator procedures live in [`docs/boot-and-install.md`](../boot-and-install.md)
 
 One build produces the release set for a single `image-version` (`include/image.yml`, set by `just set-version`, `YY.MM.<run>` on `main`, `0.<run>` on PRs, ≤17 chars for GPT labels):
 
-- **Core images**: `bluefin-server_<ver>.raw` (OS DDI), `bluefin-server_<ver>_<uuid>.usr{,-verity}.raw`, `bluefin-server-<ver>.efi` (Disk UKI), `bluefin-server-netboot_<ver>.efi` (Netboot UKI), `bluefin-server-netboot_<ver>.esp.raw`, `bluefin-server-installer_<ver>.raw`.
+- **Core images**: `bluefin-server_<ver>.raw` (OS DDI), `bluefin-server_<ver>_<uuid>.usr{,-verity}.raw`, `bluefin-server-<ver>.efi` (LTS Disk UKI), `bluefin-server_mainline-<ver>.efi` (opt-in mainline Disk UKI), `bluefin-server-netboot_<ver>.efi` (LTS Netboot UKI), `bluefin-server-netboot-mainline_<ver>.efi` (opt-in mainline Netboot UKI), `bluefin-server-netboot_<ver>.esp.raw`, `bluefin-server-installer_<ver>.raw`.
 - **Templates**: `homelab-{,k0s-}{control-plane,node}.{bu,ign}`, `home-server{,-cluster}.bu`.
 - **Image-locked sysexts (`<name>_<ver>.raw.zst`)**: `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
 - **Independent sysexts**: `k0s-<k0s-ver>.raw.zst`, `nvidia-container-toolkit-<ctk-ver>.raw.zst`.
@@ -35,7 +35,7 @@ One build produces the release set for a single `image-version` (`include/image.
 
 - `oci/bluefin-server-usr.bst` creates an erofs `/usr` partition (`bluefin_usr_<ver>`) + dm-verity hash partition (`bluefin_usr_verity_<ver>`), writing the root hash to `bluefin-server_<ver>.usrhash`.
 - `/etc` defaults live in `/usr/share/factory/etc`. `systemd-tmpfiles` copies them only when missing, so vendor settings ship in `/usr` instead: read from `/usr/lib` (sysctl, journald) or linked via `L` (sshd). Older copies are migrated.
-- `oci/bluefin-server-boot.bst` builds all 3 DB-signed UKIs from `bluefin-server/kernel-modules.bst` and the systemd-native initrd (`bluefin-server/initrd/initrd-stack.bst`, no dracut). All pin `usrhash=` and `lockdown=integrity`.
+- `oci/bluefin-server-boot.bst` builds DB-signed UKIs from `bluefin-server/kernel-modules.bst` (Linux 7.3 LTS default) and `bluefin-server/kernel-modules-mainline.bst` (opt-in FSDK current stable kernel) with the systemd-native initrd (`bluefin-server/initrd/initrd-stack.bst`, no dracut). All pin the same `usrhash=` and `lockdown=integrity`. The USB installer, netboot ESP, and out-of-tree kernel-module sysexts (`zfs`, `nvidia-open-595`) target LTS only.
 - `os-sd-boot-signed.bst` signs `systemd-boot` with the same DB key.
 
 ### Shim Path (`-o shim True`, off by default)
@@ -67,7 +67,9 @@ systemd-sysinstall --kernel="${kernel}" \
 
 See [updates-operations.md](updates-operations.md) for full automatic-update, rollback deadline, kured/FleetLock interlock, and diskless update-check details.
 
-Base transfers in `files/os/sysupdate.d/`: `10-usr.transfer`, `11-usr-verity.transfer`, `20-uki.transfer` (`TriesLeft=3`, `InstancesMax=2`).
+Base transfers in `files/os/sysupdate.d/`: `10-usr.transfer`, `11-usr-verity.transfer`, `20-uki.transfer` (LTS default, `TriesLeft=3`, `InstancesMax=2`).
+
+Optional kernel feature: `21-uki-mainline.transfer` (`Features=kernel-mainline`, installs `bluefin-server_mainline-<ver>.efi` into `/EFI/Linux` with `TriesLeft=3`, `InstancesMax=2`; opt in with `updatectl enable --now kernel-mainline && bootctl set-preferred 'bluefin-server_mainline-*'`).
 
 Optional image-locked feature transfers (`ProtectVersion=%A`, `InstancesMax=2`):
 - `30-zfs`, `31-kubestellar`, `32-kubeadm`, `33-nvidia-open-595`, `35-homelab`, `36-argo-workflows`, `37-mcp`, `41-podman`, `42-docker`, `43-nspawn-org`, `44-tailscale`, `45-netbird`.

@@ -24,7 +24,7 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst
 # Kernel build tree (/usr/src/linux-<release>) and the kbuild host tools
 # it needs: objtool links libelf, modules_install may zstd-compress.
-- freedesktop-sdk.bst:components/linux.bst
+- kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/elfutils.bst
 - freedesktop-sdk.bst:components/kmod.bst
 - freedesktop-sdk.bst:components/zstd.bst

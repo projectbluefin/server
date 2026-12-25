@@ -215,3 +215,27 @@ func TestBadTransferIsAnError(t *testing.T) {
 		t.Errorf("exit %d %q", code, h.Err)
 	}
 }
+
+func TestSkipsBootRelativeTransfer(t *testing.T) {
+	n := newNode(t)
+	uki := "[Transfer]\nFeatures=kernel-mainline\n[Source]\nMatchPattern=bluefin-server_mainline-@v.efi\n[Target]\nPath=/EFI/Linux\nPathRelativeTo=boot\nMatchPattern=bluefin-server_mainline-@v.efi\n"
+	if err := os.WriteFile(filepath.Join(n.usr, "21-uki-mainline.transfer"), []byte(uki), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n.enable(t, n.etc, "kernel-mainline", "true")
+	h, code := n.fetch(t, false, false)
+	if code != 0 || !strings.Contains(h.Out.String(), "have no transfers; nothing to fetch") {
+		t.Errorf("exit %d out=%q err=%q", code, h.Out.String(), h.Err.String())
+	}
+
+	// When kernel-mainline is enabled alongside a sysext, the merged log must
+	// name only the sysext feature.
+	n.enable(t, n.etc, "zfs", "true")
+	if err := os.WriteFile(filepath.Join(n.ext, "zfs_26.10.3.raw"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h, code = n.fetch(t, false, false)
+	if code != 0 || !strings.Contains(h.Out.String(), "the zfs sysext(s) for 26.10.3 are already installed") || strings.Contains(h.Out.String(), "kernel-mainline") {
+		t.Errorf("exit %d out=%q err=%q", code, h.Out.String(), h.Err.String())
+	}
+}

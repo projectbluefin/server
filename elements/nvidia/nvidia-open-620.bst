@@ -1,7 +1,7 @@
 kind: manual
 description: |
   NVIDIA driver branch 620 (LTSB): the open kernel modules built from
-  the .run's kernel-open/ tree against the FSDK kernel, unsigned, plus the
+  the .run's kernel-open/ tree against the LTS kernel (kernel/linux-lts.bst), unsigned, plus the
   headless userspace, GSP firmware and license. Recipe:
   include/nvidia-driver.yml; version and sha256: include/nvidia.yml.
 
@@ -15,7 +15,7 @@ description: |
 build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
-- freedesktop-sdk.bst:components/linux.bst
+- kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/elfutils.bst
 - freedesktop-sdk.bst:components/kmod.bst
 - freedesktop-sdk.bst:components/tar.bst

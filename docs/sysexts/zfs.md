@@ -1,6 +1,6 @@
 # OpenZFS Sysext
 
-The `zfs` sysext provides OpenZFS signed kernel modules and userland tools (`zpool`, `zfs`). It is **image-locked** to the host kernel and OS version.
+The `zfs` sysext provides OpenZFS signed kernel modules and userland tools (`zpool`, `zfs`). It is **image-locked** to the host kernel and OS version and targets the default LTS kernel (`*-lts`) only.
 
 ## Enable and Merge
 

@@ -50,7 +50,9 @@ FILES = {
     "usr_raw": rf"bluefin-server_{V}_[0-9a-f-]+\.usr\.raw",
     "usr_verity_raw": rf"bluefin-server_{V}_[0-9a-f-]+\.usr-verity\.raw",
     "disk_uki": rf"bluefin-server-{V}\.efi",
+    "disk_uki_mainline": rf"bluefin-server_mainline-{V}\.efi",
     "netboot_uki": rf"bluefin-server-netboot_{V}\.efi",
+    "netboot_uki_mainline": rf"bluefin-server-netboot-mainline_{V}\.efi",
     "netboot_esp_raw": rf"bluefin-server-netboot_{V}\.esp\.raw",
     "installer_raw": rf"bluefin-server-installer_{V}\.raw",
 }
