@@ -46,7 +46,7 @@ Every booted guest in Blast Class A must assert the **base invariants**:
 
 ### 1. Channel baseline & promotion rehearsal (Gate 0 / Gate 6)
 
-- **Positive:** `oras pull` GHCR `:latest` (`stable`) and `:testing`, verify both with `scripts/publish-release.sh verify <dir> <ver> files/os/sysupdate-keys/import-pubring.gpg`, boot `:testing` diskless (`scripts/dogfood-diskless.sh <testing> --check`).
+- **Positive:** `oras pull` GHCR `:latest` (`stable`) and `:testing`, verify both with `scripts/publish-release.sh verify <dir> <ver> files/os/sysupdate-keys/import-pubring.gpg` (add `--existing` for `:latest`), boot `:testing` diskless (`scripts/dogfood-diskless.sh <testing> --check`).
 - **State transition:** run `scripts/dogfood-upgrade.sh <stable> <testing>` (diskless install of `:stable` -> live `systemd-sysupdate` over HTTP with `Verify=yes` against installed keyring -> reboot asserting `IMAGE_VERSION`, `bless=good`, `failed=0`).
 - **Negative (trust/release changes):** `DOGFOOD_TAMPER=raw`, `DOGFOOD_TAMPER=sums`, and `DOGFOOD_FIRMWARE=foreign-keys` must refuse boot/download.
 

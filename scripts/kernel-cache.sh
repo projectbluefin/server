@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Key-free BuildStream cache of hot SDK, Brew and unsigned kernel/module outputs.
 #
-#   CASD_CLIENT_CERT=<pem> CASD_CLIENT_KEY=<pem> kernel-cache.sh seed shared|release|dev
+#   CASD_CLIENT_CERT=<pem> CASD_CLIENT_KEY=<pem> kernel-cache.sh seed shared
+#   CASD_CLIENT_CERT=<pem> CASD_CLIENT_KEY=<pem> kernel-cache.sh seed release|dev [lts|mainline]
 #
-# The kernel is most of a cold build (figures: docs/skills/ci-tooling.md,
-# "Build time and caches") and no upstream cache holds it: its cache key
-# depends on the module certificate it trusts (the
-# linux-module-cert junction override) and on the patches in
-# patches/freedesktop-sdk/ that edit its config (0006 kubenet, 0007 watchdog,
-# 0009 no-firmware drivers and zstd).
+# The kernels (default `kernel/linux-lts.bst` and opt-in FSDK mainline
+# `freedesktop-sdk.bst:components/linux.bst`) are most of a cold build
+# (figures: docs/skills/ci-tooling.md, "Build time and caches") and no upstream
+# cache holds them: their cache keys depend on the module certificate they trust
+# (`linux-module-cert.bst` / junction override) and on their server config
+# (`files/kernel-lts/fdsdk-config.sh` and patches `0006`/`0007`/`0009` in
+# `patches/freedesktop-sdk/`).
 # `seed` stages one committed certificate as
 # files/boot-keys/modules/linux-module-cert.crt, the only file the kernel's
 # linux-module-cert override imports:
@@ -105,7 +107,7 @@ stage_cert() {
 auth=""
 
 seed() {
-    local variant="$1" graph states
+    local variant="$1" kernel="${2:-all}" graph states
     local -a elements
     : "${CASD_CLIENT_CERT:?kernel-cache: CASD_CLIENT_CERT is not set}"
     : "${CASD_CLIENT_KEY:?kernel-cache: CASD_CLIENT_KEY is not set}"
@@ -149,12 +151,20 @@ seed() {
             oci/nvidia-container-toolkit-sysext.bst
         )
     else
-        elements=(
-            freedesktop-sdk.bst:components/linux.bst
+        local -a lts_elements=(
+            kernel/linux-lts.bst
             zfs/openzfs.bst
             nvidia/nvidia-open-595.bst
             nvidia/nvidia-open-620.bst
         )
+        local -a mainline_elements=(
+            freedesktop-sdk.bst:components/linux.bst
+        )
+        case "${kernel}" in
+            lts) elements=("${lts_elements[@]}") ;;
+            mainline) elements=("${mainline_elements[@]}") ;;
+            all) elements=("${lts_elements[@]}" "${mainline_elements[@]}") ;;
+        esac
         stage_cert "${variant}"
     fi
     # Read the whole graph before matching: `bst show | grep -q` under
@@ -196,7 +206,11 @@ seed() {
     echo "kernel-cache: ${variant}: pushed ${elements[*]} to ${PUSH_URL}"
 }
 
-case "${1:-} ${2:-}" in
-    "seed shared" | "seed release" | "seed dev") seed "$2" ;;
-    *) echo "usage: $0 seed shared|release|dev" >&2; exit 2 ;;
+usage() { echo "usage: $0 seed shared | seed release|dev [lts|mainline]" >&2; exit 2; }
+
+case "$#:${1:-}:${2:-}:${3:-}" in
+    2:seed:shared:) seed shared ;;
+    2:seed:release:|2:seed:dev:) seed "$2" all ;;
+    3:seed:release:lts|3:seed:release:mainline|3:seed:dev:lts|3:seed:dev:mainline) seed "$2" "$3" ;;
+    *) usage ;;
 esac

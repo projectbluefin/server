@@ -34,6 +34,7 @@
 #   DOGFOOD_BOOT=disk          boot DOGFOOD_STATE_DISK instead of the netboot ESP
 #   DOGFOOD_BOOT=http          UEFI HTTP boot the netboot UKI (the initrd derives the
 #                              /usr image URL from the boot URL); enrolls keys first
+#   DOGFOOD_KERNEL=lts|mainline  kernel UKI for DOGFOOD_BOOT=http (default: lts)
 #   DOGFOOD_BOOT_URL=<url>     HTTP boot from another server (e.g. Booty) instead
 #   DOGFOOD_NODE_IGN=<file>    serve it as bluefin-node.ign next to the UKI (HTTP boot);
 #                              unsigned (the .gpg is a 404) unless DOGFOOD_NODE_IGN_SIG is
@@ -68,6 +69,13 @@ mem="${DOGFOOD_MEM:-4096}"
 timeout_s="${DOGFOOD_TIMEOUT:-600}"
 
 boot="${DOGFOOD_BOOT:-netboot}"
+kernel="${DOGFOOD_KERNEL:-lts}"
+case "${kernel}" in
+    lts) ;;
+    mainline)
+        [ "${boot}" = http ] || { echo "ERROR: DOGFOOD_KERNEL=mainline requires DOGFOOD_BOOT=http" >&2; exit 1; } ;;
+    *) echo "ERROR: DOGFOOD_KERNEL must be lts or mainline (got ${kernel})" >&2; exit 1 ;;
+esac
 esp=""
 if [ "${boot}" = disk ]; then
     # Disk boots never read the netboot ESP or OS DDI, so derive the version
@@ -198,8 +206,13 @@ if [ "${boot}" = http ] && [ ! -s "${vars}.enrolled" ]; then
     echo enrolled > "${vars}.enrolled"
 fi
 if [ "${boot}" = http ]; then
+    netboot_uki="bluefin-server-netboot_${ver}.efi"
+    if [ "${kernel}" = mainline ]; then
+        netboot_uki="bluefin-server-netboot-mainline_${ver}.efi"
+    fi
+    [ -f "${dir}/${netboot_uki}" ] || { echo "ERROR: ${dir}/${netboot_uki} missing" >&2; exit 1; }
     # shellcheck disable=SC2054 # commas belong to the QEMU options
-    qemu+=(-netdev "user,id=n0,bootfile=${DOGFOOD_BOOT_URL:-http://10.0.2.2:${port}/bluefin-server-netboot_${ver}.efi}"
+    qemu+=(-netdev "user,id=n0,bootfile=${DOGFOOD_BOOT_URL:-http://10.0.2.2:${port}/${netboot_uki}}"
            -device virtio-net-pci,netdev=n0,bootindex=1)
 elif [ -n "${DOGFOOD_NET:-}" ]; then
     read -r -d "" -a net_args <<<"${DOGFOOD_NET}" || true
@@ -255,6 +268,7 @@ echo "PROBE usr=$(findmnt -no SOURCE,FSTYPE,OPTIONS /usr)"
 echo "PROBE root=$(findmnt -no FSTYPE /)"
 echo "PROBE verity=$(veritysetup status usr | sed -n 's/^ *status: *//p')"
 echo "PROBE os=$(. /usr/lib/os-release; echo "${IMAGE_ID} ${IMAGE_VERSION}")"
+echo "PROBE kernel=$(uname -r)"
 echo "PROBE var=$(findmnt -no SOURCE,FSTYPE /var)"
 echo "PROBE root-passwd=$(passwd -S root 2>&1 | cut -d' ' -f2)"
 # Appliance identity: a static hostname that is not localhost, mDNS (and no

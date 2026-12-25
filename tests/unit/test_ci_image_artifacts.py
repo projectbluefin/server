@@ -35,11 +35,13 @@ V = "0.42"
 SET_FILES = {
     f"bluefin-server_{V}.raw": "netboot",
     f"bluefin-server-netboot_{V}.efi": "netboot",
+    f"bluefin-server-netboot-mainline_{V}.efi": "netboot",
     f"bluefin-server-netboot_{V}.esp.raw": "netboot",
     f"bluefin-server-installer_{V}.raw": "installer",
     f"bluefin-server_{V}_f7ec003a-f0a4-930d-c165-f0e8d9eef3ff.usr.raw": "sysupdate",
     f"bluefin-server_{V}_ad0e16ea-f571-bf1b-a2a1-205ded9b1e16.usr-verity.raw": "sysupdate",
     f"bluefin-server-{V}.efi": "sysupdate",
+    f"bluefin-server_mainline-{V}.efi": "sysupdate",
     f"zfs_{V}.raw.zst": "sysexts",
     "k0s-1.36.4-k0s.1.raw.zst": "sysexts",
     "nvidia-container-toolkit-1.20.1.raw.zst": "sysexts",
@@ -220,6 +222,7 @@ def test_image_broken_keeps_sysupdate_sources_and_drops_boot_files() -> None:
         f"bluefin-server_{ver}_f7ec003a-f0a4-930d-c165-f0e8d9eef3ff.usr.raw",
         f"bluefin-server_{ver}_ad0e16ea-f571-bf1b-a2a1-205ded9b1e16.usr-verity.raw",
         f"bluefin-server-{ver}.efi",
+        f"bluefin-server_mainline-{ver}.efi",
         "SHA256SUMS",
         "SHA256SUMS.gpg",
         f"zfs_{ver}.raw.zst",
@@ -229,6 +232,7 @@ def test_image_broken_keeps_sysupdate_sources_and_drops_boot_files() -> None:
         f"bluefin-server_{ver}.raw",
         f"bluefin-server-installer_{ver}.raw",
         f"bluefin-server-netboot_{ver}.efi",
+        f"bluefin-server-netboot-mainline_{ver}.efi",
         f"bluefin-server-netboot_{ver}.esp.raw",
     ):
         assert not kept(rel), f"image-broken must drop {rel}"

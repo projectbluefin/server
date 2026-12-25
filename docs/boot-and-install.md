@@ -7,8 +7,10 @@ Bluefin Server is a freedesktop-sdk-based Linux server OS built around immutable
 | Component | Artifact | Role |
 |---|---|---|
 | OS DDI | `bluefin-server_<ver>.raw` | Discoverable Disk Image with `/usr` erofs, dm-verity hash partition, and ESP holding the Disk UKI. |
-| Netboot UKI | `bluefin-server-netboot_<ver>.efi` | Signed UEFI HTTP/PXE target that pulls the OS DDI into RAM with `rd.systemd.pull`. |
-| Disk UKI | `bluefin-server-<ver>.efi` | Signed UKI for installed disks; discovers the active `/usr` slot by verity-derived UUID. |
+| Netboot UKI | `bluefin-server-netboot_<ver>.efi` | Signed UEFI HTTP/PXE target (LTS default) that pulls the OS DDI into RAM with `rd.systemd.pull`. |
+| Netboot UKI (Mainline) | `bluefin-server-netboot-mainline_<ver>.efi` | Opt-in mainline kernel UEFI HTTP/PXE target pulling the same OS DDI. |
+| Disk UKI | `bluefin-server-<ver>.efi` | Signed UKI (LTS default) for installed disks; discovers the active `/usr` slot by verity-derived UUID. |
+| Disk UKI (Mainline) | `bluefin-server_mainline-<ver>.efi` | Opt-in mainline kernel UKI enabled via `updatectl enable --now kernel-mainline`. |
 | Installer | `bluefin-server-installer_<ver>.raw` | Offline USB image that boots `systemd-sysinstall.service`. |
 | Netboot ESP | `bluefin-server-netboot_<ver>.esp.raw` | USB-bootable ESP with signed `systemd-boot`, Netboot UKI, and Secure Boot keys. |
 | Sysexts | `<name>_<ver>.raw.zst` | Opt-in `systemd-sysext` layers mounted over `/usr`. See [System Extensions](sysexts/index.md). |

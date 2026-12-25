@@ -89,7 +89,7 @@ def test_each_scenario_runs_once_and_its_fixtures_exist(release: bool) -> None:
                 for path in re.findall(r"\btests/fixtures/\S+", word):
                     assert (ROOT / path).is_file(), f"{name}: {path}"
     assert len(names) == len(set(names))
-    assert len(names) == (17 if release else 21)
+    assert len(names) == (18 if release else 22)
 
 
 def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:

@@ -1,14 +1,16 @@
 kind: script
 description: |
-  Signed UKIs for Bluefin Server (FSDK kernel + systemd-native initrd).
+  Signed UKIs for Bluefin Server (LTS and opt-in mainline kernels + systemd-native initrd).
 
   Outputs:
-    bluefin-server-netboot_<ver>.efi  diskless: pulls bluefin-server_<ver>.raw into RAM
-                                      (UEFI HTTP boot origin, or the import.pull
-                                      credential), dm-verity /usr, tmpfs root
-    bluefin-server-<ver>.efi          installed: A/B usr slot found by the partition
-                                      UUIDs dm-verity derives from usrhash,
-                                      persistent root found by gpt-auto
+    bluefin-server-netboot_<ver>.efi           diskless (LTS): pulls bluefin-server_<ver>.raw into RAM
+                                               (UEFI HTTP boot origin, or the import.pull
+                                               credential), dm-verity /usr, tmpfs root
+    bluefin-server-netboot-mainline_<ver>.efi  diskless (opt-in mainline kernel)
+    bluefin-server-<ver>.efi                   installed (LTS): A/B usr slot found by the partition
+                                               UUIDs dm-verity derives from usrhash,
+                                               persistent root found by gpt-auto
+    bluefin-server_mainline-<ver>.efi          installed (opt-in mainline kernel)
     bluefin-server-installer_<ver>.efi
                                       USB installer: usr from the installer medium's
                                       bluefin-installer-* partitions, tmpfs root,
@@ -25,7 +27,7 @@ description: |
                                       usrhash, for
                                       systemd-sysinstall --definitions=
 
-  All three pin usrhash= of the same /usr image and are signed with DB, so
+  All five pin usrhash= of the same /usr image and are signed with DB, so
   Secure Boot locks their command lines.
 
 (@):
@@ -53,6 +55,9 @@ build-depends:
 - filename: bluefin-server/kernel-modules.bst
   config:
     location: /kmods
+- filename: bluefin-server/kernel-modules-mainline.bst
+  config:
+    location: /kmods-mainline
 - filename: bluefin-server/os-release.bst
   config:
     location: /osrel
@@ -156,30 +161,6 @@ config:
 
   - |
     set -eu
-    kver="$(ls /kmods/usr/lib/modules)"
-    [ "$(echo "${kver}" | wc -w)" = 1 ]
-    src="/kmods/usr/lib/modules/${kver}"
-    dst="/initrd/usr/lib/modules/${kver}"
-    rm -rf /initrd/usr/lib/modules
-    mkdir -p "${dst}"
-    for m in %{initrd-modules}; do
-      modprobe -d /kmods/usr -S "${kver}" --show-depends "${m}" 2>/dev/null || true
-    done | sed -n 's/^insmod \([^ ]*\).*/\1/p' | sort -u > /tmp/initrd-modules.txt
-    while read -r path; do
-      rel="${path#/kmods/usr/lib/modules/${kver}/}"
-      install -Dm644 "${src}/${rel}" "${dst}/${rel}"
-    done < /tmp/initrd-modules.txt
-    cp "${src}"/modules.order "${src}"/modules.builtin* "${dst}/"
-    depmod -b /initrd/usr "${kver}"
-    echo "initrd modules: $(wc -l < /tmp/initrd-modules.txt)"
-    for need in loop dm-verity erofs virtio_net; do
-      grep -q "/${need}\.ko" /tmp/initrd-modules.txt || grep -q "/${need}.ko" "${src}/modules.builtin" || {
-        echo "ERROR: initrd lacks ${need}" >&2; exit 1; }
-    done
-    install -Dm644 "${src}/vmlinuz" /tmp/vmlinuz
-
-  - |
-    set -eu
     cd /initrd
     ls -la /initrd
     for d in bin lib; do
@@ -220,29 +201,58 @@ config:
     for t in %{initrd-terminfo}; do
       [ -e "usr/share/terminfo/$(printf '%.1s' "${t}")/${t}" ] || { echo "ERROR: initrd lacks terminfo ${t}" >&2; exit 1; }
     done
-    du -sh /initrd
-    # cpio records mtimes; everything created above carries the build time.
-    find . -mindepth 1 -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-    # Staging and the clamp reset mtimes; PID 1 must not reset a valid RTC to 2011.
-    touch -d "@$(cat usr/lib/clock-epoch)" usr/lib/clock-epoch
-    find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | cpio -o -H newc --reproducible --quiet | zstd -19 -T0 -q > /tmp/initrd.cpio.zst
-    ls -lh /tmp/initrd.cpio.zst
+    build_initrd() {
+      kmod_root="$1"
+      tag="$2"
+      kver="$(ls "${kmod_root}/usr/lib/modules")"
+      [ "$(echo "${kver}" | wc -w)" = 1 ]
+      src="${kmod_root}/usr/lib/modules/${kver}"
+      dst="/initrd/usr/lib/modules/${kver}"
+      rm -rf /initrd/usr/lib/modules
+      mkdir -p "${dst}"
+      for m in %{initrd-modules}; do
+        modprobe -d "${kmod_root}/usr" -S "${kver}" --show-depends "${m}" 2>/dev/null || true
+      done | sed -n 's/^insmod \([^ ]*\).*/\1/p' | sort -u > "/tmp/initrd-modules-${tag}.txt"
+      while read -r path; do
+        rel="${path#${kmod_root}/usr/lib/modules/${kver}/}"
+        install -Dm644 "${src}/${rel}" "${dst}/${rel}"
+      done < "/tmp/initrd-modules-${tag}.txt"
+      cp "${src}"/modules.order "${src}"/modules.builtin* "${dst}/"
+      depmod -b /initrd/usr "${kver}"
+      echo "initrd (${tag}, ${kver}) modules: $(wc -l < "/tmp/initrd-modules-${tag}.txt")"
+      for need in loop dm-verity erofs virtio_net; do
+        grep -q "/${need}\.ko" "/tmp/initrd-modules-${tag}.txt" || grep -q "/${need}.ko" "${src}/modules.builtin" || {
+          echo "ERROR: initrd (${tag}) lacks ${need}" >&2; exit 1; }
+      done
+      install -Dm644 "${src}/vmlinuz" "/tmp/vmlinuz-${tag}"
+      du -sh /initrd
+      # cpio records mtimes; everything created above carries the build time.
+      find /initrd -mindepth 1 -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
+      # Staging and the clamp reset mtimes; PID 1 must not reset a valid RTC to 2011.
+      touch -d "@$(cat /initrd/usr/lib/clock-epoch)" /initrd/usr/lib/clock-epoch
+      (cd /initrd && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | cpio -o -H newc --reproducible --quiet | zstd -19 -T0 -q > "/tmp/initrd-${tag}.cpio.zst")
+      ls -lh "/tmp/initrd-${tag}.cpio.zst"
+    }
+    build_initrd /kmods lts
+    build_initrd /kmods-mainline mainline
 
   - |
     set -eu
     mkdir -p "%{install-root}/efi-keys"
     usrhash="$(cat /usr-image/%{image-name}.usrhash)"
     uki() {
-      printf 'usrhash=%s %s %s' "${usrhash}" "$2" "%{common-cmdline}" > "/tmp/$1.cmdline"
-      echo "$1: $(cat "/tmp/$1.cmdline")"
       name="$1"
-      shift 2
+      tag="$2"
+      kmod_root="$3"
+      cmdline="$4"
+      shift 4
+      printf 'usrhash=%s %s %s' "${usrhash}" "${cmdline}" "%{common-cmdline}" > "/tmp/${name}.cmdline"
+      echo "${name}: $(cat "/tmp/${name}.cmdline")"
       ukify build \
-        --linux=/tmp/vmlinuz \
-        --initrd=/tmp/initrd.cpio.zst \
+        --linux="/tmp/vmlinuz-${tag}" \
+        --initrd="/tmp/initrd-${tag}.cpio.zst" \
         --cmdline=@"/tmp/${name}.cmdline" \
-        --os-release=@/osrel/usr/lib/os-release \
-        --uname="$(ls /kmods/usr/lib/modules)" \
+        --uname="$(ls "${kmod_root}/usr/lib/modules")" \
         --signtool=systemd-sbsign \
         --no-sign-kernel \
         --secureboot-private-key=/boot-keys/DB.key \
@@ -251,8 +261,18 @@ config:
         --output="%{install-root}/${name}.efi"
       sbverify --cert /boot-keys/DB.crt "%{install-root}/${name}.efi"
     }
-    uki bluefin-server-netboot_%{image-version} "%{netboot-cmdline}"
-    uki bluefin-server-%{image-version} "%{disk-cmdline}"
+    sed 's/^PRETTY_NAME=.*/PRETTY_NAME="Bluefin Server %{image-version} (LTS)"/' \
+      /osrel/usr/lib/os-release > /tmp/lts.osrel
+    sed 's/^PRETTY_NAME=.*/PRETTY_NAME="Bluefin Server %{image-version} (Mainline)"/' \
+      /osrel/usr/lib/os-release > /tmp/mainline.osrel
+    uki bluefin-server-netboot_%{image-version} lts /kmods "%{netboot-cmdline}" \
+      --os-release=@/tmp/lts.osrel
+    uki bluefin-server-%{image-version} lts /kmods "%{disk-cmdline}" \
+      --os-release=@/tmp/lts.osrel
+    uki bluefin-server-netboot-mainline_%{image-version} mainline /kmods-mainline "%{netboot-cmdline}" \
+      --os-release=@/tmp/mainline.osrel
+    uki bluefin-server_mainline-%{image-version} mainline /kmods-mainline "%{disk-cmdline}" \
+      --os-release=@/tmp/mainline.osrel
     # Profile zero remains the minimal installer. Home Server is an explicit
     # opt-in profile; its own os-release gives it a distinct menu title.
     printf 'ID=minimal\n' > /tmp/minimal.profile
@@ -272,7 +292,7 @@ config:
         --cmdline=@"/tmp/homelab-${role}.cmdline" --os-release=@/osrel/usr/lib/os-release \
         --output="/tmp/homelab-${role}.efi"
     done
-    uki bluefin-server-installer_%{image-version} "%{installer-cmdline}" \
+    uki bluefin-server-installer_%{image-version} lts /kmods "%{installer-cmdline}" \
       --profile=@/tmp/minimal.profile --os-release=@/osrel/usr/lib/os-release \
       --join-profile=/tmp/home-server.efi \
       --join-profile=/tmp/homelab-control-plane.efi --join-profile=/tmp/homelab-node.efi

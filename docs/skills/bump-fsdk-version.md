@@ -88,6 +88,9 @@ Before merging a bump:
   k0s sysexts lose their datapath. If a release changed a patched file,
   refresh the patches in place, `0006` before `0007` before `0009`; never delete `0006` because "it looks small". Why each patch exists and when it can be dropped is in
   [`patches/README.md`](../../patches/README.md).
+  These kernel patches reach only the opt-in mainline kernel; the default LTS
+  kernel carries the same settings in `files/kernel-lts/fdsdk-config.sh`, so
+  update both when changing kernel options.
 - Junction overrides are only meaningful for components your local elements
   reference directly. The 25 GNOME sdk/* overrides (cairo, gtk3, pango, glib,
   gdk-pixbuf…) were dead weight — none of our `base-stack`, `brew-deps` etc. ever

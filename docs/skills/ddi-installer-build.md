@@ -31,7 +31,7 @@ Template target: `just homelab-templates [CHECK=1]` compiles `files/homelab/temp
 ## Exported Artifacts (`dist/diskless/`)
 
 `just export-image` writes the full `oci/bluefin-server-image.bst` output:
-- OS DDI, usr/usr-verity raw images, 3 signed UKIs (`disk`, `netboot`, `installer`), netboot ESP, offline USB installer.
+- OS DDI, usr/usr-verity raw images, 5 signed UKIs (LTS `disk`, `netboot`, `installer`, plus mainline `disk` and `netboot`), netboot ESP, offline USB installer.
 - All 12 image-locked sysexts (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and 2 independent sysexts (`k0s`, `nvidia-container-toolkit`).
 - Homelab and Home Server templates (`.bu` / `.ign`), `efi-keys/`, SPDX 2.3 SBOM, `SHA256SUMS`, `SHA256SUMS.gpg`.
 
@@ -56,6 +56,7 @@ just dogfood-mdns                         # two diskless nodes resolving .local
 
 Key environment variables:
 - `DOGFOOD_BOOT=http` — UEFI HTTP boot (verifies `StubDeviceURL` and `bluefin-node.ign`).
+- `DOGFOOD_KERNEL=lts|mainline` — selects LTS or mainline netboot UKI for `DOGFOOD_BOOT=http`.
 - `DOGFOOD_TAMPER=raw|sums` — negative signature checks.
 - `DOGFOOD_FIRMWARE=foreign-keys` — verifies foreign Secure Boot DB refusal.
 - `DOGFOOD_SYSEXT=zfs|nvidia|zfs,nvidia` — selects sysexts tracked across A/B updates.

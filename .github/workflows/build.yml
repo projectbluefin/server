@@ -38,7 +38,7 @@ jobs:
   #  - image: the full image build and boot test. Always for releases, the
   #    nightly schedule and dispatches; for a merge group whenever it can
   #    change the image set; on a pull request only with the full-build
-  #    label or when it changes the FSDK junction or its patches. Never when
+  #    label or when it changes the FSDK junction, its patches, or the LTS kernel. Never when
   #    the change cannot touch the image set (docs, unit tests; see
   #    .github/scripts/image-build-needed.py). Other pull requests run
   #    `validate` in minutes and get the full build in the merge queue
@@ -111,7 +111,7 @@ jobs:
                   --jq '.[] | .filename, (.previous_filename // empty)' > "${RUNNER_TEMP}/changed.txt"
                 if [ "$(build_needed)" = true ]; then
                   if jq -e 'index("full-build")' <<< "${PR_LABELS}" > /dev/null \
-                    || grep -qE '^(elements/freedesktop-sdk\.bst|patches/)' "${RUNNER_TEMP}/changed.txt"; then
+                    || grep -qE '^(elements/freedesktop-sdk\.bst|patches/|elements/kernel/|files/kernel-lts/|include/linux-lts\.yml)' "${RUNNER_TEMP}/changed.txt"; then
                     image=true
                   fi
                 fi
@@ -318,10 +318,12 @@ jobs:
             dist/diskless/
             !dist/diskless/bluefin-server_*.raw
             !dist/diskless/bluefin-server-netboot_*
+            !dist/diskless/bluefin-server-netboot-mainline_*
             !dist/diskless/bluefin-server-installer_*.raw
             !dist/diskless/*.usr.raw
             !dist/diskless/*.usr-verity.raw
             !dist/diskless/bluefin-server-[0-9]*.efi
+            !dist/diskless/bluefin-server_mainline-[0-9]*.efi
             !dist/diskless/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -334,6 +336,7 @@ jobs:
           path: |
             dist/diskless/bluefin-server_*.raw
             dist/diskless/bluefin-server-netboot_*
+            dist/diskless/bluefin-server-netboot-mainline_*
             !dist/diskless/*.usr.raw
             !dist/diskless/*.usr-verity.raw
           if-no-files-found: error
@@ -356,6 +359,7 @@ jobs:
             dist/diskless/*.usr.raw
             dist/diskless/*.usr-verity.raw
             dist/diskless/bluefin-server-[0-9]*.efi
+            dist/diskless/bluefin-server_mainline-[0-9]*.efi
           if-no-files-found: error
           retention-days: 1
 
@@ -403,6 +407,7 @@ jobs:
             !dist/diskless-next/*.usr.raw
             !dist/diskless-next/*.usr-verity.raw
             !dist/diskless-next/bluefin-server-[0-9]*.efi
+            !dist/diskless-next/bluefin-server_mainline-[0-9]*.efi
             !dist/diskless-next/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -416,6 +421,7 @@ jobs:
             dist/diskless-next/*.usr.raw
             dist/diskless-next/*.usr-verity.raw
             dist/diskless-next/bluefin-server-[0-9]*.efi
+            dist/diskless-next/bluefin-server_mainline-[0-9]*.efi
             dist/diskless-next/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -430,6 +436,7 @@ jobs:
             !dist/diskless-broken/bluefin-server-installer_*.raw
             !dist/diskless-broken/bluefin-server_1.${{ github.run_number }}.2.raw
             !dist/diskless-broken/bluefin-server-netboot_*
+            !dist/diskless-broken/bluefin-server-netboot-mainline_*
           if-no-files-found: error
           retention-days: 1
 

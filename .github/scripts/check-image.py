@@ -322,27 +322,26 @@ def check_image_set(
 ) -> tuple[list[str], list[str]]:
     usr_root = work / "usr-root"
     extract_erofs(single(dist, "bluefin-server_*_*.usr.raw"), usr_root / "usr")
-    initrd_root = work / "initrd"
-    disk_uki = single(dist, "bluefin-server-[0-9]*.efi")
-    extract_initrd(disk_uki, initrd_root)
-    netboot_initrd_root = work / "netboot-initrd"
-    netboot_uki = single(dist, "bluefin-server-netboot_*.efi")
-    extract_initrd(netboot_uki, netboot_initrd_root)
 
-    report = [
-        f"/usr unpacked: {du(usr_root) / 2**20:.0f} MiB",
-        f"initrd unpacked: {du(initrd_root) / 2**20:.0f} MiB",
-        f"{disk_uki.name}: {disk_uki.stat().st_size / 2**20:.0f} MiB",
-        f"netboot initrd unpacked: {du(netboot_initrd_root) / 2**20:.0f} MiB",
-        f"{netboot_uki.name}: {netboot_uki.stat().st_size / 2**20:.0f} MiB",
-    ]
-
+    report = [f"/usr unpacked: {du(usr_root) / 2**20:.0f} MiB"]
     errors = check_libraries("usr", [usr_root], usr_root)
     errors += check_programs("usr", [usr_root], usr_root)
-    errors += check_libraries("initrd", [initrd_root], initrd_root)
-    errors += check_programs("initrd", [initrd_root], initrd_root)
-    errors += check_libraries("netboot-initrd", [netboot_initrd_root], netboot_initrd_root)
-    errors += check_programs("netboot-initrd", [netboot_initrd_root], netboot_initrd_root)
+
+    for label, subdir, du_label, pattern in (
+        ("initrd", "initrd", "initrd", "bluefin-server-[0-9]*.efi"),
+        ("netboot-initrd", "netboot-initrd", "netboot initrd", "bluefin-server-netboot_*.efi"),
+        ("initrd-mainline", "initrd-mainline", "initrd-mainline", "bluefin-server_mainline-[0-9]*.efi"),
+        ("netboot-initrd-mainline", "netboot-initrd-mainline", "netboot-initrd-mainline", "bluefin-server-netboot-mainline_*.efi"),
+    ):
+        uki = single(dist, pattern)
+        root = work / subdir
+        extract_initrd(uki, root)
+        report += [
+            f"{du_label} unpacked: {du(root) / 2**20:.0f} MiB",
+            f"{uki.name}: {uki.stat().st_size / 2**20:.0f} MiB",
+        ]
+        errors += check_libraries(label, [root], root)
+        errors += check_programs(label, [root], root)
 
     for sysext in sorted(dist.glob("*.raw.zst")):
         raw = work / sysext.name.removesuffix(".zst")

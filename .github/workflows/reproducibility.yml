@@ -9,8 +9,9 @@ name: Reproducibility
 # share one checkout, one set of throwaway keys and one image-version, so any
 # difference comes from the elements themselves.
 #
-# Kept cached, so not compared: freedesktop-sdk's own elements (the kernel is
-# most of a cold build, and they are built and checked upstream), and
+# Kept cached, so not compared: freedesktop-sdk's own elements (the mainline
+# kernel and toolchain are built and checked upstream; our local
+# kernel/linux-lts.bst IS rebuilt and compared), and
 # bluefin-server/keys/efi-keys.bst, because sbvarsign stamps the current time
 # into each Secure Boot variable update it signs (PK/KEK/db.auth), the same
 # way gpg timestamps SHA256SUMS.gpg, and has no option to fix it.
@@ -32,7 +33,7 @@ concurrency:
 jobs:
   reproducibility:
     runs-on: ubuntu-26.04
-    timeout-minutes: 300
+    timeout-minutes: 360
     env:
       # The roots: everything oci/bluefin-server-image.bst stages into the
       # release set, and every oci/* target `just validate` resolves. The

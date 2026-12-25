@@ -58,6 +58,7 @@ jobs:
       fail-fast: false
       matrix:
         variant: [release, dev]
+        kernel: [lts, mainline]
     permissions:
       contents: read
     steps:
@@ -74,10 +75,10 @@ jobs:
       - name: Set up runner disk space
         run: bash scripts/ci-runner-disk.sh
 
-      - name: Build and push the ${{ matrix.variant }} kernel and module outputs
+      - name: Build and push the ${{ matrix.variant }} ${{ matrix.kernel }} kernel outputs
         id: seed
         env:
           CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
           CASD_CLIENT_KEY: ${{ secrets.CASD_CLIENT_KEY }}
-        run: bash scripts/kernel-cache.sh seed ${{ matrix.variant }}
+        run: bash scripts/kernel-cache.sh seed ${{ matrix.variant }} ${{ matrix.kernel }}
 
