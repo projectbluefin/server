@@ -77,6 +77,7 @@ class Node:
             "CAPTURE": str(self.capture),
             "EXT": str(self.ext),
             "VER": VERSION,
+            "BLUEFIN_CHANNEL_FILE": str(tmp / "channel"),
             "BLUEFIN_SYSUPDATE_DIRS": f"{self.etc} {self.usr}",
             "BLUEFIN_OS_RELEASE": str(tmp / "os-release"),
             "BLUEFIN_ESP": str(self.esp),

@@ -168,7 +168,7 @@ def test_sysupdate_dispatches_plain_on_stable_and_rejects_invalid_channel(tmp_pa
     ch_file.write_text("invalid\n", encoding="utf-8")
     res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
     assert res.returncode == 1
-    assert "invalid update channel" in res.stderr
+    assert "<3>bluefinctl sysupdate: invalid update channel" in res.stdout
 
 
 def test_channel_command_gets_and_sets_channel(tmp_path: Path, host_bin: Path) -> None:

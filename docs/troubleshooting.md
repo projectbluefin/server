@@ -90,6 +90,7 @@ sudo reboot
 - Both commands resolve the newest `testing` version from `ghcr.io/projectbluefin/bluefin-server:testing` (avoiding GitHub API rate limits), download from GitHub Releases, verify against `/usr/lib/systemd/import-pubring.pgp`, and install with boot counting (`TriesLeft=3`).
 - Enabled optional features (sysexts and `kernel-mainline`) update in lock-step; enable any needed extensions before updating.
 - On the timer, `bluefinctl sysupdate` updates only the host OS and image-locked features. Manual `bluefinctl update-testing` also updates independent components (`k0s` when `/var/lib/k0s/k0s.raw` exists and `nvidia-container-toolkit` when `/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw` exists); on k0s clusters, update controllers before workers.
+- `updatectl check` and `updatectl update host` always use `stable`. To check `testing` immediately, run `sudo systemctl start systemd-sysupdate.service`.
 - Without `bluefinctl channel testing`, nothing persists under `/etc`, so the node automatically returns to `stable` once a newer weekly `stable` release ships. To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
 
 ### Diskless / network-boot nodes

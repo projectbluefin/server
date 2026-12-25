@@ -77,7 +77,7 @@ func Sysupdate(h *sys.Host, args []string) int {
 	}
 	ch, err := channel.Read(h)
 	if err != nil {
-		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		h.Log(sys.Err, fmt.Sprintf("%s: %v", sysupdateProg, err))
 		return 1
 	}
 	if ch == channel.Stable {
@@ -88,20 +88,29 @@ func Sysupdate(h *sys.Host, args []string) int {
 	downloadBase := strings.TrimRight(h.Env("BLUEFIN_DOWNLOAD_BASE", defaultDownload), "/")
 	tag, err := latestTesting(h)
 	if err != nil {
-		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		h.Log(sys.Err, fmt.Sprintf("%s: %v", sysupdateProg, err))
 		return 1
+	}
+	ok, err := releaseExists(h, downloadBase, tag)
+	if err != nil {
+		h.Log(sys.Err, fmt.Sprintf("%s: fetch %s SHA256SUMS: %v", sysupdateProg, tag, err))
+		return 1
+	}
+	if !ok {
+		h.Printf("%s: %s is not published on GitHub Releases yet; trying again at the next check\n", sysupdateProg, tag)
+		return 0
 	}
 
 	tmp, err := os.MkdirTemp("", "bluefin-sysupdate-testing.")
 	if err != nil {
-		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		h.Log(sys.Err, fmt.Sprintf("%s: %v", sysupdateProg, err))
 		return 1
 	}
 	defer os.RemoveAll(tmp)
 
 	hostDefs := filepath.Join(tmp, "sysupdate.d")
 	if err := stageDefs(root, "sysupdate.d", hostDefs, downloadBase+"/"+tag+"/"); err != nil {
-		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		h.Log(sys.Err, fmt.Sprintf("%s: %v", sysupdateProg, err))
 		return 1
 	}
 	return h.Exec("systemd-sysupdate", "--definitions="+hostDefs, "update")
@@ -136,6 +145,15 @@ func Main(h *sys.Host, args []string) int {
 		resolved, err := latestTesting(h)
 		if err != nil {
 			h.Eprintf("%s: %v\n", prog, err)
+			return 1
+		}
+		ok, err := releaseExists(h, downloadBase, resolved)
+		if err != nil {
+			h.Eprintf("%s: fetch %s SHA256SUMS: %v\n", prog, resolved, err)
+			return 1
+		}
+		if !ok {
+			h.Eprintf("%s: %s is not published on GitHub Releases yet; try again in a few minutes or pass an earlier v<ver>\n", prog, resolved)
 			return 1
 		}
 		tag = resolved
@@ -236,6 +254,28 @@ func latestTesting(h *sys.Host) (string, error) {
 		return "", fmt.Errorf("invalid testing version %q from %s", ver, manifestURL)
 	}
 	return tag, nil
+}
+
+// releaseExists reports whether tag's SHA256SUMS is published at downloadBase.
+// GHCR :testing is pushed before the GitHub Release is created; Client does not
+// follow redirects, so an existing asset answers 302 (or 200 on a mirror) and
+// a missing one answers 404.
+func releaseExists(h *sys.Host, downloadBase, tag string) (bool, error) {
+	client := *Client
+	client.Sleep = h.Wait
+	resp, err := client.Do(fetch.Request{
+		URL: downloadBase + "/" + tag + "/SHA256SUMS",
+		Header: http.Header{
+			"User-Agent": []string{"bluefinctl"},
+		},
+	})
+	if err != nil {
+		if resp != nil && resp.Code == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func stageDefs(root, relDir, dst, feedURL string) error {

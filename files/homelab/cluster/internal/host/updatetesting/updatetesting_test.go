@@ -69,8 +69,24 @@ func mockGHCR(t *testing.T, token, version string) (*httptest.Server, *httptest.
 	return tokSrv, manSrv
 }
 
+func mockDownload(t *testing.T, statusByPath map[string]int) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if code, ok := statusByPath[r.URL.Path]; ok {
+			w.WriteHeader(code)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func TestResolvesGHCRTestingAndPreservesFeatures(t *testing.T) {
 	tokSrv, manSrv := mockGHCR(t, "test-token", "26.12.4955")
+	dlSrv := mockDownload(t, map[string]int{
+		"/v26.12.4955/SHA256SUMS": http.StatusFound,
+	})
 
 	root := setupRoot(t)
 	boot := t.TempDir()
@@ -96,7 +112,7 @@ func TestResolvesGHCRTestingAndPreservesFeatures(t *testing.T) {
 		"BLUEFIN_BOOT_PATH":         boot,
 		"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
 		"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
-		"BLUEFIN_DOWNLOAD_BASE":     "https://dl.example/releases/download",
+		"BLUEFIN_DOWNLOAD_BASE":     dlSrv.URL,
 	}, func(argv []string) (string, int) {
 		if argv[0] == "systemd-sysupdate" {
 			calls = append(calls, argv)
@@ -123,7 +139,7 @@ func TestResolvesGHCRTestingAndPreservesFeatures(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("expected 2 systemd-sysupdate calls (host + k0s, not ctk), got %v", calls)
 	}
-	wantURL := "Path=https://dl.example/releases/download/v26.12.4955/"
+	wantURL := "Path=" + dlSrv.URL + "/v26.12.4955/"
 	if !strings.Contains(seenTransfer, wantURL) || !strings.Contains(seenTransfer, "Features=zfs") || !strings.Contains(seenTransfer, "Verify=yes") {
 		t.Fatalf("unexpected transfer: %q", seenTransfer)
 	}
@@ -167,6 +183,13 @@ func TestGHCRErrors(t *testing.T) {
 
 func TestSysupdateDispatchesByChannel(t *testing.T) {
 	tokSrv, manSrv := mockGHCR(t, "tok", "26.12.5000")
+	dlSrv := mockDownload(t, map[string]int{
+		"/v26.12.5000/SHA256SUMS": http.StatusFound,
+	})
+	dl404Srv := mockDownload(t, map[string]int{})
+	dl503Srv := mockDownload(t, map[string]int{
+		"/v26.12.5000/SHA256SUMS": http.StatusServiceUnavailable,
+	})
 	root := setupRoot(t)
 	// Component state files exist; Sysupdate on testing must stay host-only.
 	for _, p := range []string{"var/lib/k0s/k0s.raw", "var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw"} {
@@ -213,7 +236,7 @@ func TestSysupdateDispatchesByChannel(t *testing.T) {
 			"BLUEFIN_CHANNEL_FILE":      chFile,
 			"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
 			"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
-			"BLUEFIN_DOWNLOAD_BASE":     "https://dl.example/releases/download",
+			"BLUEFIN_DOWNLOAD_BASE":     dlSrv.URL,
 		}, func(argv []string) (string, int) {
 			calls = append(calls, argv)
 			if argv[0] == "systemd-sysupdate" && len(argv) >= 2 && strings.HasPrefix(argv[1], "--definitions=") {
@@ -225,23 +248,74 @@ func TestSysupdateDispatchesByChannel(t *testing.T) {
 			return "", 0
 		})
 		if code := Sysupdate(h.Host, nil); code != 0 {
-			t.Fatalf("exit %d stderr=%q", code, h.Err.String())
+			t.Fatalf("exit %d out=%q err=%q", code, h.Out.String(), h.Err.String())
 		}
 		if len(calls) != 1 {
 			t.Fatalf("expected 1 host-only systemd-sysupdate call, got %v", calls)
 		}
-		if !strings.Contains(seenTransfer, "Path=https://dl.example/releases/download/v26.12.5000/") {
+		if !strings.Contains(seenTransfer, "Path="+dlSrv.URL+"/v26.12.5000/") {
 			t.Fatalf("unexpected transfer: %q", seenTransfer)
 		}
 	})
 
-	t.Run("invalid channel", func(t *testing.T) {
+	t.Run("testing unpublished 404 skips cleanly", func(t *testing.T) {
+		if err := os.WriteFile(chFile, []byte("testing\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var calls [][]string
+		h := hosttest.New(map[string]string{
+			"BLUEFIN_ROOT":              root,
+			"BLUEFIN_CHANNEL_FILE":      chFile,
+			"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
+			"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
+			"BLUEFIN_DOWNLOAD_BASE":     dl404Srv.URL,
+		}, func(argv []string) (string, int) {
+			calls = append(calls, argv)
+			return "", 0
+		})
+		if code := Sysupdate(h.Host, nil); code != 0 {
+			t.Fatalf("expected exit 0 on unpublished 404, got %d out=%q err=%q", code, h.Out.String(), h.Err.String())
+		}
+		if len(calls) != 0 {
+			t.Fatalf("must not run systemd-sysupdate on 404, got %v", calls)
+		}
+		if !strings.Contains(h.Out.String(), "not published on GitHub Releases yet") {
+			t.Fatalf("unexpected output: %q", h.Out.String())
+		}
+	})
+
+	t.Run("testing SHA256SUMS error logs at err priority", func(t *testing.T) {
+		if err := os.WriteFile(chFile, []byte("testing\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		orig := Client.Retries
+		Client.Retries = 0
+		t.Cleanup(func() { Client.Retries = orig })
+		h := hosttest.New(map[string]string{
+			"BLUEFIN_ROOT":              root,
+			"BLUEFIN_CHANNEL_FILE":      chFile,
+			"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
+			"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
+			"BLUEFIN_DOWNLOAD_BASE":     dl503Srv.URL,
+		}, nil)
+		if code := Sysupdate(h.Host, nil); code != 1 {
+			t.Fatalf("expected exit 1 on 503, got %d", code)
+		}
+		if !strings.HasPrefix(h.Out.String(), "<3>bluefinctl sysupdate: fetch v26.12.5000 SHA256SUMS:") {
+			t.Fatalf("expected <3> priority log, got %q", h.Out.String())
+		}
+	})
+
+	t.Run("invalid channel logs at err priority", func(t *testing.T) {
 		if err := os.WriteFile(chFile, []byte("bogus\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		h := hosttest.New(map[string]string{"BLUEFIN_CHANNEL_FILE": chFile}, nil)
 		if code := Sysupdate(h.Host, nil); code != 1 {
 			t.Fatalf("expected exit 1, got %d", code)
+		}
+		if !strings.HasPrefix(h.Out.String(), "<3>bluefinctl sysupdate: invalid update channel") {
+			t.Fatalf("expected <3> priority log, got %q", h.Out.String())
 		}
 	})
 
@@ -404,5 +478,27 @@ func TestSourceDirsAbsoluteWhenRootEmpty(t *testing.T) {
 	got := sourceDirs("", "sysupdate.d")
 	if len(got) != 2 || got[0] != "/usr/lib/sysupdate.d" || got[1] != "/etc/sysupdate.d" {
 		t.Fatalf("sourceDirs empty root: %v", got)
+	}
+}
+
+func TestMainFailsCleanlyOnUnpublished404(t *testing.T) {
+	tokSrv, manSrv := mockGHCR(t, "tok", "26.12.5000")
+	dl404Srv := mockDownload(t, map[string]int{})
+	root := setupRoot(t)
+	h := hosttest.New(map[string]string{
+		"BLUEFIN_ROOT":              root,
+		"BLUEFIN_CHANNEL_FILE":      filepath.Join(root, "no-channel"),
+		"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
+		"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
+		"BLUEFIN_DOWNLOAD_BASE":     dl404Srv.URL,
+	}, func(argv []string) (string, int) {
+		t.Errorf("must not invoke %v on unpublished 404", argv)
+		return "", 0
+	})
+	if code := Main(h.Host, nil); code != 1 {
+		t.Fatalf("expected exit 1, got %d", code)
+	}
+	if !strings.Contains(h.Err.String(), "not published on GitHub Releases yet") {
+		t.Fatalf("unexpected stderr: %q", h.Err.String())
 	}
 }
