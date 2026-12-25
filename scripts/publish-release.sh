@@ -476,12 +476,16 @@ cmd_promote_candidate() {
     prev="$(published_github_versions "${repo}" | tail -n1)"
 
     if [ "${force}" = 0 ]; then
-        local issues blocker
+        local hold_issues nightly_issues issues blocker
         # Anyone can open an issue with any title on a public repository, so
         # the title only counts when tracking-issue.sh opened it with the
-        # workflow's GITHUB_TOKEN. Labels need triage rights already.
-        issues="$(gh issue list --repo "${repo}" --state open --limit 100 --json title,labels,author)" \
+        # workflow's GITHUB_TOKEN. Labels need triage rights already. Query
+        # each blocker class directly so >100 open issues never hide a hold.
+        hold_issues="$(gh issue list --repo "${repo}" --state open --label promotion-hold --limit 100 --json title,labels,author)" \
             || die "cannot list open issues of ${repo}"
+        nightly_issues="$(gh issue list --repo "${repo}" --state open --author app/github-actions --limit 100 --json title,labels,author)" \
+            || die "cannot list open issues of ${repo}"
+        issues="$(jq -s 'add' <<<"${hold_issues}"$'\n'"${nightly_issues}")"
         blocker="$(jq -r '
             [ .[] | select((.title == "Nightly build failing" and .author.login == "app/github-actions")
                            or any(.labels[]?; .name == "promotion-hold")) | .title ]

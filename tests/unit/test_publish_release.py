@@ -929,3 +929,45 @@ def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
     assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in log
     assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in log
     assert "gh release edit v26.12.100 --repo projectbluefin/server --prerelease=false --latest" in log
+
+
+def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "gh $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90";\n'
+        '    else echo \'[{"tagName":"v26.12.100","isPrerelease":true,"publishedAt":"2026-01-01T00:00:00Z"}]\'; fi ;;\n'
+        '  "issue list")\n'
+        '    if [[ "$*" == *"--label promotion-hold"* ]]; then\n'
+        '      echo \'[{"title":"Manual hold","labels":[{"name":"promotion-hold"}],"author":{"login":"maintainer"}}]\'\n'
+        '    elif [[ "$*" == *"--author app/github-actions"* ]]; then\n'
+        "      echo '[]'\n"
+        '    else\n'
+        "      echo '[]'\n"
+        "    fi ;;\n"
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "GH_REPO": "projectbluefin/server",
+        "GITHUB_OUTPUT": str(out),
+        "NOW_EPOCH": "1767500000",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "promote=false\n"
+    log = calls.read_text()
+    assert "--label promotion-hold" in log
+    assert "--author app/github-actions" in log
