@@ -83,8 +83,11 @@ func main() {
 	}
 }
 
+// confPath is the homelab config path; tests override it.
+var confPath = conf.DefaultPath
+
 func loadConf() (conf.Config, error) {
-	c, err := conf.Load(conf.DefaultPath)
+	c, err := conf.Load(confPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return conf.Config{}, nil
 	}
@@ -371,7 +374,13 @@ func runJoin(ctx context.Context) error {
 	}
 	if joined() {
 		log.Info("already joined")
-		return recordJoined("")
+		if err := recordJoined(""); err != nil {
+			return err
+		}
+		if err := conf.RemoveKey(confPath, passKey); err != nil {
+			log.Warn("could not remove " + passKey + " from " + confPath + ": " + err.Error())
+		}
+		return nil
 	}
 	pass, err := nodePassphrase(c)
 	if err != nil {
@@ -411,8 +420,8 @@ func runJoin(ctx context.Context) error {
 				if err := recordJoined(p.Cluster); err != nil {
 					return err
 				}
-				if err := conf.RemoveKey(conf.DefaultPath, passKey); err != nil {
-					log.Warn("could not remove " + passKey + " from " + conf.DefaultPath + ": " + err.Error())
+				if err := conf.RemoveKey(confPath, passKey); err != nil {
+					log.Warn("could not remove " + passKey + " from " + confPath + ": " + err.Error())
 				}
 				log.Info("joined cluster " + p.Cluster)
 				return nil

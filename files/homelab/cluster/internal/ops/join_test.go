@@ -104,7 +104,11 @@ func TestJoinK0sWritesTokenAndStartsFirstBoot(t *testing.T) {
 	if st, _ := os.Stat(file); st.Mode().Perm() != 0o600 {
 		t.Fatalf("token file mode %v, want 0600", st.Mode().Perm())
 	}
-	if want := []string{"systemctl enable --now k0s-first-boot.service"}; strings.Join(*calls, "\n") != strings.Join(want, "\n") {
+	want := []string{
+		"systemctl try-restart k0sworker.service",
+		"systemctl enable --now k0s-first-boot.service",
+	}
+	if strings.Join(*calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("commands %q, want %q", *calls, want)
 	}
 }

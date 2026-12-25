@@ -53,7 +53,7 @@ var Root = ""
 // K0sJoinTimeout and K0sJoinPoll bound the wait for k0sworker bootstrap after
 // starting k0s-first-boot.service; tests override them.
 var (
-	K0sJoinTimeout = 2 * time.Minute
+	K0sJoinTimeout = 10 * time.Minute // within TokenTTL; the control plane mints at most 10 tokens an hour
 	K0sJoinPoll    = 500 * time.Millisecond
 )
 
@@ -369,6 +369,9 @@ func Join(ctx context.Context, g Grant) error {
 		if err := writeFileAtomic(path(K0sTokenFile), []byte(g.K0sToken+"\n"), 0o600); err != nil {
 			return err
 		}
+		// On a retry k0s-first-boot is already active and k0sworker holds the
+		// old token. Fails harmlessly before the sysext is first merged.
+		_, _ = Run(ctx, "systemctl", "try-restart", "k0sworker.service")
 		if _, err := Run(ctx, "systemctl", "enable", "--now", "k0s-first-boot.service"); err != nil {
 			return fmt.Errorf("starting k0s-first-boot.service: %w", err)
 		}
