@@ -883,10 +883,12 @@ disk_questions() { last_screen "$1" | grep -cE '^Disk number \(1-2\), or q to ca
 # wait_disk_question <name> <count> [<seconds>]: wait until the monitor shows
 # the disk question <count> times and the last one still waits for its answer.
 wait_disk_question() {
-    local deadline=$(( $(date +%s) + ${3:-60} ))
+    local deadline=$(( $(date +%s) + ${3:-60} )) left
     while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
         if [ "$(disk_questions "$1")" -ge "$2" ]; then
-            wait_prompt "$1" 'Disk number \(1-2\), or q to cancel:$' 60 console
+            left=$(( deadline - $(date +%s) ))
+            [ "${left}" -gt 0 ] || left=1
+            wait_prompt "$1" 'Disk number \(1-2\), or q to cancel:$' "${left}" console
             return 0
         fi
         sleep 1
@@ -1345,12 +1347,14 @@ console_first_boot() {
     screen_capture "${name}" root-password
     type_keys "${name}" $'\n'
     wait_screen "${name}" 'not accepted here' 60
-    # Two different passwords are refused and asked again from the start. The
-    # second question is "... root password again", so do not match that one.
+    # Two different passwords (neither equal to ${pw}, so a bug keeping either
+    # fails the later tty1 login) are refused and asked again from the start.
+    # The second question is "... root password again", so do not match that one.
     wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
-    type_keys "${name}" "${pw}"$'\n'
+    type_keys "${name}" "${pw}a"$'\n'
     wait_prompt "${name}" 'root password again' 60
-    type_keys "${name}" "${pw}x"$'\n'
+    type_keys "${name}" "${pw}b"$'\n'
+    wait_screen "${name}" 'Entered passwords did not match, please try again\.' 60
     wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
     type_keys "${name}" "${pw}"$'\n'
     wait_prompt "${name}" 'root password again' 60
