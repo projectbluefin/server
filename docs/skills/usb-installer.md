@@ -79,7 +79,7 @@ Use `--with-key=null` only for throwaway lab sticks (e.g., `user=<user>`, paired
 ## Verification
 
 - [ ] `just dogfood-installer` passes (blank disk, `prior-install`, `foreign-gpt`).
-- [ ] `DOGFOOD_CONSOLE_NOISE=1` and `DOGFOOD_CONSOLE_FAILURE=kernel|declined` pass in CI `installer` bucket.
+- [ ] `DOGFOOD_CONSOLE_NOISE=1` and `DOGFOOD_CONSOLE_FAILURE=kernel|declined|cancelled` pass in CI `installer` bucket.
 - [ ] `just dogfood-homelab-installer` passes in opt-in E2E.
 - [ ] No hardcoded personal usernames in examples.
 

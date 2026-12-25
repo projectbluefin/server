@@ -62,7 +62,7 @@ Key environment variables:
 - `DOGFOOD_SYSEXT=zfs|nvidia|zfs,nvidia` — selects sysexts tracked across A/B updates.
 - `DOGFOOD_BROKEN=slot|unit` — tests missing-slot or failing-unit (`bluefin-boot-deadline`) rollback.
 - `DOGFOOD_TARGET=prior-install|foreign-gpt|ext4|xfs` — non-empty target disk tests.
-- `DOGFOOD_CONSOLE_NOISE=1` / `DOGFOOD_CONSOLE_FAILURE=kernel|declined` — console prompt noise, pre-write failure & "no" at the summary.
+- `DOGFOOD_CONSOLE_NOISE=1` / `DOGFOOD_CONSOLE_FAILURE=kernel|declined|cancelled` — console prompt noise, pre-write failure, "no" at the summary & "q" at the disk question.
 - `DOGFOOD_INSTALL=diskless-console` — interactive tty1 diskless install.
 - `DOGFOOD_PROFILE=home-server` — USB installer Home Server profile check.
 - `DOGFOOD_RETRY_OK=<ERE>` — `--check` ignores matching `[FAILED]` console lines for a retrying unit (`Restart=on-failure`); the probe's own `failed=0` must still hold.
