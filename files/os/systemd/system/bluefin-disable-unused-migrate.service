@@ -16,6 +16,9 @@ After=systemd-tmpfiles-setup.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Exit 1 means "try again next boot". It must not count as a failed unit, or the
+# boot health gate can roll back a healthy update.
+SuccessExitStatus=1
 ExecStart=/usr/libexec/bluefin-disable-unused-migrate
 
 [Install]
