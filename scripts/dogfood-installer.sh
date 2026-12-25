@@ -57,7 +57,9 @@
 #   before its summary and any disk write; step 2 proves the error stays
 #   visible and the machine stays up, then retains the logs and disposable
 #   target without trying to boot it. DOGFOOD_CONSOLE_FAILURE=declined
-#   answers "no" at the summary instead and proves the same.
+#   answers "no" at the summary instead and proves the same;
+#   DOGFOOD_CONSOLE_FAILURE=cancelled answers "q" at the disk question, so
+#   sysinstall must never start.
 #   Every install also checks the "installed" screen, and every first boot
 #   the serial console's login banner (hostname and IP address).
 #   DOGFOOD_INSTALL=diskless-console (no <next>, blank target, Secure Boot on,
@@ -123,8 +125,9 @@
 #                              diskless-console (from a diskless boot, see above)
 #   DOGFOOD_CONSOLE_NOISE=0|1  concurrent error noise (default 0; console only)
 #   DOGFOOD_CONSOLE_FAILURE=.. none (default), kernel (a wrong guest kernel
-#                              payload path) or declined ("no" at the summary);
-#                              console only, both before any disk write
+#                              payload path), declined ("no" at the summary)
+#                              or cancelled ("q" at the disk question);
+#                              console only, all before any disk write
 #   DOGFOOD_CONSOLE_HOLD=<s>   hold each installer prompt (default 3; 2-8)
 #   DOGFOOD_PROFILE=<id>      minimal (existing root scenarios) or home-server
 #   DOGFOOD_MEM=<MiB>          guest memory (default 4096)
@@ -176,8 +179,8 @@ case "${console_noise}" in
     *) echo "ERROR: DOGFOOD_CONSOLE_NOISE must be 0 or 1" >&2; exit 1 ;;
 esac
 case "${console_failure}" in
-    none|kernel|declined) ;;
-    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel or declined" >&2; exit 1 ;;
+    none|kernel|declined|cancelled) ;;
+    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined or cancelled" >&2; exit 1 ;;
 esac
 case "${console_hold}" in
     [2-8]) ;;
@@ -715,6 +718,23 @@ $(tr '\000-\037\177-\377' '?' < /dev/vcs | fold -w "${cols:-80}" | sed 's/ *$//'
                         sed 's/^/PROBE-LOG failure-disk-choice /' /run/bluefin-installer-disk/sysinstall.env
                     } > /dev/ttyS1 2>&1
                 fi
+                # Cancelled at the disk question: sysinstall never starts, so it
+                # never fails. The failed unit's runtime directory is gone and
+                # names no target: look at both disks by name, and count them,
+                # since a missing disk has no partitions either.
+                if [ "${failed_probe}" = 0 ] && [ "$(systemctl show -P ActiveState bluefin-installer-disk.service)" = failed ]; then
+                    failed_probe=1
+                    target=/dev/disk/by-id/virtio-bluefin-target decoy=/dev/disk/by-id/virtio-bluefin-decoy
+                    {
+                        echo "PROBE cancel-result=$(systemctl show -P Result bluefin-installer-disk.service) status=$(systemctl show -P ExecMainStatus bluefin-installer-disk.service) action=$(systemctl show -P FailureAction bluefin-installer-disk.service)"
+                        echo "PROBE cancel-sysinstall-state=$(systemctl show -P ActiveState systemd-sysinstall.service) invocation=$(systemctl show -P InvocationID systemd-sysinstall.service)"
+                        echo "PROBE cancel-disk-choice=$(grep -s '^BLUEFIN_INSTALL_TARGET=' /run/bluefin-installer-disk/sysinstall.env)"
+                        echo "PROBE failure-done-invocation=$(systemctl show -P InvocationID bluefin-installer-done.service)"
+                        udevadm settle -t 10 || true
+                        echo "PROBE cancel-disks=$(lsblk -dnro TYPE "${target}" "${decoy}" | grep -cx disk)"
+                        echo "PROBE failure-parts=$(lsblk -rno TYPE "${target}" | grep -cx part) decoy-parts=$(lsblk -rno TYPE "${decoy}" | grep -cx part)"
+                    } > /dev/ttyS1 2>&1
+                fi
             fi
         fi
     fi
@@ -922,11 +942,37 @@ wait_confirm_again() {
     fail "$1: the installer did not ask for the confirmation again after '$2'"
 }
 
-# check_console_failure <name> <message>: sysinstall ended with <message>
-# before any disk write. The message stays on the monitor, the machine stays
-# up, both disks stay empty and the done unit never runs.
+# check_disk_cancelled <name>: the disk question failed without naming a disk
+# and systemd-sysinstall.service never started: no invocation when the probe
+# looked, and no start in the journal until the machine was powered off.
+check_disk_cancelled() {
+    local name="$1" log="${state}/$1"
+    grep -aq 'PROBE cancel-result=exit-code status=1 action=none$' "${log}.ttyS1.log" \
+        || fail "${name}: the disk question did not fail with FailureAction=none"
+    grep -aq '^PROBE cancel-sysinstall-state=inactive invocation=$' "${log}.ttyS1.log" \
+        || fail "${name}: systemd-sysinstall ran after the cancel"
+    grep -aq '^PROBE cancel-disk-choice=$' "${log}.ttyS1.log" \
+        || fail "${name}: the cancelled disk question still names a disk"
+    grep -aq '^PROBE cancel-disks=2$' "${log}.ttyS1.log" \
+        || fail "${name}: the target and the other disk were not both checked"
+    grep -aqF 'bluefin-installer-disk: installation cancelled: no disk was chosen' "${log}.ttyS2.log" \
+        || fail "${name}: no cancellation reason in the serial journal"
+    ! grep -aqF 'bluefin-installer-disk: chose ' "${log}.ttyS2.log" \
+        || fail "${name}: the disk question chose a disk before the cancel"
+    grep -aqE 'Dependency failed for systemd-sysinstall\.service|systemd-sysinstall\.service: Job .* failed with result .dependency.' "${log}.ttyS2.log" \
+        || fail "${name}: the cancel did not stop systemd-sysinstall from starting"
+    ! grep -aqE 'Start(ing|ed) systemd-sysinstall\.service' "${log}.ttyS2.log" \
+        || fail "${name}: systemd-sysinstall started after the cancel"
+    last_screen "${name}" | grep -qF 'No disk was changed.' \
+        || fail "${name}: the monitor does not say that no disk was changed"
+}
+
+# check_console_failure <name> <message> [disk]: sysinstall (or, with "disk",
+# the disk question before it) ended with <message> before any disk write. The
+# message stays on the monitor, the machine stays up, both disks stay empty
+# and the done unit never runs.
 check_console_failure() {
-    local name="$1" message="$2" log="${state}/$1" n
+    local name="$1" message="$2" ended="${3:-sysinstall}" log="${state}/$1" n
     wait_screen "${name}" "${message}" "${timeout_s}"
     hold_console "${name}" failure "${message}"
     # Keep the guest alive longer than the done screen's normal reboot
@@ -946,22 +992,26 @@ check_console_failure() {
     # not the installer's FailureAction. boot_wait preserves all mirrors.
     kill "${qemu_pid}" 2>/dev/null || true
     boot_wait "${name}" ''
-    grep -aqE 'PROBE failure-result=exit-code status=[1-9][0-9]* action=none' "${log}.ttyS1.log" \
-        || fail "${name}: real systemd-sysinstall did not fail with FailureAction=none"
-    grep -aq 'PROBE failure-journal=retained' "${log}.ttyS1.log" \
-        || fail "${name}: the failed sysinstall journal was not retained in the guest"
+    if [ "${ended}" = disk ]; then
+        check_disk_cancelled "${name}"
+    else
+        grep -aqE 'PROBE failure-result=exit-code status=[1-9][0-9]* action=none' "${log}.ttyS1.log" \
+            || fail "${name}: real systemd-sysinstall did not fail with FailureAction=none"
+        grep -aq 'PROBE failure-journal=retained' "${log}.ttyS1.log" \
+            || fail "${name}: the failed sysinstall journal was not retained in the guest"
+        grep -aqF "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=${target_dev}" "${log}.ttyS1.log" \
+            || fail "${name}: failed install did not use the interactively chosen disk"
+        grep -aqE 'systemd-sysinstall.service: (Main process exited.*status=[1-9]|Failed with result .exit-code.)' "${log}.ttyS2.log" \
+            || fail "${name}: no real sysinstall service failure in the serial journal"
+    fi
     grep -aq 'PROBE failure-parts=0 decoy-parts=0' "${log}.ttyS1.log" \
         || fail "${name}: prewrite failure left partitions on the target or other disk"
-    grep -aqF "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=${target_dev}" "${log}.ttyS1.log" \
-        || fail "${name}: failed install did not use the interactively chosen disk"
     grep -aq '^PROBE failure-done-invocation=$' "${log}.ttyS1.log" \
         || fail "${name}: the done unit ran after failure"
     ! grep -aq 'bluefin-installer-done: installed, restarting' "${log}.ttyS2.log" \
         || fail "${name}: the done unit restarted a failed install"
     ! grep -aq 'is installed\.' "${log}.screen.log" \
         || fail "${name}: a failed install showed the success screen"
-    grep -aqE 'systemd-sysinstall.service: (Main process exited.*status=[1-9]|Failed with result .exit-code.)' "${log}.ttyS2.log" \
-        || fail "${name}: no real sysinstall service failure in the serial journal"
     last_screen "${name}" > "${log}.failure.screen.txt"
     last_screen "${name}" | grep -q "${message}" \
         || fail "${name}: the sysinstall error did not remain on the foreground VT"
@@ -970,7 +1020,8 @@ check_console_failure() {
 # console_install <name>: install the way a person at the monitor does: pick
 # the target by its number among two disks, confirm with "yes" after a wrong
 # answer, see the "installed" screen, press Enter to restart (or retain a
-# genuine failure, or decline the summary with "no").
+# genuine failure, cancel the disk question with "q", or decline the summary
+# with "no").
 console_install() {
     local name="$1" decoy="${state}/decoy.raw" list n asked
     rm -f "${decoy}"
@@ -1022,6 +1073,11 @@ FAILURE
     asked="$(disk_questions "${name}")"
     type_keys "${name}" $'\n'
     wait_disk_question "${name}" "$(( asked + 1 ))"
+    if [ "${console_failure}" = cancelled ]; then
+        type_keys "${name}" $'q\n'
+        check_console_failure "${name}" 'Installation cancelled: no disk was chosen\.' disk
+        return 0
+    fi
     type_keys "${name}" "${n}"$'\n'
     if [ "${console_failure}" = kernel ]; then
         check_console_failure "${name}" 'Failed to open kernel image'
@@ -1168,7 +1224,7 @@ elif [ "${install_mode}" = console ]; then
     echo "==> 2/${steps} offline install onto a ${target_kind} disk, typed at the monitor"
     console_install 2-install
     if [ "${console_failure}" != none ]; then
-        echo "PASS: attended sysinstall ended before disk writes (${console_failure}); error visible, service journal retained, no reboot/halt or done unit (artifacts: ${state})"
+        echo "PASS: attended install ended before disk writes (${console_failure}); error visible, service journal retained, no reboot/halt or done unit (artifacts: ${state})"
         exit 0
     fi
 elif [ "${install_mode}" = diskless-console ]; then

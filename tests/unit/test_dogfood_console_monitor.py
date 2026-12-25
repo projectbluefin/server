@@ -415,3 +415,62 @@ def test_a_declined_install_must_leave_both_disks_empty(tmp_path: Path, parts: i
     else:
         assert result.returncode == 0, result.stderr
         assert message in (tmp_path / "t.failure.screen.txt").read_text()
+
+
+def test_console_install_cancels_at_the_disk_question_before_it_picks_a_disk() -> None:
+    body = function("console_install")
+    steps = ['wait_disk_question "${name}"', 'if [ "${console_failure}" = cancelled ]; then',
+             "type_keys \"${name}\" $'q\\n'",
+             "check_console_failure \"${name}\" 'Installation cancelled: no disk was chosen\\.' disk", "return 0",
+             "type_keys \"${name}\" \"${n}\"$'\\n'"]
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+CANCELLED = {
+    "screen": "Installation cancelled: no disk was chosen.\n"
+              "No disk was changed. Ctrl-Alt-Del restarts the installer.\n",
+    "ttyS1": "PROBE cancel-result=exit-code status=1 action=none\n"
+             "PROBE cancel-sysinstall-state=inactive invocation=\nPROBE cancel-disk-choice=\n"
+             "PROBE failure-done-invocation=\nPROBE cancel-disks=2\nPROBE failure-parts=0 decoy-parts=0\n",
+    "ttyS2": "bluefin-installer-disk[9]: bluefin-installer-disk: installation cancelled: no disk was chosen\n"
+             "systemd[1]: Dependency failed for systemd-sysinstall.service - System Installation.\n",
+}
+
+
+@pytest.mark.parametrize(("log", "old", "new", "error"), [
+    ("screen", "", "", ""),
+    ("screen", "No disk was changed.", "", "does not say that no disk was changed"),
+    ("ttyS1", "exit-code status=1", "success status=0", "the disk question did not fail"),
+    ("ttyS1", "inactive invocation=", "active invocation=0123", "systemd-sysinstall ran after the cancel"),
+    ("ttyS1", "disk-choice=", "disk-choice=BLUEFIN_INSTALL_TARGET=/dev/target", "still names a disk"),
+    ("ttyS1", "cancel-disks=2", "cancel-disks=1", "were not both checked"),
+    ("ttyS1", "failure-parts=0", "failure-parts=2", "left partitions on the target or other disk"),
+    ("ttyS1", "done-invocation=", "done-invocation=0123", "the done unit ran after failure"),
+    ("ttyS2", "Dependency failed for", "Starting", "did not stop systemd-sysinstall from starting"),
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Starting systemd-sysinstall.service - x\nsystemd[1]: ",
+     "systemd-sysinstall started after the cancel"),
+])
+def test_a_cancelled_disk_question_must_not_start_sysinstall(
+    tmp_path: Path, log: str, old: str, new: str, error: str
+) -> None:
+    for name, text in CANCELLED.items():
+        (tmp_path / f"t.{name}.log").write_text(text.replace(old, new) if name == log and old else text)
+    script = (
+        'set -euo pipefail\nstate="$1"; target_dev=/dev/target; timeout_s=5\n'
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        'wait_screen() { :; }; hold_console() { :; }; boot_wait() { :; }; sleep() { :; }\n'
+        + function("last_screen") + function("check_disk_cancelled") + function("check_console_failure")
+        + "check_console_failure t 'Installation cancelled: no disk was chosen\\.' disk\n"
+    )
+    result = subprocess.run(["bash", "-c", script, "cancelled", str(tmp_path)],
+                            capture_output=True, text=True, timeout=30)
+    if error:
+        assert result.returncode != 0
+        assert error in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
