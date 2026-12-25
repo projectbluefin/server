@@ -12,6 +12,7 @@ E2E_OPT_IN = ROOT / "scripts" / "ci" / "e2e-opt-in.sh"
 SYSEXT_E2E = {
     "zfs": "scripts/dogfood-install.sh",
     "nvidia-open-595": "scripts/dogfood-nvidia.sh",
+    "nvidia-open-620": "scripts/dogfood-nvidia.sh",
     "nvidia-container-toolkit": "scripts/dogfood-nvidia.sh",
     "kubeadm": "scripts/dogfood-kubeadm.sh",
     "homelab": "scripts/dogfood-homelab-templates.sh",

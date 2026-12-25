@@ -44,6 +44,8 @@ build-depends:
 - zfs/openzfs.bst
 - oci/nvidia-open-595-sysext.bst
 - nvidia/nvidia-open-595.bst
+- oci/nvidia-open-620-sysext.bst
+- nvidia/nvidia-open-620.bst
 - oci/nvidia-container-toolkit-sysext.bst
 - nvidia/nvidia-container-toolkit.bst
 - homebrew/seed.bst

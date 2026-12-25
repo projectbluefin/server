@@ -53,6 +53,7 @@ def release_files(version: str) -> list[str]:
         "home-server.bu",
         "home-server-cluster.bu",
         f"nvidia-open-595_{version}.raw.zst",
+        f"nvidia-open-620_{version}.raw.zst",
         "k0s-1.36.4-k0s.0.raw.zst",
         "nvidia-container-toolkit-1.20.1.raw.zst",
         *(f"{t}.{ext}" for t in HOMELAB_TEMPLATES for ext in ("bu", "ign")),

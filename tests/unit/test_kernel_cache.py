@@ -197,6 +197,7 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
             "freedesktop-sdk.bst:components/linux.bst",
             "zfs/openzfs.bst",
             "nvidia/nvidia-open-595.bst",
+            "nvidia/nvidia-open-620.bst",
         }),
         ("shared", {
             "base/base-stack.bst",

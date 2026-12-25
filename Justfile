@@ -89,7 +89,7 @@ validate: gen-dev-keys
     python3 .github/scripts/check-release-version.py
     python3 .github/scripts/check-k0s-version.py
     python3 .github/scripts/check-renovate-series.py
-    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
+    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
 
 # Run the unit test suite (pytest in parallel with coverage + bats; bats from
 # a container if not installed). `pytest -m "not slow"` skips the slow tests
@@ -296,17 +296,17 @@ homelab-templates CHECK="":
 
 # Build an NVIDIA driver sysext (open kernel modules; locked to one image version).
 [group('sysext')]
-build-nvidia-sysext FLAVOUR="nvidia-open-595": gen-dev-keys
+build-nvidia-sysext FLAVOUR="nvidia-open-620": gen-dev-keys
     just bst build oci/{{FLAVOUR}}-sysext.bst
 
 # Export an NVIDIA driver sysext + SHA256SUMS to dist/sysext/.
 [group('sysext')]
-export-nvidia-sysext FLAVOUR="nvidia-open-595": (build-nvidia-sysext FLAVOUR)
+export-nvidia-sysext FLAVOUR="nvidia-open-620": (build-nvidia-sysext FLAVOUR)
     just _export-sysext-element {{FLAVOUR}}-sysext {{FLAVOUR}}_
 
 # Install dist/diskless/ in QEMU, merge its NVIDIA sysext and probe it (no GPU).
 [group('sysext')]
-dogfood-nvidia FLAVOUR="nvidia-open-595":
+dogfood-nvidia FLAVOUR="nvidia-open-620":
     bash scripts/dogfood-nvidia.sh dist/diskless "dist/diskless/{{FLAVOUR}}_$(sed -n 's/^  image-version: "\(.*\)"$/\1/p' include/image.yml).raw.zst"
 
 # Boot dist/diskless/ in QEMU as a single-node kubeadm control plane (needs helm

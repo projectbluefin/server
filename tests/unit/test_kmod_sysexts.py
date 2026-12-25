@@ -49,7 +49,7 @@ def module_sysexts() -> dict[str, str]:
 
 
 def test_the_module_sysexts_are_known() -> None:
-    assert sorted(module_sysexts()) == ["nvidia-open-595-sysext.bst", "zfs-sysext.bst"]
+    assert sorted(module_sysexts()) == ["nvidia-open-595-sysext.bst", "nvidia-open-620-sysext.bst", "zfs-sysext.bst"]
 
 
 @pytest.mark.parametrize("element", sorted(module_sysexts()))

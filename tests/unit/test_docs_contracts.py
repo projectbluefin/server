@@ -50,7 +50,7 @@ def test_all_shipped_sysexts_are_documented_on_index_and_subpage() -> None:
         if p.name != "index.md"
     )
     names = sysext_names()
-    assert len(names) == 14, f"expected 14 sysexts, found {names}"
+    assert len(names) == 15, f"expected 15 sysexts, found {names}"
     for name in names:
         assert name in index_text, f"{name} missing from docs/sysexts/index.md"
         assert name in subpages_text, f"{name} missing from docs/sysexts/*.md subpages"

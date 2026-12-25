@@ -118,6 +118,7 @@ def test_prefixes_name_tracked_directories(prefix):
         "files/nvidia/sysext/nvidia-load.service",
         "files/nvidia-container-toolkit/sysext/nvidia-cdi-refresh-bluefin.conf",
         "elements/nvidia/nvidia-open-595.bst",
+        "elements/nvidia/nvidia-open-620.bst",
         "include/nvidia.yml",
         "include/nvidia-container-toolkit.yml",
         "renovate.json",

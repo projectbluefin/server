@@ -35,7 +35,7 @@ def validate_targets() -> set[str]:
 
 def test_shipped_set_is_derived_from_the_build() -> None:
     staged, validated = staged_into_release_set(), validate_targets()
-    assert {"oci/bluefin-server-usr.bst", "oci/bluefin-server-sbom.bst", "oci/nvidia-open-595-sysext.bst"} <= staged
+    assert {"oci/bluefin-server-usr.bst", "oci/bluefin-server-sbom.bst", "oci/nvidia-open-595-sysext.bst", "oci/nvidia-open-620-sysext.bst"} <= staged
     assert "oci/bluefin-server-image.bst" in validated
     assert "oci/nvidia-container-toolkit-sysext.bst" in validated
 
