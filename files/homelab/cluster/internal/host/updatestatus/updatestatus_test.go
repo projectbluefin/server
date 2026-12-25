@@ -239,3 +239,19 @@ func TestOrphanFeature(t *testing.T) {
 		t.Errorf("issue %q names a feature that is provided or disabled", got)
 	}
 }
+
+func TestOrphanHintNamesEveryBlockedFeature(t *testing.T) {
+	n := newNode(t)
+	blocked := filepath.Join(n.dir, "blocked")
+	if err := os.WriteFile(blocked, []byte("retired\nhomebrew\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n.env["BLUEFIN_SYSUPDATE_ETC_DIR"] = filepath.Join(n.dir, "etc")
+	n.env["BLUEFIN_SYSUPDATE_LIB_DIRS"] = filepath.Join(n.dir, "lib")
+	n.env["BLUEFIN_SYSUPDATE_BLOCKED_FILE"] = blocked
+	n.run(t, sysupdateRun{})
+	want := "  move /etc/sysupdate.d/homebrew.feature.d, /etc/sysupdate.d/retired.feature.d aside, then run: systemctl start systemd-sysupdate.service"
+	if got := n.issue(t); !strings.Contains(got, want) {
+		t.Errorf("issue %q lacks %q", got, want)
+	}
+}

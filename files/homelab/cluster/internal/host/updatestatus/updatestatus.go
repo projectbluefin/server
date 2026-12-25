@@ -193,7 +193,7 @@ func Main(h *sys.Host, _ []string) int {
 	}
 	if orphans := orphanFeatures(etcDir, libDirs, blockedFile); len(orphans) > 0 {
 		lines = append(lines, "Updates blocked: enabled feature "+strings.Join(orphans, ", ")+" is not in this release's manifest",
-			"  move /etc/sysupdate.d/"+orphans[0]+".feature.d aside, then run: systemctl start systemd-sysupdate.service")
+			"  move /etc/sysupdate.d/"+strings.Join(orphans, ".feature.d, /etc/sysupdate.d/")+".feature.d aside, then run: systemctl start systemd-sysupdate.service")
 	}
 	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
 	// agetty expands backslash escapes in issue files.
