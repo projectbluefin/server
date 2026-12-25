@@ -77,12 +77,15 @@ class Lan:
         stub_bin.mkdir()
         self.qemu_args = tmp_path / "qemu.args"
         self.unshare_args = tmp_path / "unshare.args"
-        # The router is a QEMU with no machine; record its argv and idle.
+        # The router is a QEMU with no machine; record its argv and idle. The
+        # rename publishes the whole argv at once: bash writes it line by line,
+        # and wait_for_args would otherwise read a partial list.
         for name, record in (("qemu-system-x86_64", self.qemu_args), ("unshare", self.unshare_args)):
             stub = stub_bin / name
             stub.write_text(
                 "#!/bin/bash\n"
-                f'printf "%s\\n" "$@" > {shlex.quote(str(record))}\n'
+                f'printf "%s\\n" "$@" > {shlex.quote(f"{record}.tmp")}\n'
+                f"mv {shlex.quote(f'{record}.tmp')} {shlex.quote(str(record))}\n"
                 "exec sleep 300\n",
                 encoding="utf-8",
             )
