@@ -118,6 +118,15 @@ def test_nodes_that_updated_apply_the_unused_preset_once() -> None:
     listed = go.split("var Units = []string{", 1)[1].split("}", 1)[0]
     assert sorted(u.strip().strip('",') for u in listed.split() if u.strip()) == sorted(UNUSED_UNITS)
 
+
+def test_a_failed_unused_preset_migration_does_not_fail_the_boot() -> None:
+    # The migration exits 1 to try again next boot. A failed unit would keep
+    # systemd-boot-check-no-failures.service from marking the boot good, and
+    # repeated bad boots roll back a healthy update.
+    unit = ROOT / "files" / "os" / "systemd" / "system" / "bluefin-disable-unused-migrate.service"
+    assert SystemdFile(unit).value("Service", "SuccessExitStatus") == "1"
+
+
 # Oneshots multi-user.target wants that must run again when started again.
 RERUN_ON_PURPOSE = {
     # bluefin-sysext-fetch starts it again after a retry merged more sysexts.
