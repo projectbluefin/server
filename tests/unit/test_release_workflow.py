@@ -281,3 +281,29 @@ def test_release_creates_the_github_release_last() -> None:
     order = step_names(RELEASE)
     assert order[-1] == "Create GitHub Release"
     assert order.index("Push OCI artifact") < order.index("Create GitHub Release")
+
+
+def test_sync_docs_workflow_is_main_only_and_scoped_to_documentation() -> None:
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "sync-docs.yml").read_text(encoding="utf-8"))
+    on = wf.get("on", wf.get(True))
+    assert "pull_request" not in on
+    assert on["push"]["branches"] == ["main"]
+    assert on["push"]["paths"] == ["docs/**", "!docs/skills/**", "README.md"]
+    assert wf["permissions"] == {}
+
+    job = wf["jobs"]["dispatch-docs"]
+    assert job["environment"] == "trackers"
+    assert job["permissions"] == {}
+    assert "BOOT_KEYS_TARBALL" not in json.dumps(job)
+    assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(job)
+    assert not steps(job, "actions/checkout@")
+
+    mint = steps(job, "actions/create-github-app-token@")
+    assert len(mint) == 1
+    assert mint[0]["with"]["owner"] == "projectbluefin"
+    assert mint[0]["with"]["repositories"] == "documentation"
+    assert mint[0]["with"]["permission-contents"] == "write"
+
+    dispatch_runs = "\n".join(s.get("run", "") for s in job["steps"])
+    assert "repos/projectbluefin/documentation/dispatches" in dispatch_runs
+    assert "event_type=server-docs" in dispatch_runs

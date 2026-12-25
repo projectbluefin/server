@@ -1,3 +1,9 @@
+---
+title: "Network Boot"
+description: "Serve Bluefin Server releases and per-node Ignition configs with Booty."
+sidebar_position: 3
+---
+
 # Network Boot
 
 Bluefin Server supports automated network boot through [Booty](https://github.com/jeefy/booty) using UEFI HTTP boot, iPXE chainloading, or a USB-bootable Netboot ESP.

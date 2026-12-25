@@ -1,3 +1,9 @@
+---
+title: "Offline USB Installer"
+description: "Write the USB installer, pick a profile, and run interactive or unattended installs."
+sidebar_position: 2
+---
+
 # Offline USB Installer
 
 Use `bluefin-server-installer_<ver>.raw` to install Bluefin Server to disk without network access during installation.

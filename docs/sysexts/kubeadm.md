@@ -1,3 +1,9 @@
+---
+title: "kubeadm"
+description: "Run Bluefin Server as a kubeadm worker or single-node control plane."
+sidebar_position: 3
+---
+
 # kubeadm Sysext
 
 The `kubeadm` sysext provides the Kubernetes node stack (`kubelet`, `kubeadm`, `containerd`, `runc`, and CNI plugins). It is **image-locked** to the OS version.

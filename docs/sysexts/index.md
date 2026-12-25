@@ -1,3 +1,8 @@
+---
+title: "System Extensions"
+description: "Overview, full 14-extension matrix, and management commands for Bluefin Server sysexts."
+---
+
 # System Extensions
 
 Bluefin Server ships a minimal, read-only `/usr`. Optional runtimes, kernel modules, VPN clients, and cluster stacks ship as **Sysexts** (`systemd-sysext`) that overlay `/usr` and `/opt` without modifying the base image. Use `systemd-confext` when overlaying `/etc`.

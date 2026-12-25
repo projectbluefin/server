@@ -1,3 +1,9 @@
+---
+title: "NVIDIA"
+description: "Enable NVIDIA open kernel modules and the independent Container Toolkit (CDI) sysext."
+sidebar_position: 2
+---
+
 # NVIDIA Sysexts
 
 Bluefin Server ships GPU support as two separate extensions:

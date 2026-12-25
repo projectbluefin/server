@@ -1,3 +1,9 @@
+---
+title: "VPN"
+description: "Enable and configure Tailscale and NetBird system extensions."
+sidebar_position: 7
+---
+
 # VPN Sysexts
 
 Bluefin Server provides opt-in, image-locked sysexts for **Tailscale** and **NetBird**. Both daemons ship disabled by systemd presets (`80-tailscale.preset` and `80-netbird.preset`).

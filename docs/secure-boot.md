@@ -1,3 +1,9 @@
+---
+title: "Secure Boot"
+description: "Key inventory, enrollment, shim status, and key rotation for Bluefin Server."
+sidebar_position: 6
+---
+
 # Secure Boot
 
 Bluefin Server enforces UEFI Secure Boot with `lockdown=integrity` across the boot loader, kernel, initrd, and kernel modules.

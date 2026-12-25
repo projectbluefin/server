@@ -86,6 +86,7 @@ def test_changes_job_runs_the_base_revision_classifier():
         ".github/workflows/prow.yml",
         ".github/workflows/reproducibility.yml",
         ".github/workflows/scorecard.yml",
+        ".github/workflows/sync-docs.yml",
         ".github/scripts/track-binaries.py",
         ".github/scripts/propose-pr.sh",
         ".github/scripts/tracking-issue.sh",

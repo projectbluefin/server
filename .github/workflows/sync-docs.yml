@@ -1,0 +1,43 @@
+name: Sync operator docs to documentation site
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - '!docs/skills/**'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sync-docs
+  cancel-in-progress: true
+
+jobs:
+  dispatch-docs:
+    name: Dispatch server-docs rebuild
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: trackers
+    permissions: {}
+    steps:
+      - name: Get Mergeraptor token for documentation dispatch
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.MERGERAPTOR_APP_ID }}
+          private-key: ${{ secrets.MERGERAPTOR_PRIVATE_KEY }}
+          owner: projectbluefin
+          repositories: documentation
+          permission-contents: write
+
+      - name: Dispatch docs rebuild in projectbluefin/documentation
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/projectbluefin/documentation/dispatches \
+            -f event_type=server-docs

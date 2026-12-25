@@ -1,3 +1,9 @@
+---
+title: "Boot and Install"
+description: "Architecture, diskless boot, install-to-disk, and base-OS storage clients."
+sidebar_position: 1
+---
+
 # Boot and Install
 
 Bluefin Server is a freedesktop-sdk-based Linux server OS built around immutable, dm-verity-verified `/usr` images, signed Unified Kernel Images (UKIs), and native systemd tooling.

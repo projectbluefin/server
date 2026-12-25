@@ -1,3 +1,9 @@
+---
+title: "System Containers and Homebrew"
+description: "Manage systemd-nspawn containers with machinectl and inspect base-image Homebrew."
+sidebar_position: 7
+---
+
 # System Containers and Homebrew
 
 Use `systemd-nspawn` system containers for mutable Linux toolboxes (Debian, Ubuntu, Fedora) without adding packages to the immutable base `/usr`.

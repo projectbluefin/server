@@ -1,3 +1,9 @@
+---
+title: "Homelab"
+description: "Homelab Ignition templates, mDNS cluster join, Argo Workflows, MCP, and KubeStellar."
+sidebar_position: 5
+---
+
 # Homelab Sysexts and Add-ons
 
 The `homelab` sysext automates single- or multi-node Kubernetes clusters using declarative Ignition templates and an ordered manifest applier (`bluefin-homelab-apply.service`).

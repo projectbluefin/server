@@ -1,3 +1,9 @@
+---
+title: "Troubleshooting"
+description: "Minimum RAM for diskless boot, failure symptoms, log capture, and recovery."
+sidebar_position: 8
+---
+
 # Troubleshooting
 
 Use this guide to diagnose diskless boot failures, size RAM, collect logs, and inspect failed services.

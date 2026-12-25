@@ -1,3 +1,9 @@
+---
+title: "Containers"
+description: "Rootless Podman, rootless Docker, and nspawn.org CLI system extensions."
+sidebar_position: 6
+---
+
 # Container Runtime and CLI Sysexts
 
 Bluefin Server keeps container engines out of the base `/usr`. Install rootless `podman`, rootless `docker`, or the `nspawn-org` CLI as opt-in, image-locked sysexts.

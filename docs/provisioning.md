@@ -1,3 +1,9 @@
+---
+title: "Provisioning and Node Access"
+description: "Ignition, SSH access, hostnames, mDNS, and TPM2 credential sealing."
+sidebar_position: 4
+---
+
 # Provisioning and Node Access
 
 Bluefin Server provisions accounts, SSH access, hostnames, and configuration declaratively via Ignition and `systemd-creds`.

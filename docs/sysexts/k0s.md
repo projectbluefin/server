@@ -1,3 +1,9 @@
+---
+title: "k0s"
+description: "Install, update, and operate the independent k0s Kubernetes sysext."
+sidebar_position: 4
+---
+
 # k0s Sysext
 
 The `k0s` sysext provides the single-binary k0s Kubernetes distribution (`k0scontroller.service` and `k0sworker.service`). Unlike `kubeadm`, `k0s` is an **independent component** (`ID=_any`) updated on its own version axis.

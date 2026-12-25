@@ -28,7 +28,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 |---|---|---|
 | `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build` (`release=true`); `post-release` in `promote-stable.yml` (dispatches `server-release` using mergeraptor app secrets) |
 | `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repo variable) | `sdk-cache`, `kernel-cache` (`cache-warm.yml`), `build` (`merge_group`) |
-| `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries` (`propose`) |
+| `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries` (`propose`), `sync-docs` (`dispatch-docs`) |
 
 `build` selects its environment with:
 `${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}`.
@@ -49,6 +49,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | `docs-checks.yml` | Every PR, `merge_group`, `push/main` | Runs `.github/scripts/docs-checks.py`. No `paths:` filter. |
 | `lint-actions.yml` | Every PR, `merge_group`, `push/main` | `actionlint` + `zizmor`. |
 | `scorecard.yml` | Sundays `14:15 UTC`, `push/main`, `branch_protection_rule`, dispatch | OpenSSF Scorecard: uploads SARIF artifact + Code Scanning (`security-events: write`) and publishes to `api.scorecard.dev` via OIDC (`id-token: write`); no `run` steps. |
+| `sync-docs.yml` | `push/main` (`docs/**`, `!docs/skills/**`, `README.md`), dispatch | Dispatches `server-docs` to `projectbluefin/documentation` via the `trackers` Mergeraptor app token (no checkout, no signing keys). |
 | `prow.yml` | Events, cron `23 */4 * * *`, label-sync Sun `03:23 UTC` | `authorize` + `prow` (`cncf/prow-github-actions`) + `label-sync` from `projectbluefin/.project/prow.yaml`. |
 
 Both trackers open PRs through `.github/scripts/propose-pr.sh` (skips no-op updates and honors `--skip-closed-title`). Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.

@@ -1,3 +1,9 @@
+---
+title: "OpenZFS"
+description: "Enable, load, and operate OpenZFS kernel modules and pools on Bluefin Server."
+sidebar_position: 1
+---
+
 # OpenZFS Sysext
 
 The `zfs` sysext provides OpenZFS signed kernel modules and userland tools (`zpool`, `zfs`). It is **image-locked** to the host kernel and OS version.

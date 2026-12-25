@@ -1,3 +1,9 @@
+---
+title: "Updates and Verification"
+description: "A/B systemd-sysupdate, release channels, rollback, reboot coordination, and signature verification."
+sidebar_position: 5
+---
+
 # Updates and Verification
 
 Bluefin Server uses `systemd-sysupdate` (`updatectl`) for atomic A/B OS updates with automatic boot-counted rollback and signed release manifests.
