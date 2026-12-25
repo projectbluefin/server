@@ -147,10 +147,10 @@ func TestRecordJoinedCreatesStateDir(t *testing.T) {
 }
 
 func TestRunJoinAlreadyJoinedStripsPassphrase(t *testing.T) {
-	origRoot, origConf := ops.Root, confPath
-	t.Cleanup(func() { ops.Root, confPath = origRoot, origConf })
+	origRoot, origConf := ops.Root, conf.DefaultPath
+	t.Cleanup(func() { ops.Root, conf.DefaultPath = origRoot, origConf })
 	ops.Root = t.TempDir()
-	confPath = filepath.Join(t.TempDir(), "homelab.conf")
+	conf.DefaultPath = filepath.Join(t.TempDir(), "homelab.conf")
 
 	kubelet := filepath.Join(ops.Root, ops.K0sKubelet)
 	if err := os.MkdirAll(filepath.Dir(kubelet), 0o755); err != nil {
@@ -159,7 +159,7 @@ func TestRunJoinAlreadyJoinedStripsPassphrase(t *testing.T) {
 	if err := os.WriteFile(kubelet, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(confPath, []byte("HOMELAB_ROLE=node\nHOMELAB_JOIN_PASSPHRASE=secret-pass\n"), 0o600); err != nil {
+	if err := os.WriteFile(conf.DefaultPath, []byte("HOMELAB_ROLE=node\nHOMELAB_JOIN_PASSPHRASE=secret-pass\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -169,7 +169,7 @@ func TestRunJoinAlreadyJoinedStripsPassphrase(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ops.Root, joinedMarker)); err != nil {
 		t.Fatalf("expected joined marker: %v", err)
 	}
-	got, err := os.ReadFile(confPath)
+	got, err := os.ReadFile(conf.DefaultPath)
 	if err != nil {
 		t.Fatal(err)
 	}

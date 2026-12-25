@@ -13,7 +13,8 @@ import (
 	"strings"
 )
 
-const DefaultPath = "/etc/bluefin/homelab.conf"
+// DefaultPath is the homelab config path; tests override it.
+var DefaultPath = "/etc/bluefin/homelab.conf"
 
 // Roles a homelab node can have (HOMELAB_ROLE). An unset role is a
 // single-node homelab: no discovery, no join service.
