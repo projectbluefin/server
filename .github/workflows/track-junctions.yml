@@ -54,6 +54,9 @@ jobs:
           # track" and let the run report success having resolved nothing.
           just bst source track freedesktop-sdk.bst
 
+      - name: Keep the committed ref when the tracked one is older
+        run: bash .github/scripts/keep-newer-junction-ref.sh
+
       - name: Sync installer-version to the tracked FSDK point release
         # project.conf's installer-version must equal the FSDK point release:
         # check-release-version.py fails closed on drift and is the first

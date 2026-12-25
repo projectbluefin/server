@@ -44,6 +44,7 @@ SKIP_FILES = frozenset(
         ".github/requirements-ci.txt",
         ".github/rulesets/main-merge-queue.json",
         ".github/scripts/docs-checks.py",
+        ".github/scripts/keep-newer-junction-ref.sh",
         ".github/scripts/propose-pr.sh",
         ".github/scripts/track-binaries.py",
         ".github/scripts/tracking-issue.sh",
