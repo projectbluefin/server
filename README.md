@@ -96,6 +96,7 @@ Start here to explore architecture and operations guides in [`docs/skills/`](doc
 | [`sysexts/homelab.md`](docs/sysexts/homelab.md) | Homelab Ignition templates, mDNS cluster join, and add-ons |
 | [`sysexts/nvidia.md`](docs/sysexts/nvidia.md) | NVIDIA open kernel modules and Container Toolkit CDI extensions |
 | [`updates.md`](docs/updates.md) | Release signatures, sysupdate policies, and SBOM attestations |
+| [`switching-kernels.md`](docs/switching-kernels.md) | Switch between the default LTS and opt-in mainline kernels |
 | [`secure-boot.md`](docs/secure-boot.md) | Key enrollment, signing workflows, and shim integration |
 | [`gap-analysis-distros.md`](docs/skills/gap-analysis-distros.md) | Comparison to Flatcar, Fedora CoreOS, Ubuntu, and Talos |
 
