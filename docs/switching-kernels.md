@@ -1,6 +1,6 @@
 # Switching Kernels
 
-Bluefin Server ships two signed kernels that share the same `/usr` DDI and `usrhash=`, both enforcing Secure Boot and `lockdown=integrity`:
+Bluefin Server ships two signed kernels, the current mainline kernel and an LTS kernel. 
 
 | Kernel | Feature / Default | Disk UKI | Netboot UKI | Notes |
 |---|---|---|---|---|
@@ -19,7 +19,7 @@ updatectl features
 
 ## Switch to Mainline (Installed Nodes)
 
-Enable the `kernel-mainline` feature, prefer its UKI, and reboot:
+Enable the `kernel-mainline` feature, prefer it, and reboot:
 
 ```bash
 sudo updatectl enable --now kernel-mainline
