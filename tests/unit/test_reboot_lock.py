@@ -3,7 +3,7 @@
 bluefin-reboot-lock takes a reboot slot before the nightly reboot and the boot
 deadline's reboot, and bluefin-reboot-lock-release.service gives it back once
 a boot is good. Without a configured server both are no-ops. The client
-itself (bluefin-host's bluefin-reboot-lock) runs in test_reboot_lock_client.py.
+itself (bluefinctl's bluefin-reboot-lock) runs in test_reboot_lock_client.py.
 """
 
 
@@ -40,7 +40,7 @@ def test_nightly_reboot_takes_a_slot_only_after_every_other_check() -> None:
     conds = service.commands("ExecCondition")
     assert conds[-1] == ["/usr/libexec/bluefin-reboot-lock", "acquire"]
     assert conds[0] == ["/usr/libexec/bluefin-update-pending"]
-    assert conds[1] == ["/usr/bin/bluefin-host", "kube-interlock"]
+    assert conds[1] == ["/usr/bin/bluefinctl", "kube-interlock"]
     assert service.values("Service", "ImportCredential") == [CREDENTIALS]
     # The operator lock files still hold the reboot before any request.
     assert service.values("Unit", "ConditionPathExists")[-2:] == ["!/run/reboot-lock", "!/etc/reboot-lock"]
@@ -83,13 +83,13 @@ def test_release_retries_with_backoff() -> None:
 
 def _bless_condition(tmp_path: Path, host_bin: Path, status: str | None) -> subprocess.CompletedProcess[str]:
     (argv,) = SystemdFile(RELEASE).commands("ExecCondition")
-    assert argv == ["/usr/bin/bluefin-host", "boot-is-good"], argv
+    assert argv == ["/usr/bin/bluefinctl", "boot-is-good"], argv
     bless = tmp_path / "systemd-bless-boot"
     body = f'[ "$1" = status ] && echo {status}\n' if status is not None else "exit 1\n"
     bless.write_text("#!/bin/sh\n" + body, encoding="utf-8")
     bless.chmod(bless.stat().st_mode | stat.S_IXUSR)
     env = dict(os.environ, BLUEFIN_BLESS_BOOT=str(bless))
-    return subprocess.run([str(host_bin / "bluefin-host"), argv[1]], capture_output=True, text=True, env=env)
+    return subprocess.run([str(host_bin / "bluefinctl"), argv[1]], capture_output=True, text=True, env=env)
 
 
 @pytest.mark.parametrize("status", ["good", "clean"])

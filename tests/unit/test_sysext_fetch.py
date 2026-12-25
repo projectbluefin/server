@@ -1,6 +1,6 @@
 """bluefin-sysext-fetch: installs the sysexts of the enabled sysupdate
 features for the booted version, from the installer's seed, the boot server
-or the release, and merges them. Runs bluefin-host's bluefin-sysext-fetch
+or the release, and merges them. Runs bluefinctl's bluefin-sysext-fetch
 against stub systemd tools."""
 
 

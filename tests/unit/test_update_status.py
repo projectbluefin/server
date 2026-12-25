@@ -1,5 +1,5 @@
 """Executed coverage for bluefin-update-status and bluefin-update-status-migrate
-(bluefin-host).
+(bluefinctl).
 
 systemctl, journalctl, agetty and systemd-analyze are stubs on PATH. The
 systemctl stub answers for systemd-sysupdate.service from SU_* variables, the

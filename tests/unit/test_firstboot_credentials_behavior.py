@@ -1,4 +1,4 @@
-"""Executed coverage for bluefin-firstboot-credentials (bluefin-host).
+"""Executed coverage for bluefin-firstboot-credentials (bluefinctl).
 
 bluefin-firstboot-credentials.service runs this helper instead of
 systemd-firstboot: it writes the same files and also applies firstboot.hostname

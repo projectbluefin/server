@@ -12,13 +12,13 @@ description: |
   systemd-firstboot also reads the firstboot.* credentials, but writes each
   file only when it does not exist yet and takes firstboot.hostname only
   when no static hostname is set. /usr/libexec/bluefin-firstboot-credentials
-  (bluefin-host, os-host.bst) applies them unconditionally: the same files
+  (bluefinctl, os-host.bst) applies them unconditionally: the same files
   in the same format (/etc/locale.conf, /etc/vconsole.conf, /etc/localtime),
   plus /etc/hostname and the live kernel hostname, so the first DHCP request
   carries the name. Neither is ordered against the other; both take the
   values from the same credentials, so the order does not change the result.
 
-  bluefin-hostname.service runs /usr/libexec/bluefin-hostname (bluefin-host)
+  bluefin-hostname.service runs /usr/libexec/bluefin-hostname (bluefinctl)
   on first boot after those: a node whose static hostname is still unset or
   "localhost" gets the firstboot.hostname or system.hostname credential, or
   else bluefin-<first 8 hex of the machine ID>, as its static hostname, so

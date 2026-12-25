@@ -133,7 +133,7 @@ func TestResolvesGHCRTestingAndPreservesFeatures(t *testing.T) {
 	if !strings.Contains(seenK0s, wantURL) {
 		t.Fatalf("unexpected k0s transfer: %q", seenK0s)
 	}
-	if !strings.Contains(h.Out.String(), "v26.12.4955") || !strings.Contains(h.Out.String(), "bluefin-host channel testing") {
+	if !strings.Contains(h.Out.String(), "v26.12.4955") || !strings.Contains(h.Out.String(), "bluefinctl channel testing") {
 		t.Fatalf("unexpected output: %q", h.Out.String())
 	}
 }

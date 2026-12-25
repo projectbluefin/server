@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	prog        = "bluefin-host channel"
+	prog        = "bluefinctl channel"
 	Stable      = "stable"
 	Testing     = "testing"
 	DefaultFile = "/etc/bluefin/channel"
@@ -49,7 +49,7 @@ func Read(h *sys.Host) (string, error) {
 	return v, nil
 }
 
-// Main is `bluefin-host channel [stable|testing]`. Test overrides:
+// Main is `bluefinctl channel [stable|testing]`. Test overrides:
 // BLUEFIN_CHANNEL_FILE, BLUEFIN_ROOT, BLUEFIN_SYSTEMCTL.
 func Main(h *sys.Host, args []string) int {
 	if len(args) > 1 {

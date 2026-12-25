@@ -1,5 +1,5 @@
-// Package updatetesting implements `bluefin-host update-testing [v<version>]`
-// and `bluefin-host sysupdate`.
+// Package updatetesting implements `bluefinctl update-testing [v<version>]`
+// and `bluefinctl sysupdate`.
 //
 // The latest testing version is resolved from the GHCR `:testing` OCI manifest
 // annotation (`org.opencontainers.image.version`) rather than api.github.com so
@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	prog                   = "bluefin-host update-testing"
-	sysupdateProg          = "bluefin-host sysupdate"
+	prog                   = "bluefinctl update-testing"
+	sysupdateProg          = "bluefinctl sysupdate"
 	defaultGHCRTokenURL    = "https://ghcr.io/token?scope=repository:projectbluefin/bluefin-server:pull"
 	defaultGHCRManifestURL = "https://ghcr.io/v2/projectbluefin/bluefin-server/manifests/testing"
 	defaultDownload        = "https://github.com/projectbluefin/server/releases/download"
@@ -64,7 +64,7 @@ var components = []component{
 	{dir: "sysupdate.nvidia-container-toolkit.d", state: "/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw"},
 }
 
-// Sysupdate is `bluefin-host sysupdate`, invoked by systemd-sysupdate.service.
+// Sysupdate is `bluefinctl sysupdate`, invoked by systemd-sysupdate.service.
 // On stable (the default) it runs plain `systemd-sysupdate update`. On testing
 // it resolves the latest testing tag from GHCR and runs a host-only update;
 // independent components (k0s, nvidia-container-toolkit) stay manual.
@@ -107,7 +107,7 @@ func Sysupdate(h *sys.Host, args []string) int {
 	return h.Exec("systemd-sysupdate", "--definitions="+hostDefs, "update")
 }
 
-// Main is `bluefin-host update-testing [v<version>]`. Test overrides:
+// Main is `bluefinctl update-testing [v<version>]`. Test overrides:
 // BLUEFIN_CHANNEL_FILE, BLUEFIN_ROOT, BLUEFIN_GHCR_TOKEN_URL,
 // BLUEFIN_GHCR_MANIFEST_URL, BLUEFIN_DOWNLOAD_BASE.
 func Main(h *sys.Host, args []string) int {
@@ -184,7 +184,7 @@ func Main(h *sys.Host, args []string) int {
 	if ch, err := channel.Read(h); err == nil && ch == channel.Testing {
 		h.Printf("%s: updated from %s; reboot to boot it\n", prog, tag)
 	} else {
-		h.Printf("%s: updated from %s; reboot to boot it (the OS resumes stable automatically once a newer stable ships; use 'bluefin-host channel testing' to stay on testing)\n", prog, tag)
+		h.Printf("%s: updated from %s; reboot to boot it (the OS resumes stable automatically once a newer stable ships; use 'bluefinctl channel testing' to stay on testing)\n", prog, tag)
 	}
 	return 0
 }
@@ -198,7 +198,7 @@ func latestTesting(h *sys.Host) (string, error) {
 	tokResp, err := client.Do(fetch.Request{
 		URL: tokenURL,
 		Header: http.Header{
-			"User-Agent": []string{"bluefin-host"},
+			"User-Agent": []string{"bluefinctl"},
 		},
 	})
 	if err != nil {
@@ -217,7 +217,7 @@ func latestTesting(h *sys.Host) (string, error) {
 		Header: http.Header{
 			"Authorization": []string{"Bearer " + tok.Token},
 			"Accept":        []string{"application/vnd.oci.image.manifest.v1+json"},
-			"User-Agent":    []string{"bluefin-host"},
+			"User-Agent":    []string{"bluefinctl"},
 		},
 	})
 	if err != nil {

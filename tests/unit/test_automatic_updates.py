@@ -30,7 +30,7 @@ INTERLOCK = UNITS / "systemd-sysupdate-reboot.service.d" / "20-interlock.conf"
 MIGRATE_UNIT = UNITS / "bluefin-update-status-migrate.service"
 STATUS_HOOK = UNITS / "systemd-sysupdate.service.d" / "30-update-status.conf"
 STATUS_UNIT = UNITS / "bluefin-update-status.service"
-# bluefin-update-status and bluefin-update-status-migrate (bluefin-host).
+# bluefin-update-status and bluefin-update-status-migrate (bluefinctl).
 STATUS_SOURCE = ROOT / "files" / "homelab" / "cluster" / "internal" / "host" / "updatestatus" / "updatestatus.go"
 MOTD_LINK = ROOT / "files" / "os" / "tmpfiles.d" / "40-bluefin-motd.conf"
 DISKLESS_ONLY = "/run/machines/rootdisk.raw"
@@ -112,12 +112,12 @@ def test_sysupdated_masks_the_uki_transfer_only_on_diskless_boots(tmp_path: Path
     assert needs_boot == ["20-uki.transfer", "21-uki-mainline.transfer"]
 
     argv = shlex.split(ini(UNITS / "systemd-sysupdated.service.d" / "10-diskless.conf")["Service"]["ExecStartPre"])
-    assert argv == ["/usr/bin/bluefin-host", "mask-uki-transfer"]
+    assert argv == ["/usr/bin/bluefinctl", "mask-uki-transfer"]
     if diskless:
         (tmp_path / "run" / "machines").mkdir(parents=True)
         (tmp_path / "run" / "machines" / "rootdisk.raw").touch()
     for _ in range(2):
-        subprocess.run([str(host_bin / "bluefin-host"), argv[1], f"--root={tmp_path}"], check=True)
+        subprocess.run([str(host_bin / "bluefinctl"), argv[1], f"--root={tmp_path}"], check=True)
 
     for name in needs_boot:
         mask = tmp_path / "run" / "sysupdate.d" / name
@@ -132,14 +132,14 @@ def test_kured_flag_is_set_only_when_an_update_is_pending() -> None:
     cmd = service["ExecStopPost"]
     # bluefin-update-pending wraps `systemd-sysupdate pending` and says no
     # when that version already failed its boot tries (test_update_pending.py).
-    # `bluefin-host kured-flag` touches /run/reboot-required when
+    # `bluefinctl kured-flag` touches /run/reboot-required when
     # bluefin-update-pending reports an update (test_update_pending.py runs it).
-    assert cmd == "/usr/bin/bluefin-host kured-flag"
+    assert cmd == "/usr/bin/bluefinctl kured-flag"
     for dropin in (UNITS / "systemd-sysupdate.service.d").iterdir():
         keys = {key for section in ini(dropin).values() for key in section}
         assert "ExecStartPost" not in keys, dropin
         if dropin.name == "15-channel.conf":
-            assert values(dropin, "ExecStart") == ["", "/usr/bin/bluefin-host sysupdate"]
+            assert values(dropin, "ExecStart") == ["", "/usr/bin/bluefinctl sysupdate"]
         else:
             # Only 15-channel.conf overrides ExecStart; it dispatches to plain
             # `systemd-sysupdate update` on stable or GHCR-resolved testing.
@@ -156,17 +156,17 @@ def test_sysupdate_dispatches_plain_on_stable_and_rejects_invalid_channel(tmp_pa
     ch_file = tmp_path / "channel"
     env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", BLUEFIN_CHANNEL_FILE=str(ch_file))
 
-    res = subprocess.run([str(host_bin / "bluefin-host"), "sysupdate"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
     assert res.returncode == 0, res.stderr
     assert log.read_text(encoding="utf-8").splitlines() == ["update"]
 
     ch_file.write_text("stable\n", encoding="utf-8")
-    res = subprocess.run([str(host_bin / "bluefin-host"), "sysupdate"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
     assert res.returncode == 0, res.stderr
     assert log.read_text(encoding="utf-8").splitlines() == ["update", "update"]
 
     ch_file.write_text("invalid\n", encoding="utf-8")
-    res = subprocess.run([str(host_bin / "bluefin-host"), "sysupdate"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
     assert res.returncode == 1
     assert "invalid update channel" in res.stderr
 
@@ -175,17 +175,17 @@ def test_channel_command_gets_and_sets_channel(tmp_path: Path, host_bin: Path) -
     ch_file = tmp_path / "etc" / "bluefin" / "channel"
     env = dict(os.environ, BLUEFIN_ROOT=str(tmp_path), BLUEFIN_CHANNEL_FILE=str(ch_file), BLUEFIN_SYSTEMCTL="true")
 
-    res = subprocess.run([str(host_bin / "bluefin-host"), "channel"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "channel"], capture_output=True, text=True, env=env)
     assert res.returncode == 0 and res.stdout == "stable\n"
 
-    res = subprocess.run([str(host_bin / "bluefin-host"), "channel", "testing"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "channel", "testing"], capture_output=True, text=True, env=env)
     assert res.returncode == 0, res.stderr
     assert ch_file.read_text(encoding="utf-8") == "testing\n"
 
-    res = subprocess.run([str(host_bin / "bluefin-host"), "channel"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "channel"], capture_output=True, text=True, env=env)
     assert res.returncode == 0 and res.stdout == "testing\n"
 
-    res = subprocess.run([str(host_bin / "bluefin-host"), "channel", "stable"], capture_output=True, text=True, env=env)
+    res = subprocess.run([str(host_bin / "bluefinctl"), "channel", "stable"], capture_output=True, text=True, env=env)
     assert res.returncode == 0, res.stderr
     assert not ch_file.exists()
 
@@ -210,7 +210,7 @@ def _run_interlock(
     tmp_path: Path, host_bin: Path, states: dict[str, str], substates: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     argv = shlex.split(values(INTERLOCK, "ExecCondition")[1])
-    assert argv == ["/usr/bin/bluefin-host", "kube-interlock"], argv
+    assert argv == ["/usr/bin/bluefinctl", "kube-interlock"], argv
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     fake = bindir / "systemctl"
@@ -224,7 +224,7 @@ def _run_interlock(
     fake.write_text("\n".join(lines) + "\n", encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
-    return subprocess.run([str(host_bin / "bluefin-host"), argv[1]], capture_output=True, text=True, env=env)
+    return subprocess.run([str(host_bin / "bluefinctl"), argv[1]], capture_output=True, text=True, env=env)
 
 
 def test_reboot_proceeds_without_kubernetes(tmp_path: Path, host_bin: Path) -> None:

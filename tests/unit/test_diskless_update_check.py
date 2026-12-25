@@ -1,4 +1,4 @@
-"""Executed coverage for the diskless update signal (bluefin-host).
+"""Executed coverage for the diskless update signal (bluefinctl).
 
 bluefin-boot-origin finds the URL a node booted from; bluefin-diskless-update-check
 fetches the signed SHA256SUMS from that directory and flags /run/reboot-required

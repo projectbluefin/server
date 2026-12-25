@@ -139,7 +139,7 @@ config:
     # A z line would do it too, but z asserts the factory mode on *every*
     # boot and would undo an operator's own tightening of, say, a
     # sshd_config.d drop-in; chmod go-w only ever removes access.
-    # /usr/libexec/bluefin-repair-etc-modes (bluefin-host, os-host.bst)
+    # /usr/libexec/bluefin-repair-etc-modes (bluefinctl, os-host.bst)
     # reads the list.
     mkdir -p /sysroot/usr/lib/bluefin
     list=/sysroot/usr/lib/bluefin/etc-mode-repair.list

@@ -1,5 +1,5 @@
 """Executed coverage for bluefin-reboot-lock, the FleetLock client
-(bluefin-host; elements/bluefin-server/os-host.bst).
+(bluefinctl; elements/bluefin-server/os-host.bst).
 
 A local HTTP server stands in for the FleetLock server: it records every
 request and answers with the status, body and headers a test sets.
