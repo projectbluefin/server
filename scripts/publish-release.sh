@@ -152,6 +152,7 @@ expected_patterns() {
         "tailscale_${v}\\.raw\\.zst" \
         "netbird_${v}\\.raw\\.zst" \
         "nvidia-open-595_${v}\\.raw\\.zst" \
+        "nvidia-open-620_${v}\\.raw\\.zst" \
         "k0s-[0-9][0-9A-Za-z.+-]*\\.raw\\.zst" \
         "nvidia-container-toolkit-[0-9][0-9A-Za-z.+-]*\\.raw\\.zst"
     # The homelab Ignition templates: unversioned, so that

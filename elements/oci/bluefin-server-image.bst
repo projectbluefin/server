@@ -33,7 +33,8 @@ description: |
     efi-keys/                              Secure Boot enrollment payloads
     zfs_<ver>.raw.zst, kubestellar_<ver>.raw.zst, kubeadm_<ver>.raw.zst,
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
-    nvidia-open-595_<ver>.raw.zst          opt-in sysexts locked to this image version
+    nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst
+                                           opt-in sysexts locked to this image version
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
                                            opt-in rootless host engine sysexts
     nspawn-org_<ver>.raw.zst, tailscale_<ver>.raw.zst, netbird_<ver>.raw.zst
@@ -102,6 +103,9 @@ build-depends:
 - filename: oci/nvidia-open-595-sysext.bst
   config:
     location: /sysext/nvidia-open-595
+- filename: oci/nvidia-open-620-sysext.bst
+  config:
+    location: /sysext/nvidia-open-620
 - filename: oci/nvidia-container-toolkit-sysext.bst
   config:
     location: /sysext/nvidia-container-toolkit
@@ -321,6 +325,7 @@ config:
        /sysext/argo-workflows/argo-workflows_%{image-version}.raw.zst \
        /sysext/mcp/mcp_%{image-version}.raw.zst \
        /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
+       /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst \
        /sysext/nvidia-container-toolkit/nvidia-container-toolkit-*.raw.zst "%{install-root}/"
     install -m644 -t "%{install-root}" /homelab-templates/*.bu /homelab-templates/*.ign
     cp /sysext/podman/podman_%{image-version}.raw.zst \

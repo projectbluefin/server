@@ -153,6 +153,7 @@ seed() {
             freedesktop-sdk.bst:components/linux.bst
             zfs/openzfs.bst
             nvidia/nvidia-open-595.bst
+            nvidia/nvidia-open-620.bst
         )
         stage_cert "${variant}"
     fi

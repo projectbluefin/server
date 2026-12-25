@@ -46,7 +46,7 @@ def element_files(flavour: str) -> dict[str, Path]:
 
 
 def test_flavour_table_matches_the_element_files() -> None:
-    assert flavours() == ["nvidia-open-595"]
+    assert flavours() == ["nvidia-open-595", "nvidia-open-620"]
     assert set(pins()) == {f"{f}-{atom}" for f in flavours() for atom in ("version", "sha256")}
     on_disk = sorted(p.stem for p in (ELEMENTS / "nvidia").glob("nvidia-open-*.bst") if not p.stem.endswith("-signed"))
     assert on_disk == flavours()
@@ -235,7 +235,7 @@ def test_gpu_detection(tmp_path: Path, devices: list[tuple[str, str]], present: 
     "merged,ok",
     [
         (["nvidia-open-595_1"], True),
-        (["nvidia-open-595_1", "nvidia-open-615_1"], False),
+        (["nvidia-open-595_1", "nvidia-open-620_1"], False),
         (["nvidia-open-595_1", "zfs_1"], True),
         (["nvidia-open-595_1", "kubestellar_1"], True),
     ],
@@ -291,6 +291,6 @@ def test_installed_nodes_follow_the_image_through_an_opt_in_feature(flavour: str
 @pytest.mark.parametrize("flavour", flavours())
 def test_just_targets_build_every_flavour(flavour: str) -> None:
     justfile = (ROOT / "Justfile").read_text(encoding="utf-8")
-    assert 'build-nvidia-sysext FLAVOUR="nvidia-open-595": gen-dev-keys' in justfile
+    assert 'build-nvidia-sysext FLAVOUR="nvidia-open-620": gen-dev-keys' in justfile
     assert "just bst build oci/{{FLAVOUR}}-sysext.bst" in justfile
     assert f"oci/{flavour}-sysext.bst" in justfile, "just validate resolves every flavour"

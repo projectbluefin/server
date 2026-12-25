@@ -15,6 +15,8 @@ BuildStream source ref.
                    k0s-patch                                                           elements/k0s/k0s-bin.bst
   nvidia-open-595  include/nvidia.yml                       NVIDIA-Linux-x86_64-       nvidia-open-595-sha256
                    nvidia-open-595-version                  <version>.run              in include/nvidia.yml
+  nvidia-open-620  include/nvidia.yml                       NVIDIA-Linux-x86_64-       nvidia-open-620-sha256
+                   nvidia-open-620-version                  <version>.run              in include/nvidia.yml
   oras             Justfile oras_image tag                  setup-oras url + checksum in .github/workflows/*.yml,
                                                             the oras_image digest in the Justfile
   nvidia-container-toolkit
@@ -912,6 +914,7 @@ COMPONENTS: dict[str, Component] = {
                      element="elements/k0s/k0s-bin.bst", marker="%{k0s-upstream-tag}",
                      version_re=r"(\d+\.\d+\.\d+)\+k0s\.(\d+)", version_fmt="{0}+k0s.{1}"),
         NvidiaDriverComponent("nvidia-open-595"),
+        NvidiaDriverComponent("nvidia-open-620"),
         SnapshotComponent("iana-etc", "Mic92/iana-etc", "{url}.sha256",
                           element="elements/bluefin-server/iana-etc.bst"),
         GitTagComponent("nvidia-container-toolkit", "NVIDIA/nvidia-container-toolkit",

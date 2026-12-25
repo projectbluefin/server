@@ -920,7 +920,11 @@ def test_every_pinned_source_belongs_to_exactly_one_component():
         for line in tree[element].splitlines():
             match = track.URL_LINE_RE.match(line)
             if match:
-                owners = [c.name for c in track.COMPONENTS.values() if getattr(c, "marker", None) and c.marker in match["url"]]
+                owners = [
+                    c.name
+                    for c in track.COMPONENTS.values()
+                    if isinstance(c, track.BstComponent) and c.element == element and c.marker in match["url"]
+                ]
                 assert len(owners) == 1, f"{element}: {match['url']} is tracked by {owners}"
 
 

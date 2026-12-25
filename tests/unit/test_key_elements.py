@@ -29,7 +29,12 @@ KEY_ELEMENTS = {
     "bluefin-server/keys/secure-boot-keys.bst",
     "bluefin-server/keys/image-signing-keys.bst",
 }
-MODULE_SIGNERS = {"bluefin-server/kernel-modules.bst", "zfs/openzfs-signed.bst", "nvidia/nvidia-open-595-signed.bst"}
+MODULE_SIGNERS = {
+    "bluefin-server/kernel-modules.bst",
+    "zfs/openzfs-signed.bst",
+    "nvidia/nvidia-open-595-signed.bst",
+    "nvidia/nvidia-open-620-signed.bst",
+}
 BOOT_SIGNERS = {
     "bluefin-server/keys/efi-keys.bst",
     "bluefin-server/os-sd-boot-signed.bst",
