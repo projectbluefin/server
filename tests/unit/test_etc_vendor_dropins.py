@@ -67,6 +67,7 @@ def test_the_helper_runs_every_boot_after_tmpfiles_and_before_sshd() -> None:
     assert "etc-vendor-migrate.stamp" not in text
     assert "systemd-tmpfiles-setup.service" in unit.words("Unit", "After")
     assert "local-fs.target" in unit.words("Unit", "After")
+    assert "sysinit.target" in unit.words("Unit", "Before")
     assert "sshd.service" in unit.words("Unit", "Before")
     assert "sysinit.target.wants/bluefin-migrate-etc-vendor.service" in USR_ELEMENT
 
@@ -157,3 +158,15 @@ def test_the_helper_creates_a_missing_copy_and_replaces_the_old_link(tmp_path: P
     result = run(host_bin, etc, usr)
     assert result.returncode == 0, result.stderr
     assert sshd.read_text(encoding="utf-8") == "# mine\n"
+
+    # An operator's own symlink at that path (pointing elsewhere) stays.
+    etc = tmp_path / "etc-op-link"
+    mine = tmp_path / "mine.conf"
+    mine.write_text("# linked\n", encoding="utf-8")
+    sshd = etc / "ssh" / "sshd_config.d" / "bluefin-server.conf"
+    sshd.parent.mkdir(parents=True)
+    sshd.symlink_to(mine)
+    result = run(host_bin, etc, usr)
+    assert result.returncode == 0, result.stderr
+    assert sshd.is_symlink()
+    assert sshd.resolve() == mine.resolve()

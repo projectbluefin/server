@@ -4,7 +4,7 @@ description: BuildStream internals for the Bluefin Server boot chain, diskless n
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-12-24"
+  last_updated: "2026-12-25"
   context7-sources:
     - /systemd/systemd
     - /apache/buildstream

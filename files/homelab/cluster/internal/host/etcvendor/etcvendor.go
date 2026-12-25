@@ -170,7 +170,7 @@ func syncSSHD(p string, fi fs.FileInfo, src string, sums []string) (bool, error)
 // and the result is a regular file even where p was a link.
 func writeAtomic(p string, data []byte) error {
 	dir := filepath.Dir(p)
-	if err := sys.MkdirP(dir); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".bluefin-server.conf.tmp-*")

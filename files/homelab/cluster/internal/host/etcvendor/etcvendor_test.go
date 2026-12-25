@@ -114,27 +114,47 @@ func TestSyncCreatesMissingSSHDAndReplacesVendorLink(t *testing.T) {
 	}
 
 	// The link form an earlier version left in /etc, pointing at the /usr
-	// copy, becomes a regular file.
-	etc2 := filepath.Join(dir, "etc2")
-	write(t, filepath.Join(dir, "keep"), "keep\n")
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(etc2, SSHDPath)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(usr, sshdUsrPath), filepath.Join(etc2, SSHDPath)); err != nil {
-		t.Fatal(err)
-	}
-	changed, err = Sync(etc2, usr, shipped)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(changed) != 1 || changed[0] != SSHDPath {
-		t.Fatalf("changed %q; want [%s]", changed, SSHDPath)
-	}
-	if fi, err := os.Lstat(filepath.Join(etc2, SSHDPath)); err != nil || !fi.Mode().IsRegular() {
-		t.Fatalf("replaced link is not a regular file: %v %v", fi, err)
-	}
-	if got := read(t, filepath.Join(etc2, SSHDPath)); got != "current\n" {
-		t.Errorf("converted link is %q; want the /usr copy", got)
+	// copy (both absolute and the relative tmpfiles target), becomes a
+	// regular 0644 file with no leftover temp files.
+	for _, tc := range []struct {
+		name   string
+		target string
+	}{
+		{"abs", filepath.Join(usr, sshdUsrPath)},
+		{"rel", "../../../usr/lib/bluefin/sshd_config.d/bluefin-server.conf"},
+	} {
+		etcLink := filepath.Join(dir, "etc-"+tc.name)
+		dst := filepath.Join(etcLink, SSHDPath)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(tc.target, dst); err != nil {
+			t.Fatal(err)
+		}
+		changed, err = Sync(etcLink, usr, shipped)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if len(changed) != 1 || changed[0] != SSHDPath {
+			t.Fatalf("%s: changed %q; want [%s]", tc.name, changed, SSHDPath)
+		}
+		fi, err := os.Lstat(dst)
+		if err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("%s: replaced link is not a regular file: %v %v", tc.name, fi, err)
+		}
+		if fi.Mode().Perm() != 0o644 {
+			t.Errorf("%s: mode is %04o; want 0644", tc.name, fi.Mode().Perm())
+		}
+		if got := read(t, dst); got != "current\n" {
+			t.Errorf("%s: converted link is %q; want the /usr copy", tc.name, got)
+		}
+		entries, err := os.ReadDir(filepath.Dir(dst))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "bluefin-server.conf" {
+			t.Errorf("%s: unexpected directory entries %v", tc.name, entries)
+		}
 	}
 }
 
@@ -143,15 +163,9 @@ func TestSyncKeepsEditedSSHDAndOperatorsLink(t *testing.T) {
 	usr := usrRoot(t, dir, "current\n")
 	shipped := map[string][]string{SSHDPath: {sum("older\n"), sum("current\n")}}
 
+	// An operator-edited regular file at SSHDPath stays untouched.
 	etc := filepath.Join(dir, "etc")
 	write(t, filepath.Join(etc, SSHDPath), "older\n# mine\n")
-	write(t, filepath.Join(dir, "mine.conf"), "mine\n")
-	if err := os.MkdirAll(filepath.Join(etc, "ssh/sshd_config.d"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(dir, "mine.conf"), filepath.Join(etc, "ssh/sshd_config.d/operator.conf")); err != nil {
-		t.Fatal(err)
-	}
 	changed, err := Sync(etc, usr, shipped)
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +175,33 @@ func TestSyncKeepsEditedSSHDAndOperatorsLink(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(etc, SSHDPath)); got != "older\n# mine\n" {
 		t.Errorf("operator-edited drop-in changed to %q", got)
+	}
+
+	// An operator's own symlink at SSHDPath (pointing elsewhere) stays a
+	// symlink and is not overwritten.
+	etcLink := filepath.Join(dir, "etc-op-link")
+	mine := filepath.Join(dir, "mine.conf")
+	write(t, mine, "mine\n")
+	dst := filepath.Join(etcLink, SSHDPath)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mine, dst); err != nil {
+		t.Fatal(err)
+	}
+	changed, err = Sync(etcLink, usr, shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 0 {
+		t.Fatalf("operator link: changed %q; want nothing", changed)
+	}
+	fi, err := os.Lstat(dst)
+	if err != nil || fi.Mode().Type() != os.ModeSymlink {
+		t.Fatalf("operator link was replaced: %v %v", fi, err)
+	}
+	if target, err := os.Readlink(dst); err != nil || target != mine {
+		t.Errorf("operator link target is %q (%v); want %q", target, err, mine)
 	}
 }
 
