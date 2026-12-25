@@ -89,7 +89,7 @@ def test_each_scenario_runs_once_and_its_fixtures_exist(release: bool) -> None:
                 for path in re.findall(r"\btests/fixtures/\S+", word):
                     assert (ROOT / path).is_file(), f"{name}: {path}"
     assert len(names) == len(set(names))
-    assert len(names) == (16 if release else 20)
+    assert len(names) == (17 if release else 21)
 
 
 def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
@@ -109,16 +109,18 @@ def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
 @pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
 def test_console_noise_and_real_failure_use_the_matching_installer(release: bool) -> None:
     console = [words for _, words in scenarios("installer", release) if "DOGFOOD_INSTALL=console" in words]
-    assert len(console) == 2
+    assert len(console) == 3
     states = []
     for words in console:
         env = dict(word.split("=", 1) for word in words[:words.index("bash")])
         assert env["DOGFOOD_CONSOLE_NOISE"] == "1"
         assert words[words.index("bash"):] == ["bash", "scripts/dogfood-installer.sh", "dist/diskless"]
         states.append(env["DOGFOOD_STATE"])
-    assert "DOGFOOD_CONSOLE_FAILURE=kernel" not in console[0]
+    assert not any(word.startswith("DOGFOOD_CONSOLE_FAILURE=") for word in console[0])
     assert "DOGFOOD_CONSOLE_FAILURE=kernel" in console[1]
-    assert states == ["dist/dogfood-installer-console", "dist/dogfood-installer-console-failure"]
+    assert "DOGFOOD_CONSOLE_FAILURE=declined" in console[2]
+    assert states == ["dist/dogfood-installer-console", "dist/dogfood-installer-console-failure",
+                      "dist/dogfood-installer-console-declined"]
 
 
 def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> None:
@@ -126,13 +128,14 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
     assert upload["if"] == "${{ always() && (matrix.scenario == 'installer' || failure()) }}"
     assert upload["with"]["name"] == "boot-test-logs-${{ matrix.scenario }}"
     evidence = {"dist/installer-artifact-identity.txt"}
-    for state in ("dist/dogfood-installer-console", "dist/dogfood-installer-console-failure"):
+    failed = ("dist/dogfood-installer-console-failure", "dist/dogfood-installer-console-declined")
+    for state in ("dist/dogfood-installer-console", *failed):
         evidence.update(f"{state}/2-install.{suffix}" for suffix in (
             "console-proof.log", "screen.log", "ttyS1.log", "ttyS2.log",
         ))
-    evidence.add("dist/dogfood-installer-console-failure/2-install.failure.screen.txt")
+    evidence.update(f"{state}/2-install.failure.screen.txt" for state in failed)
     evidence.update(f"{state}/2-install.boot-menu-{step}.png"
-                    for state in ("dist/dogfood-installer-console", "dist/dogfood-installer-console-failure")
+                    for state in ("dist/dogfood-installer-console", *failed)
                     for step in ("stopped", "held", "selected"))
     evidence.update((
         "dist/dogfood-installer-console/2-install.screen-disk-question.png",
@@ -142,7 +145,7 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
     evidence.update(f"dist/dogfood-installer-diskless-console/{name}" for name in (
         "2-install.screen.log", "2-install.ttyS2.log", "3-first-boot.ttyS1.log",
     ))
-    private = {f"dist/dogfood-installer-console-failure/{name}" for name in (
+    private = {f"{state}/{name}" for state in failed for name in (
         "target.raw", "decoy.raw", "OVMF_VARS.fd", "password", "screen.sh",
     )}
     # The diskless console run's root password hash and the credentials it boots with.

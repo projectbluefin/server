@@ -110,8 +110,9 @@ bucket_install() {
 # The offline USB installer onto a blank disk: outside releases also the
 # out-of-the-box update contract of a stick install (#310); the supervised
 # console path under concurrent noise, including a real prewrite failure
-# (#454); the refusal without Secure Boot (#309); and the documented
-# install from a diskless node, typed at its console (#450).
+# (#454) and a "no" at the summary; the refusal without Secure Boot
+# (#309); and the documented install from a diskless node, typed at its
+# console (#450).
 bucket_installer() {
     if [ "${release}" = true ]; then
         scenario "Install from the offline USB installer and boot it" \
@@ -126,6 +127,10 @@ bucket_installer() {
     scenario "Keep a failed USB console install visible under noise" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=kernel \
         DOGFOOD_STATE=dist/dogfood-installer-console-failure \
+        -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Leave both disks alone when the USB console install is declined" \
+        DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=declined \
+        DOGFOOD_STATE=dist/dogfood-installer-console-declined \
         -- scripts/dogfood-installer.sh dist/diskless
     scenario "Refuse to install from the USB installer without Secure Boot" \
         DOGFOOD_SECURE_BOOT=off DOGFOOD_STATE=dist/dogfood-installer-secure-boot-off \

@@ -207,7 +207,7 @@ SCREENS = {
         ('wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"',
          "home-server-options", "type_keys \"${name}\" $'\\n'"),
         ("hold_console \"${name}\" disk ", "disk-question", "type_keys \"${name}\" $'9\\n'"),
-        ("hold_console \"${name}\" summary ", "install-summary", "type_keys \"${name}\" $'yes\\n'"),
+        ("hold_console \"${name}\" summary ", "install-summary", "type_keys \"${name}\" $'maybe\\n'"),
         ("hold_console \"${name}\" \"done\" ", "install-done", "boot_wait \"${name}\" ''"),
     ],
     "diskless_console_install": [
@@ -349,3 +349,69 @@ def test_first_boot_types_two_different_passwords_before_the_real_one() -> None:
                         ("Please enter the new root password again:", False)):
         found = subprocess.run(["grep", "-qE", fresh_re[1]], input=line, text=True).returncode == 0
         assert found is first, line
+
+
+def test_console_install_types_a_wrong_answer_before_it_confirms_or_declines() -> None:
+    body = function("console_install")
+    steps = ["type_keys \"${name}\" $'maybe\\n'", 'wait_confirm_again "${name}" maybe',
+             'if [ "${console_failure}" = declined ]; then', "type_keys \"${name}\" $'no\\n'",
+             "check_console_failure \"${name}\" 'Installation not confirmed, cancelling'", "return 0",
+             "type_keys \"${name}\" $'yes\\n'"]
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+def test_wait_confirm_again_needs_a_new_question_below_the_refusal(tmp_path: Path) -> None:
+    question = ["Please type 'yes' to confirm the choices above and begin the", "installation:"]
+    refused = "Invalid input 'maybe'."
+
+    def wait(*lines: str) -> subprocess.CompletedProcess:
+        (tmp_path / "t.screen.log").write_text(
+            "=== screen 0 0\n" + "\n".join(lines) + "\n=== console 1 printk=0 mute=active noise=0\n")
+        script = (
+            'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+            "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+            'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+            + function("last_screen") + function("confirm_asked_again") + function("wait_confirm_again")
+            + "wait_confirm_again t maybe 2\n"
+        )
+        return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                              capture_output=True, text=True, timeout=30)
+
+    # The question answered before is still on screen above the refusal.
+    for screen in ([*question], [*question, refused]):
+        result = wait(*screen)
+        assert result.returncode != 0
+        assert "did not ask for the confirmation again after 'maybe'" in result.stderr
+    asked_again = wait(*question, refused, *question)
+    assert asked_again.returncode == 0, asked_again.stderr
+
+
+@pytest.mark.parametrize("parts", [0, 2])
+def test_a_declined_install_must_leave_both_disks_empty(tmp_path: Path, parts: int) -> None:
+    message = "Installation not confirmed, cancelling"
+    (tmp_path / "t.screen.log").write_text(message + ".\n")
+    (tmp_path / "t.ttyS1.log").write_text(
+        "PROBE failure-result=exit-code status=1 action=none\nPROBE failure-journal=retained\n"
+        f"PROBE failure-parts={parts} decoy-parts=0\nPROBE failure-done-invocation=\n"
+        "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=/dev/target\n")
+    (tmp_path / "t.ttyS2.log").write_text("systemd-sysinstall.service: Failed with result 'exit-code'.\n")
+    script = (
+        'set -euo pipefail\nstate="$1"; target_dev=/dev/target; timeout_s=5\n'
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        'wait_screen() { :; }; hold_console() { :; }; boot_wait() { :; }; sleep() { :; }\n'
+        + function("last_screen") + function("check_console_failure")
+        + f"check_console_failure t '{message}'\n"
+    )
+    result = subprocess.run(["bash", "-c", script, "declined", str(tmp_path)],
+                            capture_output=True, text=True, timeout=30)
+    if parts:
+        assert result.returncode != 0
+        assert "left partitions on the target or other disk" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert message in (tmp_path / "t.failure.screen.txt").read_text()
