@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Use this guide to diagnose diskless boot failures, size RAM, collect logs, and inspect failed services.
+Use this guide to diagnose diskless boot failures, size RAM, collect logs, inspect failed services, and opt nodes into the testing branch.
 
 ## Minimum RAM for Diskless Boot
 
@@ -51,6 +51,49 @@ On diskless nodes, the journal lives in RAM and is lost on reboot unless you eit
 - **Failed OS update**: Let boot counting (`TriesLeft=3`) roll back automatically to the previous slot, or pick the previous UKI from the `systemd-boot` menu.
 - **Stuck counted boot**: `bluefin-boot-deadline.timer` reboots after 15 minutes if `boot-complete.target` is never reached.
 - **Broken `/etc` state on a diskless node**: Fix the Ignition config and reboot; diskless nodes start from a clean `/etc` every boot.
+
+## Opt into the testing branch
+
+Every merge to `main` publishes a signed GitHub Pre-release (`v<ver>`) and OCI artifact (`ghcr.io/projectbluefin/bluefin-server:testing`). Use `testing` to validate fixes before the weekly Tuesday `stable` promotion.
+
+### Installed nodes (disk install)
+
+```bash
+# Check enabled optional features (enable any needed extensions first so they update in lock-step)
+updatectl features
+
+# Pull the newest testing pre-release into the inactive A/B slot
+sudo bluefin-host update-testing
+
+# Or pull a specific pre-release tag
+sudo bluefin-host update-testing v<ver>
+
+# Reboot into the staged testing slot
+sudo reboot
+```
+
+- Releases are verified against `/usr/lib/systemd/import-pubring.pgp` and installed with boot counting (`TriesLeft=3`), so a failed boot rolls back automatically to the previous slot.
+- Enabled optional features (sysexts and `kernel-mainline`) update in lock-step; enable any needed extensions before running `bluefin-host update-testing`.
+- Independent components (`k0s` when `/var/lib/k0s/k0s.raw` exists and `nvidia-container-toolkit` when `/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw` exists) are also updated; on k0s clusters, update controllers before workers.
+- Nothing persists under `/etc`, so the node automatically returns to `stable` once a newer weekly `stable` release ships. To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
+
+### Diskless / network-boot nodes
+
+Diskless nodes have no A/B slots and cannot run `bluefin-host update-testing`.
+
+Point Booty (or your HTTP/PXE boot server) at `ghcr.io/projectbluefin/bluefin-server:testing` (or a specific pre-release tag `v<ver>` from GitHub Releases) and reboot. To return to `stable`, point the boot server back to `ghcr.io/projectbluefin/bluefin-server:stable` (or `:latest`) and reboot. See [Network Boot](network-boot.md).
+
+### Fresh USB installs
+
+Download `bluefin-server-installer_<ver>.raw` (or `bluefin-server-netboot_<ver>.esp.raw` for USB diskless boot) from a pre-release on [GitHub Releases](https://github.com/projectbluefin/server/releases) (or pull from `ghcr.io/projectbluefin/bluefin-server:testing`), verify it against `SHA256SUMS.gpg` per [Updates and Verification](updates.md#verify-a-release), and flash it per [Offline USB Installer](usb-installer.md#write-the-usb-stick).
+
+### Verify the active version
+
+```bash
+grep ^IMAGE_VERSION= /etc/os-release
+sudo bluefin-host update-status
+sudo bootctl list
+```
 
 ## Related Pages
 
