@@ -449,8 +449,9 @@ def test_only_the_netboot_uki_accepts_an_unsigned_node_config_by_default() -> No
     assert text.count("bluefin.ignition.allow-unsigned:1") == 1
     for name in ("common-cmdline", "disk-cmdline", "installer-cmdline"):
         assert "ignition" not in variables[name], name
-    assert text.count("%{netboot-cmdline}") == 1
-    assert 'uki bluefin-server-netboot_%{image-version} "%{netboot-cmdline}"' in text
+    assert text.count("%{netboot-cmdline}") == 2
+    assert 'uki bluefin-server-netboot_%{image-version} lts /kmods "%{netboot-cmdline}"' in text
+    assert 'uki bluefin-server-netboot-mainline_%{image-version} mainline /kmods-mainline "%{netboot-cmdline}"' in text
     assert "ImportCredential=bluefin.ignition.allow-unsigned" in UNIT.read_text(encoding="utf-8").splitlines()
 
 

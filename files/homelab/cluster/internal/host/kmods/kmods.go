@@ -147,7 +147,11 @@ func Main(h *sys.Host, args []string) int {
 		h.Printf("%s\n", basedir)
 		return 0
 	}
-	return h.Exec(append([]string{"modprobe", "-d", basedir, "-S", kver, "-a", "--"}, args...)...)
+	rc := h.Exec(append([]string{"modprobe", "-d", basedir, "-S", kver, "-a", "--"}, args...)...)
+	if rc != 0 && !sys.IsDir(src+"/extra") && !strings.HasSuffix(kver, "-lts") {
+		h.Eprintf("%s: hint: kernel-module sysexts (such as ZFS and NVIDIA) target the default LTS kernel (*-lts); running %s\n", prog, kver)
+	}
+	return rc
 }
 
 func index(h *sys.Host, usr, src, kver, basedir, current string) int {

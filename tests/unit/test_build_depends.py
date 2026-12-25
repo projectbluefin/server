@@ -83,6 +83,7 @@ def test_os_stack_uses_fsdk_base():
     assert "bluefin-server/os-base.bst" in depends
     assert "freedesktop-sdk.bst:components/systemd.bst" in base_depends
     assert "bluefin-server/kernel-modules.bst" in base_depends
+    assert "bluefin-server/kernel-modules-mainline.bst" in base_depends
     for dep in depends + base_depends:
         assert not dep.startswith("flatcar/"), (
             f"OS payload must not import Flatcar binaries ({dep})"
@@ -173,6 +174,7 @@ def test_sbom_lists_every_published_sysext_and_its_payload():
     assert sysexts
     assert sysexts <= sbom, f"SBOM misses {sorted(sysexts - sbom)}"
     assert {
+        "kernel/linux-lts.bst",
         "k0s/k0s-bin.bst",
         "kubeadm/kubeadm-bin.bst",
         "zfs/openzfs.bst",

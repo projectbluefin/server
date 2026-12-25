@@ -32,12 +32,26 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		return 0
 	}
+	staged, rejected, rejectedBase := "", "", ""
 	for _, u := range sys.ScanUKIs(boot) {
-		if u.NoTriesLeft && h.VersionGT(u.Version, booted, false) {
-			h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
-				u.Version, u.File, booted)
-			return 1
+		if !h.VersionGT(u.Version, booted, false) {
+			continue
 		}
+		if u.NoTriesLeft {
+			if rejected == "" || h.VersionGT(u.Version, rejected, false) {
+				rejected = u.Version
+				rejectedBase = u.File
+			}
+		} else {
+			if staged == "" || h.VersionGT(u.Version, staged, false) {
+				staged = u.Version
+			}
+		}
+	}
+	if rejected != "" && (staged == "" || !h.VersionGT(staged, rejected, false)) {
+		h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
+			rejected, rejectedBase, booted)
+		return 1
 	}
 	return 0
 }

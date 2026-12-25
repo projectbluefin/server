@@ -11,9 +11,12 @@ description: |
     bluefin-server_<ver>_<uuid>.usr.raw         sysupdate source for the usr slot
     bluefin-server_<ver>_<uuid>.usr-verity.raw  sysupdate source for the verity slot
                                            (<uuid>: partition UUID derived from usrhash)
-    bluefin-server-<ver>.efi               disk UKI (sysupdate source for $BOOT); the
-                                           hyphen matches bootctl's "default bluefin-server-*"
-    bluefin-server-netboot_<ver>.efi       diskless UKI (UEFI HTTP boot target)
+    bluefin-server-<ver>.efi               disk UKI (LTS default, sysupdate source for $BOOT);
+                                           the hyphen matches bootctl's "default bluefin-server-*"
+    bluefin-server_mainline-<ver>.efi      opt-in mainline kernel disk UKI
+    bluefin-server-netboot_<ver>.efi       diskless UKI (LTS default, UEFI HTTP boot target)
+    bluefin-server-netboot-mainline_<ver>.efi
+                                           opt-in mainline kernel diskless UKI
     bluefin-server-netboot_<ver>.esp.raw   ESP image: signed systemd-boot + diskless
                                            UKI + key enrollment; write it to a USB
                                            stick to boot diskless without HTTP boot
@@ -140,7 +143,9 @@ build-depends:
 variables:
   image-name: bluefin-server_%{image-version}
   netboot-name: bluefin-server-netboot_%{image-version}
+  netboot-mainline-name: bluefin-server-netboot-mainline_%{image-version}
   disk-uki: bluefin-server-%{image-version}.efi
+  disk-uki-mainline: bluefin-server_mainline-%{image-version}.efi
   installer-uki: bluefin-server-installer_%{image-version}.efi
   efi-arch: x64
   (?):
@@ -191,7 +196,8 @@ config:
     out="%{install-root}"
     cp /usr-image/%{image-name}.usr.raw "${out}/bluefin-server_%{image-version}_$(cat /tmp/usr.uuid).usr.raw"
     cp /usr-image/%{image-name}.usr-verity.raw "${out}/bluefin-server_%{image-version}_$(cat /tmp/usr-verity.uuid).usr-verity.raw"
-    cp /boot-out/%{disk-uki} /boot-out/%{netboot-name}.efi "${out}/"
+    cp /boot-out/%{disk-uki} /boot-out/%{disk-uki-mainline} \
+      /boot-out/%{netboot-name}.efi /boot-out/%{netboot-mainline-name}.efi "${out}/"
     cp -r /boot-out/efi-keys "${out}/"
 
   - |

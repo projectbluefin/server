@@ -58,8 +58,12 @@ def test_all_shipped_sysexts_are_documented_on_index_and_subpage() -> None:
 
 def test_all_sysupdate_features_and_components_are_documented() -> None:
     sysext_docs = "\n".join(p.read_text(encoding="utf-8") for p in SYSEXTS_DOCS_DIR.glob("*.md"))
+    operator_docs = "\n".join(p.read_text(encoding="utf-8") for p in operator_doc_files())
     for feature in sorted((ROOT / "files" / "os" / "sysupdate.d").glob("*.feature")):
-        assert feature.stem in sysext_docs, f"feature {feature.stem} missing from docs/sysexts/"
+        if feature.stem == "kernel-mainline":
+            assert feature.stem in operator_docs, f"feature {feature.stem} missing from operator docs"
+        else:
+            assert feature.stem in sysext_docs, f"feature {feature.stem} missing from docs/sysexts/"
     for comp_dir in sorted((ROOT / "files" / "os").glob("sysupdate.*.d")):
         comp = comp_dir.name.removeprefix("sysupdate.").removesuffix(".d")
         assert f"component:{comp}" in sysext_docs, f"component:{comp} missing from docs/sysexts/"

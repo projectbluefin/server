@@ -133,21 +133,22 @@ func Main(h *sys.Host, _ []string) int {
 	booted := sys.ImageVersion(osRelease)
 
 	// A UKI newer than the booted one is staged; one with no tries left
-	// (bluefin-server-<ver>+0[-<done>].efi or mainline) already failed its boot tries.
+	// (bluefin-server-<ver>+0[-<done>].efi or bluefin-server_mainline-<ver>+0[-<done>].efi)
+	// already failed its boot tries.
 	staged, rejected := "", ""
 	for _, u := range sys.ScanUKIs(h.BootPath()) {
 		if booted == "" || !h.VersionGT(u.Version, booted, true) {
 			continue
 		}
 		if u.NoTriesLeft {
-			rejected = u.Version
+			if rejected == "" || h.VersionGT(u.Version, rejected, true) {
+				rejected = u.Version
+			}
 		} else {
-			staged = u.Version
+			if staged == "" || h.VersionGT(u.Version, staged, true) {
+				staged = u.Version
+			}
 		}
-	}
-	// LTS and mainline share a version: one failing blocks the reboot (updatepending).
-	if staged == rejected {
-		staged = ""
 	}
 
 	timer, _ := h.Output(true, systemctl, "is-enabled", "systemd-sysupdate.timer")
@@ -175,10 +176,10 @@ func Main(h *sys.Host, _ []string) int {
 		check = when(s.lastSuccess)
 	}
 	switch {
+	case rejected != "" && (staged == "" || !h.VersionGT(staged, rejected, true)):
+		check += "; " + rejected + " failed its boot tries, staying on " + booted
 	case staged != "":
 		check += "; " + staged + " staged, it boots at the next reboot"
-	case rejected != "":
-		check += "; " + rejected + " failed its boot tries, staying on " + booted
 	case s.lastSuccess != "" && !failing:
 		check += ", up to date"
 	}

@@ -13,7 +13,11 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-ELEMENT = ROOT / "elements" / "bluefin-server" / "kernel-modules.bst"
+SIGN_INCLUDE = ROOT / "include" / "kernel-sign.yml"
+ELEMENTS = (
+    ROOT / "elements" / "bluefin-server" / "kernel-modules.bst",
+    ROOT / "elements" / "bluefin-server" / "kernel-modules-mainline.bst",
+)
 INDEP_LIBDIR = "/usr/lib"
 
 STUBS = {
@@ -28,9 +32,18 @@ STUBS = {
 
 
 def signing_step() -> str:
-    commands = yaml.safe_load(ELEMENT.read_text(encoding="utf-8"))["config"]["install-commands"]
-    (step,) = [c for c in commands if "sign-file" in c]
-    return step
+    return yaml.safe_load(SIGN_INCLUDE.read_text(encoding="utf-8"))["variables"]["kernel-modules-sign"]
+
+
+def test_both_kernel_module_elements_use_shared_signing_recipe() -> None:
+    for element in ELEMENTS:
+        data = yaml.safe_load(element.read_text(encoding="utf-8"))
+        assert "include/kernel-sign.yml" in data["(@)"]
+        assert data["config"]["install-commands"] == [
+            "%{kernel-modules-stage}",
+            "%{kernel-modules-sign}",
+            "%{kernel-modules-depmod}",
+        ]
 
 
 def run(tmp_path: Path, modules: dict[str, str]) -> subprocess.CompletedProcess:

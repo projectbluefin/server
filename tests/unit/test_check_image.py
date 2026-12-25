@@ -325,12 +325,16 @@ def image_set(tmp_path, monkeypatch):
         "bluefin-server_26.10.1_abc.usr.raw",
         "bluefin-server-26.10.1.efi",
         "bluefin-server-netboot_26.10.1.efi",
+        "bluefin-server_mainline-26.10.1.efi",
+        "bluefin-server-netboot-mainline_26.10.1.efi",
         "addon.raw.zst",
     ):
         write(dist / name)
     write(trees / "bluefin-server_26.10.1_abc.usr.raw/bin/base-tool")
     write(trees / "bluefin-server-26.10.1.efi/usr/bin/init")
     write(trees / "bluefin-server-netboot_26.10.1.efi/usr/bin/init")
+    write(trees / "bluefin-server_mainline-26.10.1.efi/usr/bin/init")
+    write(trees / "bluefin-server-netboot-mainline_26.10.1.efi/usr/bin/init")
     write(
         trees / "addon.raw/usr/lib/systemd/system/addon.service",
         "[Service]\nExecStart=/usr/bin/base-tool\n",
@@ -372,6 +376,8 @@ def test_main_checks_a_sysext_over_usr(image_set, tmp_path, monkeypatch, capsys)
         ("bluefin-server_26.10.1_abc.usr.raw", "lib/systemd/system", "usr"),
         ("bluefin-server-26.10.1.efi", "usr/lib/systemd/system", "initrd"),
         ("bluefin-server-netboot_26.10.1.efi", "usr/lib/systemd/system", "netboot-initrd"),
+        ("bluefin-server_mainline-26.10.1.efi", "usr/lib/systemd/system", "initrd-mainline"),
+        ("bluefin-server-netboot-mainline_26.10.1.efi", "usr/lib/systemd/system", "netboot-initrd-mainline"),
         ("addon.raw", "usr/lib/systemd/system", "addon"),
     ],
 )
@@ -392,6 +398,8 @@ def test_main_fails_on_a_missing_program_in_any_tree(image_set, capsys, image, u
         ("bluefin-server_26.10.1_abc.usr.raw", "lib", "usr"),
         ("bluefin-server-26.10.1.efi", "usr/lib", "initrd"),
         ("bluefin-server-netboot_26.10.1.efi", "usr/lib", "netboot-initrd"),
+        ("bluefin-server_mainline-26.10.1.efi", "usr/lib", "initrd-mainline"),
+        ("bluefin-server-netboot-mainline_26.10.1.efi", "usr/lib", "netboot-initrd-mainline"),
         ("addon.raw", "usr/lib", "addon"),
     ],
 )
@@ -431,6 +439,8 @@ def test_main_keeps_unpacked_dir_when_requested(image_set, tmp_path):
     assert (keep / "usr-root/usr/bin/base-tool").is_file()
     assert (keep / "initrd/usr/bin/init").is_file()
     assert (keep / "netboot-initrd/usr/bin/init").is_file()
+    assert (keep / "initrd-mainline/usr/bin/init").is_file()
+    assert (keep / "netboot-initrd-mainline/usr/bin/init").is_file()
     assert (keep / "sysext-addon/usr/lib/systemd/system/addon.service").is_file()
 
 

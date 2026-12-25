@@ -89,7 +89,7 @@ Start here to explore architecture and operations guides in [`docs/skills/`](doc
 | [`boot-and-install.md`](docs/boot-and-install.md) | Boot, installation, and A/B sysupdate lifecycle |
 | [`usb-installer.md`](docs/usb-installer.md) | Offline USB installer, interactive prompts, and unattended installs |
 | [`network-boot.md`](docs/network-boot.md) | UEFI HTTP boot, iPXE chainloading, and network boot provisioning |
-| [`troubleshooting.md`](docs/troubleshooting.md) | RAM sizing, initrd failure modes, and Ignition debugging |
+| [`troubleshooting.md`](docs/troubleshooting.md) | RAM sizing, initrd failure modes, Ignition debugging, and opting into testing |
 | [`sysexts/index.md`](docs/sysexts/index.md) | System extensions, bakery compatibility, and version locking |
 | [`sysexts/kubeadm.md`](docs/sysexts/kubeadm.md) | Kubeadm worker and single-node control-plane extensions |
 | [`sysexts/k0s.md`](docs/sysexts/k0s.md) | K0s cluster operations, tokens, and troubleshooting |

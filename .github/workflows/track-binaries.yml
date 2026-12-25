@@ -1,8 +1,8 @@
 name: Track upstream binaries
 
 # Proposes patch releases of the upstream components pinned by version and
-# sha256 or git commit (the kubeadm sysext payload, k0s, the NVIDIA driver and
-# Container Toolkit, ORAS) and new snapshots of the IANA registries
+# sha256 or git commit (the kubeadm sysext payload, k0s, linux-lts, the NVIDIA
+# driver and Container Toolkit, ORAS) and new snapshots of the IANA registries
 # (/etc/protocols, /etc/services): one pull request per component, on its own
 # auto/track-binaries/<component> branch. What is tracked, how each pin is
 # verified, and why this is not a Renovate rule:
@@ -58,10 +58,10 @@ jobs:
           status=0
           python3 .github/scripts/track-binaries.py check --min-age-days "${MIN_AGE_DAYS}" --json > "$RUNNER_TEMP/updates.json" || status=$?
           # Partition into one auto-merged batch plus separate human-reviewed
-          # PRs for oras (edits build.yml) and nvidia-open-* (HTTP Last-Modified).
+          # PRs for oras (edits build.yml), nvidia-open-* and linux-lts (HTTP Last-Modified).
           jq -c '
-            (map(select(.component != "oras" and (.component | startswith("nvidia-open-") | not))) | sort_by(.component)) as $auto
-            | (map(select(.component == "oras" or (.component | startswith("nvidia-open-")))) | sort_by(.component)) as $manual
+            (map(select(.component != "oras" and .component != "linux-lts" and (.component | startswith("nvidia-open-") | not))) | sort_by(.component)) as $auto
+            | (map(select(.component == "oras" or .component == "linux-lts" or (.component | startswith("nvidia-open-")))) | sort_by(.component)) as $manual
             | (if ($auto | length) > 0 then [{"kind": "batch", "name": "batch", "items": $auto}] else [] end)
               + ($manual | map({"kind": "single", "name": .component, "items": [.]}))
           ' "$RUNNER_TEMP/updates.json" > "$RUNNER_TEMP/proposals.json"

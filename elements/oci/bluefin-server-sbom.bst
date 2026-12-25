@@ -30,6 +30,7 @@ description: |
 build-depends:
 - bluefin-server/os-stack.bst
 - bluefin-server/initrd/initrd-stack.bst
+- kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/linux.bst
 - oci/k0s-sysext.bst
 - k0s/k0s-bin.bst

@@ -109,7 +109,7 @@ def test_sysupdated_masks_the_uki_transfer_only_on_diskless_boots(tmp_path: Path
         for p in sorted((ROOT / "files" / "os" / "sysupdate.d").glob("*.transfer"))
         if ini(p)["Target"].get("PathRelativeTo", "root") != "root"
     ]
-    assert needs_boot == ["20-uki.transfer"]
+    assert needs_boot == ["20-uki.transfer", "21-uki-mainline.transfer"]
 
     argv = shlex.split(ini(UNITS / "systemd-sysupdated.service.d" / "10-diskless.conf")["Service"]["ExecStartPre"])
     assert argv == ["/usr/bin/bluefin-host", "mask-uki-transfer"]
@@ -119,11 +119,12 @@ def test_sysupdated_masks_the_uki_transfer_only_on_diskless_boots(tmp_path: Path
     for _ in range(2):
         subprocess.run([str(host_bin / "bluefin-host"), argv[1], f"--root={tmp_path}"], check=True)
 
-    mask = tmp_path / "run" / "sysupdate.d" / "20-uki.transfer"
-    if diskless:
-        assert mask.is_symlink() and os.readlink(mask) == "/dev/null"
-    else:
-        assert not mask.is_symlink() and not mask.exists()
+    for name in needs_boot:
+        mask = tmp_path / "run" / "sysupdate.d" / name
+        if diskless:
+            assert mask.is_symlink() and os.readlink(mask) == "/dev/null"
+        else:
+            assert not mask.is_symlink() and not mask.exists()
 
 def test_kured_flag_is_set_only_when_an_update_is_pending() -> None:
     service = ini(KURED)["Service"]

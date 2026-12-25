@@ -12,6 +12,9 @@ key and the keys of everything that depends on it, so those artifacts come
 from the Bluefin cache or a local build, never from FSDK's cache. Keep the
 queue short.
 
+These kernel patches reach only the opt-in mainline kernel. The default LTS
+kernel carries the same settings in `files/kernel-lts/fdsdk-config.sh`; change both.
+
 | Patch | Why | Upstream status | Drop when |
 |---|---|---|---|
 | `0001-project.conf-Add-GNOME-CAS-servers.patch` | Adds the GNOME and Bluefin artifact and source caches to FSDK's own `project.conf`, so the junction pulls from them without per-user BuildStream config. Taken from gnome-build-meta and extended with Bluefin CAS. | Downstream by design (GNOME carries it too). | GNOME/Bluefin caches stop serving FSDK 26.08 artifacts. gnome-50 builds on FSDK 25.08, so check the hit rate before the next FSDK minor. |

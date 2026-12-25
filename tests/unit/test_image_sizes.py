@@ -27,7 +27,9 @@ SET = {
     f"bluefin-server_{VERSION}_{UUID}.usr.raw": ("usr_raw", 200 * MiB),
     f"bluefin-server_{VERSION}_{UUID}.usr-verity.raw": ("usr_verity_raw", 2 * MiB),
     f"bluefin-server-{VERSION}.efi": ("disk_uki", 90 * MiB),
+    f"bluefin-server_mainline-{VERSION}.efi": ("disk_uki_mainline", 90 * MiB),
     f"bluefin-server-netboot_{VERSION}.efi": ("netboot_uki", 80 * MiB),
+    f"bluefin-server-netboot-mainline_{VERSION}.efi": ("netboot_uki_mainline", 80 * MiB),
     f"bluefin-server-netboot_{VERSION}.esp.raw": ("netboot_esp_raw", 100 * MiB),
     f"bluefin-server-installer_{VERSION}.raw": ("installer_raw", 2048 * MiB),
     f"zfs_{VERSION}.raw.zst": ("zfs_sysext_raw_zst", 3 * MiB),
@@ -221,8 +223,9 @@ def test_disk_uki_sections_and_unpacked_initrd(tmp_path: Path, capsys, summary: 
     assert (metrics["uki_linux_section"], metrics["uki_initrd_section"]) == (1234, len(initrd))
     assert metrics["initrd_unpacked"] == 5070
     rows = [line.split("`")[1] for line in summary.read_text().splitlines() if line.startswith("| `")]
-    assert rows[:10] == [*image_sizes.FILES, "uki_linux_section", "uki_initrd_section", "initrd_unpacked"]
-    assert rows[10:] == sorted(rows[10:])
+    expected = [*image_sizes.FILES, "uki_linux_section", "uki_initrd_section", "initrd_unpacked"]
+    assert rows[: len(expected)] == expected
+    assert rows[len(expected) :] == sorted(rows[len(expected) :])
 
 
 def test_slot_sizes_are_the_repart_d_minima() -> None:

@@ -75,7 +75,7 @@ spec:
             mkdir -p /work/dist/stable /work/dist/testing
             oras pull -o /work/dist/stable ghcr.io/projectbluefin/bluefin-server:latest
             oras pull -o /work/dist/testing ghcr.io/projectbluefin/bluefin-server:testing
-            bash scripts/publish-release.sh verify /work/dist/stable "${stable_ver}" files/os/sysupdate-keys/import-pubring.gpg
+            bash scripts/publish-release.sh verify /work/dist/stable "${stable_ver}" files/os/sysupdate-keys/import-pubring.gpg --existing
             bash scripts/publish-release.sh verify /work/dist/testing "${testing_ver}" files/os/sysupdate-keys/import-pubring.gpg
             bash scripts/dogfood-diskless.sh /work/dist/testing --check
             DOGFOOD_STATE=/work/upgrade-state bash scripts/dogfood-upgrade.sh /work/dist/stable /work/dist/testing

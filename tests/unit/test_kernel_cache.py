@@ -80,11 +80,13 @@ def env(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def run(checkout: Path, env: dict[str, str], variant: str = "release") -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["bash", str(checkout / "scripts" / "kernel-cache.sh"), "seed", variant],
-        env=env, capture_output=True, text=True,
-    )
+def run(
+    checkout: Path, env: dict[str, str], variant: str = "release", kernel: str | None = None
+) -> subprocess.CompletedProcess:
+    args = ["bash", str(checkout / "scripts" / "kernel-cache.sh"), "seed", variant]
+    if kernel is not None:
+        args.append(kernel)
+    return subprocess.run(args, env=env, capture_output=True, text=True)
 
 
 def staged(checkout: Path) -> dict[str, bytes]:
@@ -191,15 +193,34 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
 
 
 @pytest.mark.parametrize(
-    ("variant", "targets"),
+    ("variant", "kernel", "targets"),
     [
-        ("release", {
+        ("release", None, {
+            "kernel/linux-lts.bst",
             "freedesktop-sdk.bst:components/linux.bst",
             "zfs/openzfs.bst",
             "nvidia/nvidia-open-595.bst",
             "nvidia/nvidia-open-620.bst",
         }),
-        ("shared", {
+        ("release", "lts", {
+            "kernel/linux-lts.bst",
+            "zfs/openzfs.bst",
+            "nvidia/nvidia-open-595.bst",
+            "nvidia/nvidia-open-620.bst",
+        }),
+        ("release", "mainline", {
+            "freedesktop-sdk.bst:components/linux.bst",
+        }),
+        ("dev", "lts", {
+            "kernel/linux-lts.bst",
+            "zfs/openzfs.bst",
+            "nvidia/nvidia-open-595.bst",
+            "nvidia/nvidia-open-620.bst",
+        }),
+        ("dev", "mainline", {
+            "freedesktop-sdk.bst:components/linux.bst",
+        }),
+        ("shared", None, {
             "base/base-stack.bst",
             "freedesktop-sdk.bst:components/go.bst",
             "freedesktop-sdk.bst:bootstrap/build/gcc-stage2.bst",
@@ -240,11 +261,11 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
     ],
 )
 def test_seed_pushes_with_the_client_certificate(
-    checkout: Path, env: dict[str, str], variant: str, targets: set[str]
+    checkout: Path, env: dict[str, str], variant: str, kernel: str | None, targets: set[str]
 ) -> None:
     if variant == "shared":
         env["GRAPH"] = "freedesktop-sdk/components/go.bst"
-    result = run(checkout, env, variant)
+    result = run(checkout, env, variant, kernel)
     assert result.returncode == 0, result.stderr
     log = Path(env["LOG"])
     parser = argparse.ArgumentParser()
@@ -312,7 +333,18 @@ def test_seed_release_refuses_the_dev_certificate(checkout: Path, env: dict[str,
     assert not (Path(env["LOG"]) / "built").exists()
 
 
-@pytest.mark.parametrize("args", [["seed"], ["seed", "prod"], ["build", "dev"], []])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["seed"],
+        ["seed", "prod"],
+        ["seed", "shared", "lts"],
+        ["seed", "release", "unknown"],
+        ["seed", "dev", "lts", "extra"],
+        ["build", "dev"],
+        [],
+    ],
+)
 def test_seed_needs_a_known_variant(checkout: Path, env: dict[str, str], args: list[str]) -> None:
     result = subprocess.run(
         ["bash", str(checkout / "scripts" / "kernel-cache.sh"), *args], env=env, capture_output=True, text=True

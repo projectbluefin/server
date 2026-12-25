@@ -17,6 +17,8 @@ BuildStream source ref.
                    nvidia-open-595-version                  <version>.run              in include/nvidia.yml
   nvidia-open-620  include/nvidia.yml                       NVIDIA-Linux-x86_64-       nvidia-open-620-sha256
                    nvidia-open-620-version                  <version>.run              in include/nvidia.yml
+  linux-lts        include/linux-lts.yml                    linux-<version>.tar.xz     linux-lts-sha256 in
+                   linux-lts-version                                                   include/linux-lts.yml
   oras             Justfile oras_image tag                  setup-oras url + checksum in .github/workflows/*.yml,
                                                             the oras_image digest in the Justfile
   nvidia-container-toolkit
@@ -618,6 +620,66 @@ class NvidiaDriverComponent(BstComponent):
         return f"{self.INDEX}{version}/"
 
 
+class KernelLTSComponent(BstComponent):
+    """Linux LTS kernel tarball tracked inside its pinned MAJOR.MINOR series.
+
+    Version and sha256 live in include/linux-lts.yml; the element's `ref:`
+    reads `%{linux-lts-sha256}`. Candidates and their published digests come
+    from kernel.org's `sha256sums.asc`, and release age comes from the
+    tarball's HTTP `Last-Modified` header on HEAD.
+    """
+
+    multi_arch = False
+    beyond_series = "a new LTS branch is a deliberate decision."
+
+    def __init__(self) -> None:
+        super().__init__("linux-lts", "", "", include="include/linux-lts.yml",
+                         variables=("linux-lts-version",), element="elements/kernel/linux-lts.bst",
+                         marker="%{linux-lts-version}")
+
+    def _dir_url(self, ver_or_series: str) -> str:
+        major = ver_or_series.split(".", 1)[0]
+        return f"https://www.kernel.org/pub/linux/kernel/v{major}.x/"
+
+    def series(self, version: str) -> str:
+        parts = version.split(".")
+        return ".".join(parts[:2])
+
+    def pins(self, tree: Tree) -> list[Pin]:
+        pins = super().pins(tree)
+        if len(pins) != 1:
+            raise TrackError(f"{self.element}: expected one source url with {self.marker}, found {len(pins)}")
+        sums_url = f"{self._dir_url(self.current(tree))}sha256sums.asc"
+        return [Pin(self.include, "", "linux-lts-sha256", pins[0].url, sums_url, standalone_key=True)]
+
+    def candidate_dates(self, tree: Tree, series: str) -> list[tuple[str, datetime | None]]:
+        current = self.current(tree)
+        sums_url = f"{self._dir_url(series)}sha256sums.asc"
+        text = _get(sums_url).decode("utf-8", "replace")
+        pattern = re.compile(rf"\blinux-({re.escape(series)}\.\d+)\.tar\.xz$")
+        listed = set()
+        for line in text.splitlines():
+            match = SUMS_LINE_RE.match(line.strip())
+            if match and match["name"]:
+                m = pattern.search(match["name"])
+                if m:
+                    listed.add(m[1])
+        if current not in listed:
+            raise TrackError(f"{sums_url} does not list the pinned {current}; did its format change?")
+        found: list[tuple[str, datetime | None]] = []
+        for version in sorted(listed, key=_numbers):
+            if _numbers(version) <= _numbers(current):
+                continue
+            (pin,) = _pins_at(self, tree, version)
+            exists, modified = _head_last_modified(pin.url)
+            if exists:
+                found.append((version, modified))
+        return found
+
+    def notes(self, version: str) -> str:
+        return f"{self._dir_url(version)}ChangeLog-{version}"
+
+
 class SnapshotComponent(BstComponent):
     """A data snapshot released under its date (YYYYMMDD tag, no "v"), not a semantic version.
 
@@ -915,6 +977,7 @@ COMPONENTS: dict[str, Component] = {
                      version_re=r"(\d+\.\d+\.\d+)\+k0s\.(\d+)", version_fmt="{0}+k0s.{1}"),
         NvidiaDriverComponent("nvidia-open-595"),
         NvidiaDriverComponent("nvidia-open-620"),
+        KernelLTSComponent(),
         SnapshotComponent("iana-etc", "Mic92/iana-etc", "{url}.sha256",
                           element="elements/bluefin-server/iana-etc.bst"),
         GitTagComponent("nvidia-container-toolkit", "NVIDIA/nvidia-container-toolkit",

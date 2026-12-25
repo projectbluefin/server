@@ -29,8 +29,12 @@ Installed nodes update with `systemd-sysupdate` against the transfers in
 
 - `10-usr.transfer` and `11-usr-verity.transfer` fill the inactive usr /
   usr-verity slot (matched by `bluefin_usr_@v` partition labels).
-- `20-uki.transfer` installs the new disk UKI into `/EFI/Linux` with boot
-  counting (`TriesLeft=3`, at most 2 UKIs kept).
+- `20-uki.transfer` installs the default LTS disk UKI (`bluefin-server-<ver>.efi`)
+  into `/EFI/Linux` with boot counting (`TriesLeft=3`, at most 2 UKIs kept).
+- `21-uki-mainline.transfer` (`kernel-mainline` feature, opt-in) installs the
+  mainline FSDK disk UKI (`bluefin-server_mainline-<ver>.efi`) alongside LTS
+  with boot counting (`TriesLeft=3`, at most 2 UKIs kept). Out-of-tree
+  kernel-module sysexts (`zfs`, `nvidia-open-595`) target LTS only.
 - `30-zfs.transfer`, `31-kubestellar.transfer`, `32-kubeadm.transfer`,
   `33-nvidia-open-595.transfer`, `35-homelab.transfer`,
   `36-argo-workflows.transfer` and `37-mcp.transfer` are optional **features**
@@ -49,11 +53,13 @@ systemd 261 limits keep it working (#375):
   `Documentation=` or `AppStream=` makes `systemd-sysupdate --json` emit a
   field updatectl's strict parser rejects, so every `updatectl features`
   fails with "Cannot assign requested address" (fixed in systemd 262).
-- A diskless node mounts no `$BOOT`, so `20-uki.transfer` cannot resolve and
-  sysupdated would have no host target ("Invalid target: host").
-  `systemd-sysupdated.service.d/10-diskless.conf` masks that transfer in
-  `/run/sysupdate.d/` on diskless boots; enabled features are fetched there
-  by `bluefin-sysext-fetch` ([systemd-sysext-extensions.md](systemd-sysext-extensions.md)).
+- A diskless node mounts no `$BOOT`, so `20-uki.transfer` and
+  `21-uki-mainline.transfer` cannot resolve and sysupdated would have no host
+  target ("Invalid target: host").
+  `systemd-sysupdated.service.d/10-diskless.conf` masks both transfers in
+  `/run/sysupdate.d/` on diskless boots; enabled sysext features are fetched
+  there by `bluefin-sysext-fetch`
+  ([systemd-sysext-extensions.md](systemd-sysext-extensions.md)).
 
 The k0s and NVIDIA Container Toolkit sysexts are separate sysupdate components
 on their own version axes (`sysupdate.k0s.d/`,

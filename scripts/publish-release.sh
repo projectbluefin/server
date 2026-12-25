@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish one Bluefin Server release set (dist/diskless/), or rehearse it.
 #
-#   publish-release.sh verify            DIR VERSION KEYRING
+#   publish-release.sh verify            DIR VERSION KEYRING [--existing]
 #   publish-release.sh taggable          VERSION
 #   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
 #   publish-release.sh oci               DIR VERSION REF [--channel TAG] [--plain-http] [--pull-back]
@@ -136,7 +136,9 @@ expected_patterns() {
         "bluefin-server_${v}_${uuid}\\.usr\\.raw" \
         "bluefin-server_${v}_${uuid}\\.usr-verity\\.raw" \
         "bluefin-server-${v}\\.efi" \
+        "bluefin-server_mainline-${v}\\.efi" \
         "bluefin-server-netboot_${v}\\.efi" \
+        "bluefin-server-netboot-mainline_${v}\\.efi" \
         "bluefin-server-netboot_${v}\\.esp\\.raw" \
         "bluefin-server-installer_${v}\\.raw" \
         "bluefin-server_${v}\\.spdx\\.json" \
@@ -165,11 +167,21 @@ expected_patterns() {
 }
 
 cmd_verify() {
-    [ $# -eq 3 ] || die "usage: verify DIR VERSION KEYRING"
-    local dir="$1" ver="$2" keyring
+    [ $# -ge 3 ] || die "usage: verify DIR VERSION KEYRING [--existing]"
+    local dir="$1" ver="$2" keyring="$3" existing=0
+    shift 3
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --existing) existing=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
     check_version "${ver}"
     [ -d "${dir}" ] || die "no such directory: ${dir}"
-    keyring="$(realpath -e "$3")" || die "no such keyring: $3"
+    local keyring_path
+    keyring_path="$(realpath -e "${keyring}")" || die "no such keyring: ${keyring}"
+    keyring="${keyring_path}"
     [ -f "${dir}/SHA256SUMS" ] || die "missing SHA256SUMS"
     [ -f "${dir}/SHA256SUMS.gpg" ] || die "missing SHA256SUMS.gpg"
 
@@ -207,16 +219,18 @@ cmd_verify() {
             "${dir}/${report}" >/dev/null || die "${report} is not a size report of ${ver}"
     fi
 
-    local pattern count
-    for name in "${listed[@]}"; do
-        grep -qxEf <(expected_patterns "${ver}") <<<"${name}" \
-            || die "${name} is not a file of release ${ver}"
-    done
-    while IFS= read -r pattern; do
-        count="$(printf '%s\n' "${listed[@]}" | grep -cxE "${pattern}" || true)"
-        [ "${count}" -eq 1 ] \
-            || die "release ${ver} needs exactly one file matching ${pattern}, found ${count}"
-    done < <(expected_patterns "${ver}")
+    if [ "${existing}" = 0 ]; then
+        local pattern count
+        for name in "${listed[@]}"; do
+            grep -qxEf <(expected_patterns "${ver}") <<<"${name}" \
+                || die "${name} is not a file of release ${ver}"
+        done
+        while IFS= read -r pattern; do
+            count="$(printf '%s\n' "${listed[@]}" | grep -cxE "${pattern}" || true)"
+            [ "${count}" -eq 1 ] \
+                || die "release ${ver} needs exactly one file matching ${pattern}, found ${count}"
+        done < <(expected_patterns "${ver}")
+    fi
 
     # What actions/attest needs to accept it as an SPDX SBOM.
     local sbom="${dir}/bluefin-server_${ver}.spdx.json"
