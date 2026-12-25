@@ -54,7 +54,6 @@ func TestSyncRefreshesUnmodifiedSSHDAndRemovesVendorCopies(t *testing.T) {
 	write(t, filepath.Join(etc, SSHDPath), "older\n")
 	write(t, filepath.Join(etc, "sysctl.d/10-console.conf"), "b\n")
 	write(t, filepath.Join(etc, "systemd/journald.conf.d/x.conf"), "b\nmine\n")
-	write(t, filepath.Join(etc, "missing-sysctl.conf"), "b\n")
 
 	changed, err := Sync(etc, usr, shipped)
 	if err != nil {
