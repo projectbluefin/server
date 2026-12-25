@@ -53,11 +53,6 @@ trim() {
     printf '%s' "${v%"${v##*[![:space:]]}"}"
 }
 
-# Fetch (once per URL) the SHA256SUMS next to a transfer's Source Path.
-# When verify is 1 (default, matching systemd-sysupdate), also fetch
-# SHA256SUMS.gpg and verify it with gpgv against the import keyring before
-# trusting the manifest. Sets the caller's "manifest" variable (no subshell,
-# so the cache persists); returns 1 when it cannot be read or verified.
 resolve_keyring() {
     if [ -n "${SYSUPDATE_IMPORT_KEYRING:-}" ]; then
         printf '%s' "$SYSUPDATE_IMPORT_KEYRING"
@@ -68,12 +63,17 @@ resolve_keyring() {
     fi
 }
 
+# Fetch (once per URL) the SHA256SUMS next to a transfer's Source Path.
+# When verify is 1 (default, matching systemd-sysupdate), also fetch
+# SHA256SUMS.gpg and verify it with gpgv against the import keyring before
+# trusting the manifest. Sets the caller's "manifest" variable (no subshell,
+# so the cache persists); returns 1 when it cannot be read or verified.
 fetch_manifest() {
     local base="${1%/}" verify="${2:-1}"
     local url="${base}/SHA256SUMS" sig_url="${base}/SHA256SUMS.gpg"
     local cache_key="${verify}:${url}" tmp keyring body
     if [ -z "${manifest_cache[$cache_key]+x}" ]; then
-        tmp="$(mktemp -d)"
+        tmp="$(mktemp -d)" || { warn "could not create a temporary directory"; return 1; }
         if curl -fsSL --max-time "$fetch_timeout" -o "${tmp}/SHA256SUMS" -- "$url" 2>/dev/null; then
             if [ "$verify" = 1 ]; then
                 keyring="$(resolve_keyring)"

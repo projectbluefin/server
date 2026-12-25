@@ -145,6 +145,10 @@ func Main(h *sys.Host, _ []string) int {
 			staged = u.Version
 		}
 	}
+	// LTS and mainline share a version: one failing blocks the reboot (updatepending).
+	if staged == rejected {
+		staged = ""
+	}
 
 	timer, _ := h.Output(true, systemctl, "is-enabled", "systemd-sysupdate.timer")
 	updates := "automatic updates on"

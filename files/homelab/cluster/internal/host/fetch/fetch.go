@@ -2,8 +2,9 @@
 // shell helpers ran curl: http and https only, no redirects followed,
 // connect and total timeouts, an optional size limit, and curl's --retry
 // (timeouts, DNS failures and HTTP 408/429/500/502/503/504/522/524, waiting
-// 1 s, then 2 s, or what Retry-After says). Failures carry curl's exit code
-// for the same failure, which the helpers' log lines report.
+// 1 s, then 2 s, or what Retry-After says, at most MaxTime, or 60 s when
+// unset). Failures carry curl's exit code for the same failure, which the
+// helpers' log lines report.
 package fetch
 
 import (
@@ -75,9 +76,6 @@ const (
 	fileSize            = 63
 )
 
-// Do sends req, retrying like curl --retry. It returns the last response,
-// or an *Error when no attempt got one (or, with Fail, the last one was an
-// HTTP error; the response is then returned too).
 const defaultMaxRetryAfter = 60 * time.Second
 
 func (c *Client) maxRetryAfter() time.Duration {
@@ -87,6 +85,9 @@ func (c *Client) maxRetryAfter() time.Duration {
 	return defaultMaxRetryAfter
 }
 
+// Do sends req, retrying like curl --retry. It returns the last response,
+// or an *Error when no attempt got one (or, with Fail, the last one was an
+// HTTP error; the response is then returned too).
 func (c *Client) Do(req Request) (*Response, error) {
 	target, user, pass, err := splitURL(req.URL)
 	if err != nil {

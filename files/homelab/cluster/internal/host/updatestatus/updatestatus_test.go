@@ -117,6 +117,8 @@ func TestBanner(t *testing.T) {
 		{"rejected", []string{"bluefin-server-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
 		{"mainline staged", []string{"bluefin-server_mainline-1.2+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 staged, it boots at the next reboot\n"},
 		{"mainline rejected", []string{"bluefin-server_mainline-1.2+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
+		{"both kernels, mainline rejected", []string{"bluefin-server-1.1+3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"both kernels, lts rejected", []string{"bluefin-server-1.1+0-3.efi", "bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
 		{"timer off", nil, []sysupdateRun{{timer: "disabled"}}, "Bluefin Server 1.0, automatic updates off (systemd-sysupdate.timer is disabled)\n"},
 		{"escapes", nil, []sysupdateRun{{invocation: "e", exit: "@1700000000", result: "x", journal: "bad C:\\x\x1b[2J"}}, "FAILED 2023-11-14 22:13 UTC: bad C:\\\\x[2J\n"},
 	} {
