@@ -273,9 +273,12 @@ func MDNS(ctx context.Context, socket string, links []int, window time.Duration)
 	return out, nil
 }
 
-// Manual resolves HOMELAB_CONTROL_PLANE (host, host:port, [v6]:port)
-// through the system resolver, which answers <name>.local over mDNS via
-// nss-resolve.
+// resolveSocket is the systemd-resolved Varlink socket; tests override it.
+var resolveSocket = ResolveSocket
+
+// Manual resolves HOMELAB_CONTROL_PLANE (host, host:port, [v6]:port).
+// Static Go builds skip nss-resolve, so .local names go straight to
+// systemd-resolved over Varlink.
 func Manual(ctx context.Context, hostport string) (Candidate, error) {
 	host, port := hostport, strconv.Itoa(DefaultPort)
 	if h, p, err := net.SplitHostPort(hostport); err == nil {
@@ -285,9 +288,20 @@ func Manual(ctx context.Context, hostport string) (Candidate, error) {
 	if err != nil || pn == 0 {
 		return Candidate{}, fmt.Errorf("HOMELAB_CONTROL_PLANE=%q: bad port", hostport)
 	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return Candidate{}, err
+	var ips []netip.Addr
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ips = []netip.Addr{ip}
+	} else if strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".local") {
+		addr, err := ResolveHost(ctx, resolveSocket, host)
+		if err != nil {
+			return Candidate{}, fmt.Errorf("resolving %s: %w", host, err)
+		}
+		ips = []netip.Addr{addr}
+	} else {
+		ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		if err != nil {
+			return Candidate{}, err
+		}
 	}
 	c := Candidate{Name: host}
 	for _, ip := range ips {

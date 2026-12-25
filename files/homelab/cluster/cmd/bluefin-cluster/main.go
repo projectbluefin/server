@@ -349,6 +349,17 @@ func joined() bool {
 	return false
 }
 
+func recordJoined(cluster string) error {
+	if err := os.MkdirAll(filepath.Join(ops.Root, stateDir), 0o700); err != nil {
+		return err
+	}
+	var data []byte
+	if cluster != "" {
+		data = []byte(cluster + "\n")
+	}
+	return ops.WriteFile(joinedMarker, data, 0o644)
+}
+
 func runJoin(ctx context.Context) error {
 	c, err := loadConf()
 	if err != nil {
@@ -360,7 +371,7 @@ func runJoin(ctx context.Context) error {
 	}
 	if joined() {
 		log.Info("already joined")
-		return ops.WriteFile(joinedMarker, nil, 0o644)
+		return recordJoined("")
 	}
 	pass, err := nodePassphrase(c)
 	if err != nil {
@@ -397,7 +408,7 @@ func runJoin(ctx context.Context) error {
 			if err := ops.Join(ctx, p.Grant); err != nil {
 				log.Error("joining failed; retrying with a fresh token", "error", err)
 			} else {
-				if err := ops.WriteFile(joinedMarker, []byte(p.Cluster+"\n"), 0o644); err != nil {
+				if err := recordJoined(p.Cluster); err != nil {
 					return err
 				}
 				if err := conf.RemoveKey(conf.DefaultPath, passKey); err != nil {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,5 +121,27 @@ func TestAttemptManualControlPlaneBadPort(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "bad port") {
 			t.Errorf("%s: want a bad port error, got %v", manual, err)
 		}
+	}
+}
+
+func TestRecordJoinedCreatesStateDir(t *testing.T) {
+	orig := ops.Root
+	t.Cleanup(func() { ops.Root = orig })
+	ops.Root = t.TempDir()
+
+	if err := recordJoined("lab"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(ops.Root, stateDir)
+	st, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat %s: %v", dir, err)
+	}
+	if st.Mode().Perm() != 0o700 {
+		t.Fatalf("state dir mode %o, want 0700", st.Mode().Perm())
+	}
+	data, err := os.ReadFile(filepath.Join(ops.Root, joinedMarker))
+	if err != nil || string(data) != "lab\n" {
+		t.Fatalf("joined marker %q, %v", data, err)
 	}
 }
