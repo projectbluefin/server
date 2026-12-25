@@ -1,19 +1,24 @@
 [Unit]
-Description=Remove Vendor Drop-ins Older Images Copied into /etc
+Description=Refresh Vendor Drop-ins in /etc from /usr
 Documentation=file:/usr/libexec/bluefin-migrate-etc-vendor
 # Older images shipped the sshd, sysctl and journald drop-ins in the factory
 # /etc, which tmpfiles copies only when missing, so an installed node kept
-# the copy it first booted. They ship in /usr now; this removes each copy
-# that is still exactly as an image shipped it, and tmpfiles-setup then
-# links the /usr one in. Enabled in /usr (elements/oci/bluefin-server-usr.bst)
-# so updated nodes run it; once per node. Installed nodes only: a diskless
-# node's /etc starts empty every boot.
-ConditionPathExists=!/var/lib/bluefin/etc-vendor-migrate.stamp
-ConditionPathExists=!/run/machines/rootdisk.raw
-ConditionKernelCommandLine=!root=tmpfs
+# the copy it first booted. They ship in /usr now. This runs every boot,
+# diskless nodes too (their /etc starts empty): it removes each sysctl and
+# journald copy still exactly as an image shipped it, and keeps
+# /etc/ssh/sshd_config.d/bluefin-server.conf a regular file with the
+# current /usr/lib/bluefin copy while its content is a version an image
+# shipped. A regular file, not a tmpfiles L link: after systemd-boot falls
+# back to the previous UKI (three failed boots) the link would dangle in
+# the persistent /etc and sshd would refuse to start, there being no
+# /usr/lib/bluefin in the older image. An edited file is left alone.
+# Enabled in /usr (elements/oci/bluefin-server-usr.bst) so updated nodes
+# run it. After systemd-tmpfiles-setup, so the factory /etc is in place;
+# before sysinit.target and sshd.service, so both sshd.service and
+# socket-activated sshd-generated@.service read the refreshed drop-in.
 DefaultDependencies=no
-After=local-fs.target
-Before=systemd-tmpfiles-setup.service sysinit.target
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=sysinit.target sshd.service
 Conflicts=shutdown.target
 Before=shutdown.target
 
