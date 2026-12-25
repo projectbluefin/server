@@ -300,6 +300,8 @@ def test_track_binaries_batches_tuesday_post_release() -> None:
     assert "auto/track-binaries/batch" in propose_run
     assert "--auto-merge" not in propose_run
     assert "failed.txt" in propose_run
+    # The batch title lists only the components that applied.
+    assert re.search(r'summary="\$\(awk .*applied\.tsv"\)"', propose_run)
 
 
 def test_renovate_tracks_the_ci_requirements() -> None:

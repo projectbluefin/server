@@ -483,7 +483,7 @@ cmd_promote_candidate() {
         # each blocker class directly so >100 open issues never hide a hold.
         hold_issues="$(gh issue list --repo "${repo}" --state open --label promotion-hold --limit 100 --json title,labels,author)" \
             || die "cannot list open issues of ${repo}"
-        nightly_issues="$(gh issue list --repo "${repo}" --state open --author app/github-actions --limit 100 --json title,labels,author)" \
+        nightly_issues="$(gh issue list --repo "${repo}" --state open --author 'github-actions[bot]' --limit 100 --json title,labels,author)" \
             || die "cannot list open issues of ${repo}"
         issues="$(jq -s 'add' <<<"${hold_issues}"$'\n'"${nightly_issues}")"
         blocker="$(jq -r '

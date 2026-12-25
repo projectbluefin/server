@@ -184,11 +184,17 @@ run_isolated() {
 
 @test "background start kills kc-agent and removes pidfile on health timeout" {
   stub_kc_agent_running
+  # Record the agent's PID: the launcher removes its own PID file.
+  sed -i '2i echo "$$" > "$STUB_LOG.pid"' "$STUB_BIN/kc-agent"
   stub_curl_unhealthy
   BLUEFIN_KUBESTELLAR_START_TIMEOUT=1 run_isolated --port 9000 start
   [ "$status" -ne 0 ]
   [[ "$output" =~ "Timed out waiting for kc-agent" ]]
   [ ! -e "$PID_FILE" ]
+  agent_pid="$(<"$STUB_LOG.pid")"
+  for _ in {1..20}; do kill -0 "$agent_pid" 2>/dev/null || break; sleep 0.1; done
+  run kill -0 "$agent_pid"
+  [ "$status" -ne 0 ]
 }
 
 @test "foreground start disables in-cluster Kagenti DNS by default" {
