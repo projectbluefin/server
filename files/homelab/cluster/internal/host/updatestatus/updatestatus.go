@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/channel"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
@@ -187,7 +188,15 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		booted = "unknown"
 	}
-	lines := []string{"Bluefin Server " + booted + ", " + updates, "Last update check: " + check}
+	ch, chErr := channel.Read(h)
+	header := "Bluefin Server " + booted
+	if chErr == nil && ch == channel.Testing {
+		header += " (testing)"
+	}
+	lines := []string{header + ", " + updates, "Last update check: " + check}
+	if chErr != nil {
+		lines = append(lines, "Updates misconfigured: "+chErr.Error())
+	}
 	if failing {
 		lines = append(lines, "Last update check FAILED "+when(s.lastError)+": "+s.error, "  journalctl -u "+unit)
 	}

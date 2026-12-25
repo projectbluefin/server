@@ -58,6 +58,21 @@ Use `testing` to validate fixes before the weekly Tuesday `stable` promotion. `t
 
 ### Installed nodes (disk install)
 
+Track `testing` persistently (writes `/etc/bluefin/channel`, or provision that file containing `testing` via Ignition):
+
+```bash
+# Switch to the testing channel (systemd-sysupdate.timer follows ghcr.io/projectbluefin/bluefin-server:testing)
+sudo bluefin-host channel testing
+
+# Check the configured channel
+bluefin-host channel
+
+# Switch back to stable
+sudo bluefin-host channel stable
+```
+
+Or pull a single `testing` pre-release without changing `/etc/bluefin/channel`:
+
 ```bash
 # Check enabled optional features (enable any needed extensions first so they update in lock-step)
 updatectl features
@@ -72,10 +87,10 @@ sudo bluefin-host update-testing v<ver>
 sudo reboot
 ```
 
-- Releases are verified against `/usr/lib/systemd/import-pubring.pgp` and installed with boot counting (`TriesLeft=3`), so a failed boot rolls back automatically to the previous slot.
-- Enabled optional features (sysexts and `kernel-mainline`) update in lock-step; enable any needed extensions before running `bluefin-host update-testing`.
-- Independent components (`k0s` when `/var/lib/k0s/k0s.raw` exists and `nvidia-container-toolkit` when `/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw` exists) are also updated; on k0s clusters, update controllers before workers.
-- Nothing persists under `/etc`, so the node automatically returns to `stable` once a newer weekly `stable` release ships. To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
+- Both commands resolve the newest `testing` version from `ghcr.io/projectbluefin/bluefin-server:testing` (avoiding GitHub API rate limits), download from GitHub Releases, verify against `/usr/lib/systemd/import-pubring.pgp`, and install with boot counting (`TriesLeft=3`).
+- Enabled optional features (sysexts and `kernel-mainline`) update in lock-step; enable any needed extensions before updating.
+- On the timer, `bluefin-host sysupdate` updates only the host OS and image-locked features. Manual `bluefin-host update-testing` also updates independent components (`k0s` when `/var/lib/k0s/k0s.raw` exists and `nvidia-container-toolkit` when `/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw` exists); on k0s clusters, update controllers before workers.
+- Without `bluefin-host channel testing`, nothing persists under `/etc`, so the node automatically returns to `stable` once a newer weekly `stable` release ships. To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
 
 ### Diskless / network-boot nodes
 

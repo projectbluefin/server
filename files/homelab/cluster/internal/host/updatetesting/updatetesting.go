@@ -1,7 +1,11 @@
-// Package updatetesting implements `bluefin-host update-testing [v<version>]`,
-// an on-demand pull of a GitHub Pre-release (testing channel) using temporary
-// systemd-sysupdate definitions. Nothing persists under /etc, so the node
-// automatically resumes the stable track once a newer stable release ships.
+// Package updatetesting implements `bluefin-host update-testing [v<version>]`
+// and `bluefin-host sysupdate`.
+//
+// The latest testing version is resolved from the GHCR `:testing` OCI manifest
+// annotation (`org.opencontainers.image.version`) rather than api.github.com so
+// nodes never hit GitHub's unauthenticated 60 req/hr API rate limit. Payloads
+// are still downloaded from GitHub Releases and GPG-verified against the image
+// keyring via systemd-sysupdate.
 package updatetesting
 
 import (
@@ -14,14 +18,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/channel"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/fetch"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
 const (
-	prog            = "bluefin-host update-testing"
-	defaultAPIURL   = "https://api.github.com/repos/projectbluefin/server/releases?per_page=30"
-	defaultDownload = "https://github.com/projectbluefin/server/releases/download"
+	prog                   = "bluefin-host update-testing"
+	sysupdateProg          = "bluefin-host sysupdate"
+	defaultGHCRTokenURL    = "https://ghcr.io/token?scope=repository:projectbluefin/bluefin-server:pull"
+	defaultGHCRManifestURL = "https://ghcr.io/v2/projectbluefin/bluefin-server/manifests/testing"
+	defaultDownload        = "https://github.com/projectbluefin/server/releases/download"
+	ociVersionAnnotation   = "org.opencontainers.image.version"
 )
 
 var (
@@ -29,7 +37,7 @@ var (
 	pathRE = regexp.MustCompile(`^[ \t]*Path[ \t]*=`)
 )
 
-// Client is the HTTP client used to query GitHub Releases; tests override it.
+// Client is the HTTP client used to query GHCR; tests override it.
 var Client = &fetch.Client{
 	ConnectTimeout: 10 * time.Second,
 	MaxTime:        30 * time.Second,
@@ -38,10 +46,12 @@ var Client = &fetch.Client{
 	Fail:           true,
 }
 
-type ghRelease struct {
-	TagName    string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+type ghcrToken struct {
+	Token string `json:"token"`
+}
+
+type ociManifest struct {
+	Annotations map[string]string `json:"annotations"`
 }
 
 type component struct {
@@ -54,15 +64,58 @@ var components = []component{
 	{dir: "sysupdate.nvidia-container-toolkit.d", state: "/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw"},
 }
 
+// Sysupdate is `bluefin-host sysupdate`, invoked by systemd-sysupdate.service.
+// On stable (the default) it runs plain `systemd-sysupdate update`. On testing
+// it resolves the latest testing tag from GHCR and runs a host-only update;
+// independent components (k0s, nvidia-container-toolkit) stay manual.
+// Test overrides: BLUEFIN_CHANNEL_FILE, BLUEFIN_ROOT, BLUEFIN_GHCR_TOKEN_URL,
+// BLUEFIN_GHCR_MANIFEST_URL, BLUEFIN_DOWNLOAD_BASE.
+func Sysupdate(h *sys.Host, args []string) int {
+	if len(args) > 0 {
+		h.Eprintf("usage: %s\n", sysupdateProg)
+		return 2
+	}
+	ch, err := channel.Read(h)
+	if err != nil {
+		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		return 1
+	}
+	if ch == channel.Stable {
+		return h.Exec("systemd-sysupdate", "update")
+	}
+
+	root := strings.TrimSuffix(h.Getenv("BLUEFIN_ROOT"), "/")
+	downloadBase := strings.TrimRight(h.Env("BLUEFIN_DOWNLOAD_BASE", defaultDownload), "/")
+	tag, err := latestTesting(h)
+	if err != nil {
+		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		return 1
+	}
+
+	tmp, err := os.MkdirTemp("", "bluefin-sysupdate-testing.")
+	if err != nil {
+		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		return 1
+	}
+	defer os.RemoveAll(tmp)
+
+	hostDefs := filepath.Join(tmp, "sysupdate.d")
+	if err := stageDefs(root, "sysupdate.d", hostDefs, downloadBase+"/"+tag+"/"); err != nil {
+		h.Eprintf("%s: %v\n", sysupdateProg, err)
+		return 1
+	}
+	return h.Exec("systemd-sysupdate", "--definitions="+hostDefs, "update")
+}
+
 // Main is `bluefin-host update-testing [v<version>]`. Test overrides:
-// BLUEFIN_ROOT, BLUEFIN_RELEASES_API, BLUEFIN_DOWNLOAD_BASE.
+// BLUEFIN_CHANNEL_FILE, BLUEFIN_ROOT, BLUEFIN_GHCR_TOKEN_URL,
+// BLUEFIN_GHCR_MANIFEST_URL, BLUEFIN_DOWNLOAD_BASE.
 func Main(h *sys.Host, args []string) int {
 	if len(args) > 1 {
 		h.Eprintf("usage: %s [v<version>]\n", prog)
 		return 2
 	}
 	root := strings.TrimSuffix(h.Getenv("BLUEFIN_ROOT"), "/")
-	apiURL := h.Env("BLUEFIN_RELEASES_API", defaultAPIURL)
 	downloadBase := strings.TrimRight(h.Env("BLUEFIN_DOWNLOAD_BASE", defaultDownload), "/")
 
 	var tag string
@@ -80,7 +133,7 @@ func Main(h *sys.Host, args []string) int {
 	}
 
 	if tag == "" {
-		resolved, err := latestPrerelease(h, apiURL)
+		resolved, err := latestTesting(h)
 		if err != nil {
 			h.Eprintf("%s: %v\n", prog, err)
 			return 1
@@ -128,47 +181,68 @@ func Main(h *sys.Host, args []string) int {
 		}
 	}
 
-	h.Printf("%s: updated from %s; reboot to boot it (the OS resumes stable automatically once a newer stable ships)\n", prog, tag)
+	if ch, err := channel.Read(h); err == nil && ch == channel.Testing {
+		h.Printf("%s: updated from %s; reboot to boot it\n", prog, tag)
+	} else {
+		h.Printf("%s: updated from %s; reboot to boot it (the OS resumes stable automatically once a newer stable ships; use 'bluefin-host channel testing' to stay on testing)\n", prog, tag)
+	}
 	return 0
 }
 
-func latestPrerelease(h *sys.Host, apiURL string) (string, error) {
+func latestTesting(h *sys.Host) (string, error) {
+	tokenURL := h.Env("BLUEFIN_GHCR_TOKEN_URL", defaultGHCRTokenURL)
+	manifestURL := h.Env("BLUEFIN_GHCR_MANIFEST_URL", defaultGHCRManifestURL)
+
 	client := *Client
 	client.Sleep = h.Wait
-	resp, err := client.Do(fetch.Request{
-		URL: apiURL,
+	tokResp, err := client.Do(fetch.Request{
+		URL: tokenURL,
 		Header: http.Header{
-			"Accept":     []string{"application/vnd.github+json"},
 			"User-Agent": []string{"bluefin-host"},
 		},
 	})
 	if err != nil {
-		return "", fmt.Errorf("fetch releases: %w", err)
+		return "", fmt.Errorf("fetch GHCR token: %w", err)
 	}
-	var releases []ghRelease
-	if err := json.Unmarshal(resp.Body, &releases); err != nil {
-		return "", fmt.Errorf("parse releases: %w", err)
+	var tok ghcrToken
+	if err := json.Unmarshal(tokResp.Body, &tok); err != nil {
+		return "", fmt.Errorf("parse GHCR token: %w", err)
 	}
-	best := ""
-	for _, r := range releases {
-		if !r.Prerelease || r.Draft || !tagRE.MatchString(r.TagName) {
-			continue
-		}
-		if best == "" || h.VersionGT(r.TagName[1:], best[1:], false) {
-			best = r.TagName
-		}
+	if tok.Token == "" {
+		return "", fmt.Errorf("empty GHCR token from %s", tokenURL)
 	}
-	if best == "" {
-		return "", fmt.Errorf("no testing pre-release found at %s", apiURL)
+
+	manResp, err := client.Do(fetch.Request{
+		URL: manifestURL,
+		Header: http.Header{
+			"Authorization": []string{"Bearer " + tok.Token},
+			"Accept":        []string{"application/vnd.oci.image.manifest.v1+json"},
+			"User-Agent":    []string{"bluefin-host"},
+		},
+	})
+	if err != nil {
+		return "", fmt.Errorf("fetch GHCR testing manifest: %w", err)
 	}
-	return best, nil
+	var man ociManifest
+	if err := json.Unmarshal(manResp.Body, &man); err != nil {
+		return "", fmt.Errorf("parse GHCR testing manifest: %w", err)
+	}
+	ver := man.Annotations[ociVersionAnnotation]
+	if ver == "" {
+		return "", fmt.Errorf("missing %s annotation in %s", ociVersionAnnotation, manifestURL)
+	}
+	tag := "v" + ver
+	if !tagRE.MatchString(tag) {
+		return "", fmt.Errorf("invalid testing version %q from %s", ver, manifestURL)
+	}
+	return tag, nil
 }
 
 func stageDefs(root, relDir, dst, feedURL string) error {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
-	for _, src := range []string{filepath.Join(root, "usr/lib", relDir), filepath.Join(root, "etc", relDir)} {
+	for _, src := range sourceDirs(root, relDir) {
 		entries, err := os.ReadDir(src)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -210,6 +284,13 @@ func stageDefs(root, relDir, dst, feedURL string) error {
 		}
 	}
 	return nil
+}
+
+func sourceDirs(root, relDir string) []string {
+	if root == "" {
+		root = "/"
+	}
+	return []string{filepath.Join(root, "usr/lib", relDir), filepath.Join(root, "etc", relDir)}
 }
 
 func copyDropIns(src, dst string) error {

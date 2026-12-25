@@ -13,6 +13,7 @@ import (
 
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/bootdeadline"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/bootorigin"
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/channel"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/diskless"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/etcmodes"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/etcvendor"
@@ -35,8 +36,9 @@ type command func(h *sys.Host, args []string) int
 // their commands (systemctl, journalctl, depmod, gpgv...) inherited;
 // kured-flag runs bluefin-update-pending.
 var cLocale = map[string]bool{
-	"boot-deadline": true, "boot-origin": true, "diskless-update-check": true,
-	"firstboot-credentials": true, "hostname": true, "reboot-lock": true,
+	"boot-deadline": true, "boot-origin": true, "channel": true,
+	"diskless-update-check": true, "firstboot-credentials": true,
+	"hostname": true, "reboot-lock": true, "sysupdate": true,
 	"sysext-fetch": true, "sysext-modules": true, "update-pending": true,
 	"update-status": true, "update-testing": true, "kured-flag": true,
 }
@@ -62,9 +64,11 @@ var helpers = map[string]command{
 // units are run by unit files as /usr/bin/bluefin-host <name>.
 var units = map[string]command{
 	"boot-is-good":      fleetlock.ReleaseCondition,
+	"channel":           channel.Main,
 	"kube-interlock":    kube.Interlock,
 	"kured-flag":        updatepending.KuredFlag,
 	"mask-uki-transfer": diskless.MaskUKITransfer,
+	"sysupdate":         updatetesting.Sysupdate,
 	"update-testing":    updatetesting.Main,
 }
 

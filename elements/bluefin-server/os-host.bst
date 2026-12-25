@@ -15,7 +15,8 @@ description: |
     bluefin-repair-etc-modes, bluefin-migrate-etc-vendor;
   - bluefin-sysext-modules, which module sysexts' load units run.
   Unit drop-ins call `bluefin-host kube-interlock`, `kured-flag`,
-  `mask-uki-transfer` and `boot-is-good` directly; operators can run
+  `mask-uki-transfer`, `boot-is-good` and `sysupdate` directly; operators can
+  run `bluefin-host channel [stable|testing]` to switch update channels or
   `bluefin-host update-testing [v<ver>]` for a one-off testing pre-release.
 
   Runtime tools it runs (os-base.bst): systemctl, journalctl, bootctl,

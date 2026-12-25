@@ -43,17 +43,34 @@ func setupRoot(t *testing.T) string {
 	return root
 }
 
-func TestResolvesNewestPrereleaseAndPreservesFeatures(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode([]ghRelease{
-			{TagName: "v26.12.9999", Draft: true, Prerelease: true},
-			{TagName: "v26.12.5000", Draft: false, Prerelease: false},
-			{TagName: "bad-tag", Draft: false, Prerelease: true},
-			{TagName: "v26.12.4900", Draft: false, Prerelease: true},
-			{TagName: "v26.12.4955", Draft: false, Prerelease: true},
-		})
+func mockGHCR(t *testing.T, token, version string) (*httptest.Server, *httptest.Server) {
+	t.Helper()
+	tokSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(ghcrToken{Token: token})
 	}))
-	defer srv.Close()
+	t.Cleanup(tokSrv.Close)
+
+	manSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if got := r.Header.Get("Accept"); got != "application/vnd.oci.image.manifest.v1+json" {
+			w.WriteHeader(http.StatusNotAcceptable)
+			return
+		}
+		ann := map[string]string{}
+		if version != "" {
+			ann[ociVersionAnnotation] = version
+		}
+		_ = json.NewEncoder(w).Encode(ociManifest{Annotations: ann})
+	}))
+	t.Cleanup(manSrv.Close)
+	return tokSrv, manSrv
+}
+
+func TestResolvesGHCRTestingAndPreservesFeatures(t *testing.T) {
+	tokSrv, manSrv := mockGHCR(t, "test-token", "26.12.4955")
 
 	root := setupRoot(t)
 	boot := t.TempDir()
@@ -74,17 +91,13 @@ func TestResolvesNewestPrereleaseAndPreservesFeatures(t *testing.T) {
 	var calls [][]string
 	var seenTransfer, seenFeature, seenDropIn, seenK0s string
 	h := hosttest.New(map[string]string{
-		"BLUEFIN_ROOT":          root,
-		"BLUEFIN_BOOT_PATH":     boot,
-		"BLUEFIN_RELEASES_API":  srv.URL,
-		"BLUEFIN_DOWNLOAD_BASE": "https://dl.example/releases/download",
+		"BLUEFIN_ROOT":              root,
+		"BLUEFIN_CHANNEL_FILE":      filepath.Join(root, "no-channel"),
+		"BLUEFIN_BOOT_PATH":         boot,
+		"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
+		"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
+		"BLUEFIN_DOWNLOAD_BASE":     "https://dl.example/releases/download",
 	}, func(argv []string) (string, int) {
-		if argv[0] == "systemd-analyze" && len(argv) == 5 && argv[1] == "compare-versions" {
-			if argv[2] > argv[4] {
-				return "", 0
-			}
-			return "", 1
-		}
 		if argv[0] == "systemd-sysupdate" {
 			calls = append(calls, argv)
 			defs := strings.TrimPrefix(argv[1], "--definitions=")
@@ -120,9 +133,124 @@ func TestResolvesNewestPrereleaseAndPreservesFeatures(t *testing.T) {
 	if !strings.Contains(seenK0s, wantURL) {
 		t.Fatalf("unexpected k0s transfer: %q", seenK0s)
 	}
-	if !strings.Contains(h.Out.String(), "v26.12.4955") {
-		t.Fatalf("expected tag in output, got %q", h.Out.String())
+	if !strings.Contains(h.Out.String(), "v26.12.4955") || !strings.Contains(h.Out.String(), "bluefin-host channel testing") {
+		t.Fatalf("unexpected output: %q", h.Out.String())
 	}
+}
+
+func TestGHCRErrors(t *testing.T) {
+	emptyTok, manOK := mockGHCR(t, "", "26.12.4955")
+	badVerTok, badVerMan := mockGHCR(t, "tok", "not valid!")
+	missVerTok, missVerMan := mockGHCR(t, "tok", "")
+
+	for _, tc := range []struct {
+		name   string
+		tokURL string
+		manURL string
+		want   string
+	}{
+		{"empty token", emptyTok.URL, manOK.URL, "empty GHCR token"},
+		{"missing version", missVerTok.URL, missVerMan.URL, "missing org.opencontainers.image.version"},
+		{"invalid version", badVerTok.URL, badVerMan.URL, "invalid testing version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := hosttest.New(map[string]string{
+				"BLUEFIN_GHCR_TOKEN_URL":    tc.tokURL,
+				"BLUEFIN_GHCR_MANIFEST_URL": tc.manURL,
+			}, nil)
+			if _, err := latestTesting(h.Host); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got err=%v want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSysupdateDispatchesByChannel(t *testing.T) {
+	tokSrv, manSrv := mockGHCR(t, "tok", "26.12.5000")
+	root := setupRoot(t)
+	// Component state files exist; Sysupdate on testing must stay host-only.
+	for _, p := range []string{"var/lib/k0s/k0s.raw", "var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw"} {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chFile := filepath.Join(root, "etc/bluefin/channel")
+
+	t.Run("stable default", func(t *testing.T) {
+		var calls [][]string
+		h := hosttest.New(map[string]string{
+			"BLUEFIN_ROOT":              root,
+			"BLUEFIN_CHANNEL_FILE":      chFile,
+			"BLUEFIN_GHCR_TOKEN_URL":    "http://127.0.0.1:0/unused",
+			"BLUEFIN_GHCR_MANIFEST_URL": "http://127.0.0.1:0/unused",
+		}, func(argv []string) (string, int) {
+			calls = append(calls, argv)
+			return "", 0
+		})
+		if code := Sysupdate(h.Host, nil); code != 0 {
+			t.Fatalf("exit %d stderr=%q", code, h.Err.String())
+		}
+		if len(calls) != 1 || strings.Join(calls[0], " ") != "systemd-sysupdate update" {
+			t.Fatalf("unexpected calls: %v", calls)
+		}
+	})
+
+	t.Run("testing host-only", func(t *testing.T) {
+		if err := os.MkdirAll(filepath.Dir(chFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(chFile, []byte("testing\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var calls [][]string
+		var seenTransfer string
+		h := hosttest.New(map[string]string{
+			"BLUEFIN_ROOT":              root,
+			"BLUEFIN_CHANNEL_FILE":      chFile,
+			"BLUEFIN_GHCR_TOKEN_URL":    tokSrv.URL,
+			"BLUEFIN_GHCR_MANIFEST_URL": manSrv.URL,
+			"BLUEFIN_DOWNLOAD_BASE":     "https://dl.example/releases/download",
+		}, func(argv []string) (string, int) {
+			calls = append(calls, argv)
+			if argv[0] == "systemd-sysupdate" && len(argv) >= 2 && strings.HasPrefix(argv[1], "--definitions=") {
+				defs := strings.TrimPrefix(argv[1], "--definitions=")
+				if b, err := os.ReadFile(filepath.Join(defs, "30-zfs.transfer")); err == nil {
+					seenTransfer = string(b)
+				}
+			}
+			return "", 0
+		})
+		if code := Sysupdate(h.Host, nil); code != 0 {
+			t.Fatalf("exit %d stderr=%q", code, h.Err.String())
+		}
+		if len(calls) != 1 {
+			t.Fatalf("expected 1 host-only systemd-sysupdate call, got %v", calls)
+		}
+		if !strings.Contains(seenTransfer, "Path=https://dl.example/releases/download/v26.12.5000/") {
+			t.Fatalf("unexpected transfer: %q", seenTransfer)
+		}
+	})
+
+	t.Run("invalid channel", func(t *testing.T) {
+		if err := os.WriteFile(chFile, []byte("bogus\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		h := hosttest.New(map[string]string{"BLUEFIN_CHANNEL_FILE": chFile}, nil)
+		if code := Sysupdate(h.Host, nil); code != 1 {
+			t.Fatalf("expected exit 1, got %d", code)
+		}
+	})
+
+	t.Run("extra args", func(t *testing.T) {
+		h := hosttest.New(nil, nil)
+		if code := Sysupdate(h.Host, []string{"extra"}); code != 2 {
+			t.Fatalf("expected exit 2, got %d", code)
+		}
+	})
 }
 
 func TestExplicitTagValidationAndDisklessGuard(t *testing.T) {
@@ -136,9 +264,11 @@ func TestExplicitTagValidationAndDisklessGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := hosttest.New(map[string]string{
-		"BLUEFIN_ROOT":         root,
-		"BLUEFIN_BOOT_PATH":    boot,
-		"BLUEFIN_RELEASES_API": "http://127.0.0.1:0/unreachable",
+		"BLUEFIN_ROOT":              root,
+		"BLUEFIN_CHANNEL_FILE":      filepath.Join(root, "no-channel"),
+		"BLUEFIN_BOOT_PATH":         boot,
+		"BLUEFIN_GHCR_TOKEN_URL":    "http://127.0.0.1:0/unreachable",
+		"BLUEFIN_GHCR_MANIFEST_URL": "http://127.0.0.1:0/unreachable",
 	}, func(argv []string) (string, int) { return "", 0 })
 
 	if code := Main(h.Host, []string{"v1", "v2"}); code != 2 {
@@ -148,7 +278,7 @@ func TestExplicitTagValidationAndDisklessGuard(t *testing.T) {
 		t.Errorf("bad tag: exit %d", code)
 	}
 	if code := Main(h.Host, []string{"v26.12.4955"}); code != 0 {
-		t.Errorf("explicit valid tag should skip API: exit %d stderr=%q", code, h.Err.String())
+		t.Errorf("explicit valid tag should skip GHCR: exit %d stderr=%q", code, h.Err.String())
 	}
 
 	if err := os.MkdirAll(filepath.Join(root, "run/machines"), 0o755); err != nil {
@@ -221,8 +351,9 @@ func TestRespectsComponentMaskAndIgnoresBareDataDir(t *testing.T) {
 	}
 	calls := 0
 	h := hosttest.New(map[string]string{
-		"BLUEFIN_ROOT":      root,
-		"BLUEFIN_BOOT_PATH": boot,
+		"BLUEFIN_ROOT":         root,
+		"BLUEFIN_CHANNEL_FILE": filepath.Join(root, "no-channel"),
+		"BLUEFIN_BOOT_PATH":    boot,
 	}, func(argv []string) (string, int) {
 		if argv[0] == "systemd-sysupdate" {
 			calls++
@@ -247,13 +378,31 @@ func TestAcceptsMainlineOnlyUKI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(linux, "bluefin-server_mainline-26.12.4955+3-0.efi"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	chFile := filepath.Join(root, "etc/bluefin/channel")
+	if err := os.MkdirAll(filepath.Dir(chFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(chFile, []byte("testing\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	h := hosttest.New(map[string]string{
-		"BLUEFIN_ROOT":      root,
-		"BLUEFIN_BOOT_PATH": boot,
+		"BLUEFIN_ROOT":         root,
+		"BLUEFIN_CHANNEL_FILE": chFile,
+		"BLUEFIN_BOOT_PATH":    boot,
 	}, func(argv []string) (string, int) {
 		return "", 0
 	})
 	if code := Main(h.Host, []string{"v26.12.4955"}); code != 0 {
 		t.Fatalf("exit %d stderr=%q", code, h.Err.String())
+	}
+	if strings.Contains(h.Out.String(), "resumes stable") {
+		t.Fatalf("testing channel should not claim it resumes stable: %q", h.Out.String())
+	}
+}
+
+func TestSourceDirsAbsoluteWhenRootEmpty(t *testing.T) {
+	got := sourceDirs("", "sysupdate.d")
+	if len(got) != 2 || got[0] != "/usr/lib/sysupdate.d" || got[1] != "/etc/sysupdate.d" {
+		t.Fatalf("sourceDirs empty root: %v", got)
 	}
 }

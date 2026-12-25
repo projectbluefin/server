@@ -138,9 +138,56 @@ def test_kured_flag_is_set_only_when_an_update_is_pending() -> None:
     for dropin in (UNITS / "systemd-sysupdate.service.d").iterdir():
         keys = {key for section in ini(dropin).values() for key in section}
         assert "ExecStartPost" not in keys, dropin
-        # The timer runs FSDK's `systemd-sysupdate update`, which also fetches
-        # every enabled feature (zfs, kubestellar, kubeadm) in lock-step.
-        assert "ExecStart" not in keys, dropin
+        if dropin.name == "15-channel.conf":
+            assert values(dropin, "ExecStart") == ["", "/usr/bin/bluefin-host sysupdate"]
+        else:
+            # Only 15-channel.conf overrides ExecStart; it dispatches to plain
+            # `systemd-sysupdate update` on stable or GHCR-resolved testing.
+            assert "ExecStart" not in keys, dropin
+
+
+def test_sysupdate_dispatches_plain_on_stable_and_rejects_invalid_channel(tmp_path: Path, host_bin: Path) -> None:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "calls.log"
+    fake = bindir / "systemd-sysupdate"
+    fake.write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n', encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    ch_file = tmp_path / "channel"
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", BLUEFIN_CHANNEL_FILE=str(ch_file))
+
+    res = subprocess.run([str(host_bin / "bluefin-host"), "sysupdate"], capture_output=True, text=True, env=env)
+    assert res.returncode == 0, res.stderr
+    assert log.read_text(encoding="utf-8").splitlines() == ["update"]
+
+    ch_file.write_text("stable\n", encoding="utf-8")
+    res = subprocess.run([str(host_bin / "bluefin-host"), "sysupdate"], capture_output=True, text=True, env=env)
+    assert res.returncode == 0, res.stderr
+    assert log.read_text(encoding="utf-8").splitlines() == ["update", "update"]
+
+    ch_file.write_text("invalid\n", encoding="utf-8")
+    res = subprocess.run([str(host_bin / "bluefin-host"), "sysupdate"], capture_output=True, text=True, env=env)
+    assert res.returncode == 1
+    assert "invalid update channel" in res.stderr
+
+
+def test_channel_command_gets_and_sets_channel(tmp_path: Path, host_bin: Path) -> None:
+    ch_file = tmp_path / "etc" / "bluefin" / "channel"
+    env = dict(os.environ, BLUEFIN_ROOT=str(tmp_path), BLUEFIN_CHANNEL_FILE=str(ch_file), BLUEFIN_SYSTEMCTL="true")
+
+    res = subprocess.run([str(host_bin / "bluefin-host"), "channel"], capture_output=True, text=True, env=env)
+    assert res.returncode == 0 and res.stdout == "stable\n"
+
+    res = subprocess.run([str(host_bin / "bluefin-host"), "channel", "testing"], capture_output=True, text=True, env=env)
+    assert res.returncode == 0, res.stderr
+    assert ch_file.read_text(encoding="utf-8") == "testing\n"
+
+    res = subprocess.run([str(host_bin / "bluefin-host"), "channel"], capture_output=True, text=True, env=env)
+    assert res.returncode == 0 and res.stdout == "testing\n"
+
+    res = subprocess.run([str(host_bin / "bluefin-host"), "channel", "stable"], capture_output=True, text=True, env=env)
+    assert res.returncode == 0, res.stderr
+    assert not ch_file.exists()
 
 
 def test_reboot_is_held_by_the_operator_lock_files() -> None:
