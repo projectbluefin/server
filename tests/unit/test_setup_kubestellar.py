@@ -19,7 +19,8 @@ def test_bluefin_kubestellar_launcher_script_exists_and_sets_contract() -> None:
 def test_justfile_setup_kubestellar_calls_launcher() -> None:
     justfile = JUSTFILE.read_text(encoding="utf-8")
     assert "setup-kubestellar" in justfile
-    assert "bluefin-kubestellar" in justfile or "kc-agent" in justfile
+    assert "exec ./files/bin/bluefin-kubestellar" in justfile
+    assert "brew tap kubestellar/tap" not in justfile
 
 
 def test_bluefin_kubestellar_supports_ssh_tunnel() -> None:
@@ -32,7 +33,7 @@ def test_bluefin_kubestellar_supports_ssh_tunnel() -> None:
 
 def test_kc_agent_is_installed_from_the_upstream_tap() -> None:
     # kubestellar/tap owns the kc-agent formula; this repo ships no Formula/ copy.
-    for text in (SCRIPT.read_text(encoding="utf-8"), JUSTFILE.read_text(encoding="utf-8")):
-        assert "brew tap kubestellar/tap" in text
-        assert "brew install kc-agent" in text
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "brew tap kubestellar/tap" in text
+    assert "brew install kc-agent" in text
     assert not (ROOT / "Formula").exists()

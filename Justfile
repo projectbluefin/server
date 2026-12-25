@@ -378,16 +378,4 @@ export-netbird-sysext: build-netbird-sysext
 # Set up KubeStellar kc-agent for the user in ONE command.
 [group('test')]
 setup-kubestellar ORIGIN="http://localhost:8080,http://127.0.0.1:8080":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -x "files/bin/bluefin-kubestellar" ]; then
-      exec ./files/bin/bluefin-kubestellar start --origin "{{ORIGIN}}"
-    else
-      if ! command -v kc-agent >/dev/null 2>&1; then
-        echo "==> Installing kc-agent from kubestellar/tap..."
-        brew tap kubestellar/tap
-        brew install kc-agent
-      fi
-      export KAGENTI_CONTROLLER_URL="none"
-      kc-agent -kubeconfig "${KUBECONFIG:-$HOME/.kube/config}" -allowed-origins "{{ORIGIN}}" &
-    fi
+    exec ./files/bin/bluefin-kubestellar start --origin "{{ORIGIN}}"
