@@ -54,7 +54,7 @@ On diskless nodes, the journal lives in RAM and is lost on reboot unless you eit
 
 ## Opt into the testing branch
 
-Every merge to `main` publishes a signed GitHub Pre-release (`v<ver>`) and OCI artifact (`ghcr.io/projectbluefin/bluefin-server:testing`). Use `testing` to validate fixes before the weekly Tuesday `stable` promotion.
+Use `testing` to validate fixes before the weekly Tuesday `stable` promotion. `testing` updates every time a new change goes into Bluefin. 
 
 ### Installed nodes (disk install)
 
