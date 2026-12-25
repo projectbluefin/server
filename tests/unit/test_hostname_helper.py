@@ -1,4 +1,4 @@
-"""Executed coverage for bluefin-hostname (bluefin-host): a node without a
+"""Executed coverage for bluefin-hostname (bluefinctl): a node without a
 static hostname gets a provisioned or a bluefin-<machine-id[:8]> one; a set
 name is kept; an invalid one fails without anything being written (#82)."""
 

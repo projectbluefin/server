@@ -6,7 +6,7 @@ join tokens. One static Go binary in the homelab sysext
 come from `HOMELAB_ROLE` in `/etc/bluefin/homelab.conf`; every unit is a
 no-op without that file or outside its role.
 
-The module also builds `bluefin-host` (`cmd/bluefin-host`, `internal/host/`),
+The module also builds `bluefinctl` (`cmd/bluefinctl`, `internal/host/`),
 the base OS's runtime helpers, into `/usr` (`bluefin-server/os-host.bst`; see
 `docs/skills/ddi-installer-build.md`).
 

@@ -1,5 +1,5 @@
 """Executed coverage for bluefin-update-status and bluefin-update-status-migrate
-(bluefin-host).
+(bluefinctl).
 
 systemctl, journalctl, agetty and systemd-analyze are stubs on PATH. The
 systemctl stub answers for systemd-sysupdate.service from SU_* variables, the
@@ -77,6 +77,7 @@ class Status:
             BLUEFIN_MOTD_FILE=str(self.motd),
             **env,
         )
+        full.setdefault("BLUEFIN_CHANNEL_FILE", str(self.state.parent / "channel"))
         for var in ("STATE_DIRECTORY", "BLUEFIN_SYSTEMCTL", "BLUEFIN_JOURNALCTL", "BLUEFIN_AGETTY"):
             if var not in env:
                 full.pop(var, None)
@@ -216,6 +217,20 @@ def test_control_characters_in_an_error_never_reach_the_banner(status: Status) -
     text = status.issue.read_text(encoding="utf-8")
     assert "\x1b" not in text
     assert "Last update check FAILED 2023-11-14 22:13 UTC: boom[2J" in text.splitlines()
+
+
+def test_testing_channel_and_invalid_channel_banner(tmp_path: Path, host_bin: Path) -> None:
+    st = Status(tmp_path, host_bin)
+    ch = tmp_path / "channel"
+    ch.write_text("testing\n", encoding="utf-8")
+    st(BLUEFIN_CHANNEL_FILE=str(ch))
+    assert st.issue_lines()[0] == "Bluefin Server 1.0 (testing), automatic updates on"
+
+    ch.write_text("nightly\n", encoding="utf-8")
+    st(BLUEFIN_CHANNEL_FILE=str(ch))
+    lines = st.issue_lines()
+    assert lines[0] == "Bluefin Server 1.0, automatic updates on"
+    assert any(line.startswith('Updates misconfigured: invalid update channel "nightly"') for line in lines)
 
 
 MIGRATE_SYSTEMCTL = """#!/usr/bin/env bash

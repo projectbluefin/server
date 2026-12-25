@@ -1,4 +1,4 @@
-// Package hosttest fakes the host for the bluefin-host packages' tests: a
+// Package hosttest fakes the host for the bluefinctl packages' tests: a
 // Runner that records every command and answers from a handler, captured
 // stdout and stderr, and a fixed environment.
 package hosttest

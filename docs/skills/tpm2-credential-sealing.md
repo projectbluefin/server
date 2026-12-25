@@ -21,7 +21,7 @@ Operator instructions (node access, SSH, hostname/mDNS, `systemd-creds encrypt`)
 
 - `elements/bluefin-server/os-creds-prov.bst`: credential wiring for `ssh.authorized_keys.*`, `ssh.listen`, `passwd.hashed-password.*` (including `passwd.hashed-password.root`), `sysusers.extra`, `tmpfiles.extra`, `firstboot.hostname`, and `systemd-network-generator` drop-ins (`network.conf.*`, `network.link.*`, `network.netdev.*`, `network.network.*`, e.g. `network.network.10-static` → `/run/systemd/network/10-static.network`).
 - `elements/bluefin-server/os-sshd-config.bst` / `os-sshd-preset.bst`: installs OpenSSH disabled by default with `UsePAM yes` (required so locked accounts accept key-based SSH).
-- `bluefin-host firstboot-credentials` and `bluefin-host hostname`: Go helpers in `files/homelab/cluster/internal/host/`.
+- `bluefinctl firstboot-credentials` and `bluefinctl hostname`: Go helpers in `files/homelab/cluster/internal/host/`.
 - `bluefin-root-password-prompt`: prompts on `tty1` when root is locked and no credential/Ignition override is supplied.
 - Default hostname derivation: `bluefin-<machine-id>` announced over mDNS via `systemd-resolved`.
 

@@ -1,6 +1,6 @@
 """Base-OS facts that several features' tests rely on, asserted here once.
 
-bluefin-host (os-host.bst) runs the helpers of the update path, first boot
+bluefinctl (os-host.bst) runs the helpers of the update path, first boot
 and the module sysexts; os-k0s-first-boot.bst installs files/os/systemd/system,
 where the units that run them live. Presets keep every opt-in feature off
 (AGENTS.md, hard rule 4).
@@ -32,7 +32,7 @@ def host_install() -> str:
 @pytest.mark.parametrize(
     "dependency",
     [
-        # bluefin-host and its /usr/libexec/bluefin-* links.
+        # bluefinctl and its /usr/libexec/bluefin-* links.
         "bluefin-server/os-host.bst",
         # files/os/systemd/system: the units of the update path, k0s and the
         # NVIDIA Container Toolkit.
@@ -43,9 +43,9 @@ def test_the_os_stack_includes(dependency: str) -> None:
     assert dependency in element("os-stack.bst")["depends"]
 
 
-def test_helpers_are_links_to_the_cluster_modules_bluefin_host() -> None:
+def test_helpers_are_links_to_the_cluster_modules_bluefinctl() -> None:
     assert element("os-host.bst")["sources"] == [{"kind": "local", "path": "files/homelab/cluster"}]
-    assert 'ln -s ../bin/bluefin-host "%{install-root}/usr/libexec/bluefin-${helper}"' in host_install()
+    assert 'ln -s ../bin/bluefinctl "%{install-root}/usr/libexec/bluefin-${helper}"' in host_install()
 
 
 # HOST_HELPERS: the names conftest's host_bin links for the tests that run them.

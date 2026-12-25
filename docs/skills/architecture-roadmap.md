@@ -31,7 +31,7 @@ For reference, so future planning does not redo them:
 - Booty HTTP boot: per-MAC serving of the UKI, DDI, `SHA256SUMS(.gpg)`, and per-host `bluefin-node.ign`, verified end to end in QEMU with Secure Boot; merged upstream in [jeefy/booty#39](https://github.com/jeefy/booty/pull/39).
 - 14 opt-in sysexts (12 image-locked, 2 independent) ship outside base `/usr` and update in lock-step (`host`) or independently (`component:k0s`, `component:nvidia-container-toolkit`); rollback keeps the matching image-locked sysexts.
 - Automatic updates on installed nodes (preset-enabled `systemd-sysupdate.timer` and `systemd-sysupdate-reboot.timer`), operator reboot lock files and a kured interlock for Kubernetes nodes (from #182), a boot health gate (`systemd-boot-check-no-failures.service`) whose deadline reboots an unhealthy counted boot back to the previous image (`bluefin-boot-deadline.timer`), and a signed update signal for diskless nodes that are not pinned to a versioned image (`bluefin-diskless-update-check`); see [ddi-installer.md](ddi-installer.md) "Updates".
-- Cluster-wide reboot lock for non-Kubernetes fleets: a FleetLock client (`bluefin-reboot-lock`, compiled into Go `bluefin-host`, no daemon) takes a slot from a configured FleetLock server before the nightly and boot-deadline reboots and releases it after a good boot; see [`docs/updates.md`](../updates.md).
+- Cluster-wide reboot lock for non-Kubernetes fleets: a FleetLock client (`bluefin-reboot-lock`, compiled into Go `bluefinctl`, no daemon) takes a slot from a configured FleetLock server before the nightly and boot-deadline reboots and releases it after a good boot; see [`docs/updates.md`](../updates.md).
 
 ## Planned work
 

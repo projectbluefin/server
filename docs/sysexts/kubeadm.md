@@ -56,7 +56,7 @@ The base kernel includes Cilium and Kubernetes networking options (VXLAN, GENEVE
 
 ## Automatic Reboots (`kured`)
 
-When `kubelet.service` is active, `bluefin-host kube-interlock` holds `systemd-sysupdate-reboot.service` and writes `/run/reboot-required` so `kured` drains and reboots the node safely. See [Updates and Verification](../updates.md#reboot-holds-and-coordination).
+When `kubelet.service` is active, `bluefinctl kube-interlock` holds `systemd-sysupdate-reboot.service` and writes `/run/reboot-required` so `kured` drains and reboots the node safely. See [Updates and Verification](../updates.md#reboot-holds-and-coordination).
 
 ## Related Pages
 
