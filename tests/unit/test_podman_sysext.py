@@ -1,5 +1,6 @@
 """Contract for Quadlet and rootless user units in the Podman sysext."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -247,4 +248,15 @@ def test_podman_wrapper_handles_unset_home_and_remote_mode(tmp_path: Path):
     # Subcommand -r (e.g. rm -r) must NOT be mistaken for remote mode.
     out = run_wrapper(["rm", "-r", "demo"], {})
     assert "ARGV=--module /usr/lib/bluefin/podman/containers.conf rm -r demo\n" in out
+
+
+def test_podman_sysext_ships_policy_json():
+    # Without /usr/share/containers/policy.json, rootless podman import/pull
+    # fails out of the box with "no policy.json file found".
+    policy_path = PODMAN_FILES / "policy.json"
+    data = json.loads(policy_path.read_text(encoding="utf-8"))
+    assert isinstance(data.get("default"), list) and data["default"]
+    assert "install -D -m0644 sysext-src/policy.json sysext/usr/share/containers/policy.json" in SYSEXT_BST.read_text(
+        encoding="utf-8"
+    )
 

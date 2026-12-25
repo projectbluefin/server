@@ -17,7 +17,7 @@ Operator usage (templates, mDNS join, add-on UIs, CA trust) lives in [`docs/syse
 
 ## Elements and Templates
 
-- Templates (`homelab/homelab-templates.bst`): `homelab-{,k0s-}{control-plane,node}.{bu,ign}`. Recompile with `just homelab-templates` and check with `just homelab-templates CHECK=1`.
+- Templates (`homelab/homelab-templates.bst`): `homelab-{,k0s-}{control-plane,node}.{bu,ign}`. Recompile with `just homelab-templates` and check with `just homelab-templates CHECK=1`. Note: `homelab-k0s-{control-plane,node}` templates are **experimental** (no multi-node k0s E2E in CI yet; `dogfood-k0s.sh` tests `--single` only).
 - Sysexts: `homelab-sysext.bst` (`bluefin-cluster` Go binary + base manifests), `argo-workflows-sysext.bst`, `mcp-sysext.bst`, `kubestellar-sysext.bst`.
 - Manifest rendering: `scripts/render-homelab-manifests.py` renders `files/homelab/manifests/` and `files/homelab/addons/` (`just render-homelab-manifests`).
 

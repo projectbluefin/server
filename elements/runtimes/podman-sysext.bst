@@ -52,4 +52,5 @@ config:
       "$lib/systemd/user/"
     install -m0755 sysext-src/podman-user-generator "$lib/systemd/user-generators/podman-user-generator"
     install -D -m0644 sysext-src/80-bluefin-podman.preset "$lib/systemd/user-preset/80-bluefin-podman.preset"
+    install -D -m0644 sysext-src/policy.json sysext/usr/share/containers/policy.json
   - "%{sysext-pack}"

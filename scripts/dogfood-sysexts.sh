@@ -40,6 +40,22 @@ for s in "${sysexts[@]}"; do
     [ -f "${src}" ] || { echo "ERROR: missing ${src}" >&2; exit 1; }
     ln -sf "${src}" "${state}/serve/${s}_${ver}.raw.zst"
 done
+# Minimal rootfs tar (usr/lib/lib64/bin layout) so rootless podman and docker
+# execute a real container offline by bind-mounting the host /usr read-only.
+python3 - "${state}/serve/empty-rootfs.tar" <<'PY'
+import sys, tarfile
+with tarfile.open(sys.argv[1], "w") as tf:
+    for d in ("usr", "tmp", "etc"):
+        info = tarfile.TarInfo(d)
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o755
+        tf.addfile(info)
+    for link, target in (("lib", "usr/lib"), ("lib64", "usr/lib64"), ("bin", "usr/bin")):
+        info = tarfile.TarInfo(link)
+        info.type = tarfile.SYMTYPE
+        info.linkname = target
+        tf.addfile(info)
+PY
 
 cat > "${state}/creds/sysusers.extra" <<'EOF'
 u bluefin 1000 "Dogfood user" /var/home/bluefin /bin/bash
@@ -104,7 +120,15 @@ q_out="\$(QUADLET_UNIT_DIRS="\${qdir}" /usr/lib/systemd/user-generators/podman-u
 q_exec="\$(printf '%s\n' "\${q_out}" | grep -c '^ExecStart=/usr/lib/bluefin/podman/podman ' || true)"
 rm -rf "\${qdir}"
 pm_rootful="\$(test -e /run/podman/podman.sock && echo present || echo absent)"
-echo "PROBE podman=ver:\${pm_ver:+ok} sock:\${pm_sock} rootless:\${pm_rootless} quadlet:\${q_exec} rootful:\${pm_rootful}"
+curl -sSf "http://10.0.2.2:\${port}/empty-rootfs.tar" -o /tmp/empty-rootfs.tar
+chmod 644 /tmp/empty-rootfs.tar
+pm_run=fail
+if su -s /bin/bash bluefin -c 'HOME=/var/home/bluefin XDG_RUNTIME_DIR=/run/user/1000 CONTAINER_HOST=unix:///run/user/1000/bluefin-podman/api.sock /usr/lib/bluefin/podman/podman import /tmp/empty-rootfs.tar localhost/dogfood-empty:latest && HOME=/var/home/bluefin XDG_RUNTIME_DIR=/run/user/1000 CONTAINER_HOST=unix:///run/user/1000/bluefin-podman/api.sock /usr/lib/bluefin/podman/podman run --rm -v /usr:/usr:ro localhost/dogfood-empty:latest /usr/bin/true' > /tmp/podman-run.log 2>&1; then
+    pm_run=ok
+else
+    sed 's/^/PROBE-LOG podman-run: /' /tmp/podman-run.log | tail -n 15
+fi
+echo "PROBE podman=ver:\${pm_ver:+ok} sock:\${pm_sock} rootless:\${pm_rootless} quadlet:\${q_exec} rootful:\${pm_rootful} run:\${pm_run}"
 
 # 6. Rootless Docker daemon on user socket (no rootful /run/docker.sock).
 dk_ver="\$(/usr/lib/bluefin/docker/bin/docker --version 2>/dev/null | head -n1)"
@@ -117,11 +141,19 @@ done
 [ "\${dk_active}" = active ] || journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=bluefin-docker.service | tail -n 40 | sed 's/^/PROBE-LOG docker: /'
 dk_srv="\$(su -s /bin/bash bluefin -c 'DOCKER_HOST=unix:///run/user/1000/bluefin-docker/api.sock /usr/lib/bluefin/docker/bin/docker version --format "{{.Server.Version}}"' 2>/dev/null || true)"
 dk_rootful="\$(test -e /run/docker.sock && echo present || echo absent)"
-echo "PROBE docker=ver:\${dk_ver:+ok} active:\${dk_active} server:\${dk_srv:+ok} rootful:\${dk_rootful}"
+dk_run=fail
+if su -s /bin/bash bluefin -c 'DOCKER_HOST=unix:///run/user/1000/bluefin-docker/api.sock /usr/lib/bluefin/docker/bin/docker import /tmp/empty-rootfs.tar dogfood-empty:latest >/dev/null 2>&1 && DOCKER_HOST=unix:///run/user/1000/bluefin-docker/api.sock /usr/lib/bluefin/docker/bin/docker run --rm -v /usr:/usr:ro dogfood-empty:latest /usr/bin/true' > /tmp/docker-run.log 2>&1; then
+    dk_run=ok
+else
+    sed 's/^/PROBE-LOG docker-run: /' /tmp/docker-run.log | tail -n 15
+fi
+rm -f /tmp/empty-rootfs.tar /tmp/podman-run.log /tmp/docker-run.log
+echo "PROBE docker=ver:\${dk_ver:+ok} active:\${dk_active} server:\${dk_srv:+ok} rootful:\${dk_rootful} run:\${dk_run}"
 
-# 7. nspawn-org CLI.
+# 7. nspawn-org CLI (--version and --help).
 ns_ver="\$(nspawn --version 2>/dev/null | head -n1)"
-echo "PROBE nspawn=\${ns_ver:+ok}"
+ns_help="\$(nspawn --help >/dev/null 2>&1 && echo ok || echo fail)"
+echo "PROBE nspawn=\${ns_ver:+ok} help:\${ns_help}"
 
 # 8. Tailscale daemon offline RPC check (NeedsLogin/NoState).
 ts_ver="\$(tailscale version 2>/dev/null | head -n1)"
@@ -169,9 +201,9 @@ check 'PROBE homebrew=rc:0 ver:Homebrew '
 check 'PROBE sysexts-merged=fetch:1 count:5/5'
 check 'PROBE vpn-presets=tailscale:disabled netbird:disabled'
 check 'PROBE oci-prepare=rc:0 subuid:[1-9][0-9]* subgid:[1-9][0-9]* linger:yes user:active'
-check 'PROBE podman=ver:ok sock:active rootless:true quadlet:[1-9][0-9]* rootful:absent'
-check 'PROBE docker=ver:ok active:active server:ok rootful:absent'
-check 'PROBE nspawn=ok'
+check 'PROBE podman=ver:ok sock:active rootless:true quadlet:[1-9][0-9]* rootful:absent run:ok'
+check 'PROBE docker=ver:ok active:active server:ok rootful:absent run:ok'
+check 'PROBE nspawn=ok help:ok'
 check 'PROBE tailscale=ver:ok active:active state:(NeedsLogin|NoState)'
 check 'PROBE netbird=ver:ok active:active rpc:ok'
 check 'PROBE unmerge=left:0'

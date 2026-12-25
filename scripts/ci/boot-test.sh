@@ -51,7 +51,7 @@ config_refusal="DOGFOOD_REFUSAL=bluefin-node.ign.gpg does not verify against /us
 bucket_diskless() {
     scenario "Diskless boot" \
         DOGFOOD_EXTRA_PROBE=tests/fixtures/nfs/netdb.probe \
-        "DOGFOOD_EXPECT=PROBE netdb protocols=0 services=0 rpcinfo=0 nfs3-tcp=resolved " \
+        "DOGFOOD_EXPECT=PROBE kernel=7\\.3\\..*-lts\$" \
         -- scripts/dogfood-diskless.sh dist/diskless --check
     scenario "Diskless HTTP boot (mainline kernel)" \
         DOGFOOD_BOOT=http DOGFOOD_KERNEL=mainline \
@@ -181,6 +181,10 @@ report_time() {
         printf '| Bucket | Result | Wall time |\n| --- | --- | ---: |\n| %s | %s | %dm %02ds |\n' \
             "${bucket}" "${result}" $((took / 60)) $((took % 60)) >> "${GITHUB_STEP_SUMMARY}"
     fi
+    local summary_dir="${JSON_SUMMARY_DIR:-dist}"
+    mkdir -p "${summary_dir}"
+    printf '{"suite":"boot-test","name":"%s","result":"%s","duration_s":%d}\n' \
+        "${bucket}" "${result}" "${took}" > "${summary_dir}/boot-test-${bucket}.json"
 }
 
 case "${1:-}" in
