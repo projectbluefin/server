@@ -41,8 +41,8 @@ def publish_commands(job: dict) -> list[str]:
 
 
 def test_both_jobs_publish_through_the_script_only() -> None:
-    assert publish_commands(RELEASE) == ["verify", "taggable", "oci", "release"]
-    assert publish_commands(DRY_RUN) == ["verify", "oci", "release"]
+    assert publish_commands(RELEASE) == ["verify", "taggable", "oci", "release", "tag-channel"]
+    assert publish_commands(DRY_RUN) == ["verify", "oci", "release", "tag-channel"]
     for job in (RELEASE, DRY_RUN):
         runs = "\n".join(s.get("run", "") for s in job["steps"])
         assert "oras push" not in runs
@@ -63,10 +63,15 @@ def test_oras_is_pinned_identically_in_both_jobs() -> None:
 
 def test_build_and_dry_run_publish_to_testing_channel() -> None:
     for job in (RELEASE, DRY_RUN):
-        oci_runs = [s["run"] for s in job["steps"] if "publish-release.sh oci" in s.get("run", "")]
-        rel_runs = [s["run"] for s in job["steps"] if "publish-release.sh release" in s.get("run", "")]
-        assert oci_runs and "--channel testing" in oci_runs[0]
-        assert rel_runs and "--prerelease" in rel_runs[0]
+        run_steps = [s.get("run", "") for s in job["steps"]]
+        oci_idx = next(i for i, r in enumerate(run_steps) if "publish-release.sh oci" in r)
+        rel_idx = next(i for i, r in enumerate(run_steps) if "publish-release.sh release" in r)
+        tag_idx = next(i for i, r in enumerate(run_steps) if "publish-release.sh tag-channel" in r)
+        assert "--no-channel" in run_steps[oci_idx]
+        assert "--prerelease" in run_steps[rel_idx]
+        assert "testing" in run_steps[tag_idx]
+        # GitHub Release (and its git tag) must be published before the mutable :testing tag moves.
+        assert oci_idx < rel_idx < tag_idx
 
 
 def test_build_boot_test_and_dry_run_check_out_the_triggering_commit() -> None:
@@ -274,10 +279,10 @@ def test_release_and_dry_run_publish_the_size_report() -> None:
 
 
 def test_release_creates_the_github_release_last() -> None:
-    # A published release is never touched again, so every step that can fail
-    # (OCI push and its attestations) runs before the script publishes it; a
-    # retry re-pushes the same files to the registry and the script replaces
-    # the draft an earlier attempt left.
+    # A published release is never touched again, so OCI push and its
+    # attestations run before the script publishes it; the mutable :testing
+    # OCI channel tag moves only after the GitHub Release (and its git tag)
+    # exists so consumers never race a missing v<version> tag.
     order = step_names(RELEASE)
-    assert order[-1] == "Create GitHub Release"
+    assert order[-2:] == ["Create GitHub Release", "Move testing OCI channel tag"]
     assert order.index("Push OCI artifact") < order.index("Create GitHub Release")

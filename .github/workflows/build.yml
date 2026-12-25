@@ -797,7 +797,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" --channel testing
+          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" --no-channel
 
       # push-to-registry stores the signed attestation next to the artifact
       # as an OCI referrer, verifiable with gh attestation or cosign.
@@ -818,18 +818,23 @@ jobs:
           sbom-path: dist/diskless/bluefin-server_${{ env.VERSION }}.spdx.json
           push-to-registry: true
 
-      # Last: a published release is never touched again, so everything that
-      # can fail runs before it. The script creates the release as a draft,
-      # uploads the assets (retrying), checks them against the verified set and
-      # only then publishes it, so a failed run leaves no tag and no partial
-      # release: a re-run re-pushes the same files to the registry and replaces
-      # the draft.
+      # Create the GitHub Release (and its git tag) before advancing the
+      # mutable :testing OCI tag, so consumers pulling :testing always find
+      # the matching v<version> tag and release assets already published.
       - name: Create GitHub Release
         if: steps.taggable.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease
+
+      - name: Move testing OCI channel tag
+        if: steps.taggable.outputs.publish == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/publish-release.sh tag-channel "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" testing
 
   # Rehearses `release` on every pull request and merge group that builds, with the same
   # scripts/publish-release.sh commands: verifies the release set against the
@@ -887,7 +892,7 @@ jobs:
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
       - name: Push the OCI artifact to a local registry and pull it back
-        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --channel testing --plain-http --pull-back
+        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --no-channel --plain-http --pull-back
 
       # Pre-releases always pass --prerelease --latest=false, like `release`.
       - name: Render the GitHub Release
@@ -895,6 +900,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease --dry-run
+
+      - name: Move testing OCI channel tag on the local registry
+        run: bash scripts/publish-release.sh tag-channel "${VERSION}" localhost:5000/bluefin-server testing --plain-http
 
   # Nightly failures block nothing, so nobody sees them unless this says so:
   # one open "Nightly build failing" issue gets a comment per failed nightly
