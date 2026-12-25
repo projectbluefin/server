@@ -13,4 +13,5 @@ case "${nfs3}" in
     *) mount_tcp=resolved ;;
 esac
 echo "PROBE netdb protocols=${protocols} services=${services} rpcinfo=${rpcinfo} nfs3-tcp=${mount_tcp} link=$(readlink /etc/protocols),$(readlink /etc/services)"
+echo "PROBE base-units iscsid=$(systemctl is-active iscsid.socket 2>/dev/null || echo inactive) isnsd=$(systemctl is-enabled isnsd.service 2>/dev/null || echo absent) countme=$(systemctl is-enabled projectbluefin-countme.timer 2>/dev/null || echo absent)"
 printf '%s\n' "${nfs3}" | tail -n 4 | sed 's/^/PROBE-LOG nfs3: /'

@@ -119,3 +119,9 @@ jobs:
 
       - name: go test -race
         run: go test -race ./...
+
+      - name: go fuzz smoke
+        run: |
+          set -euo pipefail
+          go test -run=^$ -fuzz=FuzzParse -fuzztime=5s ./internal/conf
+          go test -run=^$ -fuzz=FuzzPullURL -fuzztime=5s ./internal/host/bootorigin

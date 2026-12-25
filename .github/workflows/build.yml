@@ -688,11 +688,19 @@ jobs:
         run: |
           set -euo pipefail
           trivy_out="${RUNNER_TEMP}/trivy.txt"
+          trivy_sarif="${RUNNER_TEMP}/trivy.sarif"
           podman run --rm --security-opt label=disable \
             -v "${RUNNER_TEMP}/unpacked-image:/scan:ro" \
             ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             rootfs --scanners vuln --severity CRITICAL,HIGH --skip-dirs '**/baseline' --format table --quiet /scan \
             > "${trivy_out}" 2>&1 || true
+          podman run --rm --security-opt label=disable \
+            -v "${RUNNER_TEMP}/unpacked-image:/scan:ro" \
+            -v "${RUNNER_TEMP}:/out" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            rootfs --scanners vuln --severity CRITICAL,HIGH --skip-dirs '**/baseline' --format sarif --output /out/trivy.sarif --quiet /scan \
+            || true
+          test -s "${trivy_sarif}" || rm -f "${trivy_sarif}"
           {
             echo ""
             echo "<details><summary>Advisory Trivy scan (CRITICAL/HIGH)</summary>"
@@ -702,6 +710,15 @@ jobs:
             echo '```'
             echo "</details>"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Trivy SARIF report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-sarif
+          path: ${{ runner.temp }}/trivy.sarif
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload the size report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
