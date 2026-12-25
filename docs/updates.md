@@ -96,5 +96,6 @@ To verify offline from another host, download `files/os/sysupdate-keys/import-pu
 ## Related Pages
 
 - [Boot and Install](boot-and-install.md) — slot layout and UKI architecture.
+- [Switching Kernels](switching-kernels.md) — opt into the mainline kernel or switch back to LTS.
 - [System Extensions](sysexts/index.md) — how image-locked sysexts follow OS updates and rollback.
 - [Secure Boot](secure-boot.md) — signing key inventory and rotation.
