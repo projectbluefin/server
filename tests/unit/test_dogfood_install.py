@@ -156,6 +156,11 @@ def test_a_sysext_list_with_one_bad_entry_is_refused(tmp_path: Path) -> None:
     assert "DOGFOOD_SYSEXT must list zfs and/or nvidia" in result.stderr
 
 
+def test_state_dir_uses_realpath_m() -> None:
+    # Standalone callers (e.g. dogfood-nvidia.sh outside GHA) may not have created dist/ yet.
+    assert 'state="$(realpath -m "${DOGFOOD_STATE:-dist/dogfood-install}")"' in TEXT
+
+
 def test_the_image_directory_is_required(tmp_path: Path) -> None:
     result = subprocess.run(
         ["bash", str(SCRIPT)],
