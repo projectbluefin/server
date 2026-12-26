@@ -6,10 +6,11 @@
 # moving to a new branch means adding a flavour, overlapping, then retiring
 # the old one, so a branch name never silently changes what a node runs.
 #
-# Per flavour, only these two atoms are edited on a driver bump: the release
-# inside the branch and the sha256 of its NVIDIA-Linux-x86_64-<version>.run
-# (NVIDIA publishes <file>.sha256sum next to each .run). The shared build
-# recipe is include/nvidia-driver.yml; each flavour owns three elements:
+# Per flavour, only these three atoms are edited on a driver bump: the release
+# inside the branch and the sha256 of its NVIDIA-Linux-x86_64-<version>.run and
+# NVIDIA-Linux-aarch64-<version>.run (NVIDIA publishes <file>.sha256sum next to
+# each .run). The shared build recipe is include/nvidia-driver.yml; each flavour
+# owns three elements:
 #
 #   elements/nvidia/nvidia-open-<branch>.bst          driver build
 #   elements/nvidia/nvidia-open-<branch>-signed.bst   module signing
@@ -20,8 +21,10 @@
 variables:
   # nvidia-open-595: production branch 595
   nvidia-open-595-version: "595.112.13"
-  nvidia-open-595-sha256: "786bdedcb2fee53dcac627cdbdee9a25fcac50c7ac7c660b2398334c25cc833f"
+  nvidia-open-595-x86-64-sha256: "786bdedcb2fee53dcac627cdbdee9a25fcac50c7ac7c660b2398334c25cc833f"
+  nvidia-open-595-arm64-sha256: "4e838b1796db0e453185bbf17f0d2a733b4753fef624a6cd1e75b67387d6be33"
 
   # nvidia-open-620: long term support branch 620 (LTSB, EOL Sept 2029)
   nvidia-open-620-version: "620.85.02"
-  nvidia-open-620-sha256: "7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534"
+  nvidia-open-620-x86-64-sha256: "7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534"
+  nvidia-open-620-arm64-sha256: "877d18c040c4a02246ef0a58df343dc606a3593adb9fc342bc49e6fd36f8bdf2"

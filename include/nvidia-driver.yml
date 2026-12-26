@@ -39,7 +39,7 @@ variables:
   # alone, which only load inside containers that bring them.
   nvidia-external-needed: >-
     libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1
-    ld-linux-x86-64.so.2 libgcc_s.so.1
+    ld-linux-x86-64.so.2 ld-linux-aarch64.so.1 libgcc_s.so.1
     libX11.so.6 libXext.so.6 libdrm.so.2 libgbm.so.1
 
   # The kernel modules built and shipped. nvidia-peermem is left out: it
@@ -48,7 +48,7 @@ variables:
 
   nvidia-driver-build: |
     set -euo pipefail
-    run="NVIDIA-Linux-x86_64-%{nvidia-version}.run"
+    run="NVIDIA-Linux-%{arch}-%{nvidia-version}.run"
 
     # The .run is a makeself archive: a shell prologue whose skip= line
     # names the line the zstd-compressed payload tarball starts on.
@@ -82,6 +82,7 @@ variables:
       exit 1
     fi
     make -C payload/kernel-open -j%{max-jobs} \
+      TARGET_ARCH=%{arch} \
       SYSSRC="${ksrc}" SYSOUT="${ksrc}" KERNEL_UNAME="${kver}" \
       NV_KERNEL_MODULES="%{nvidia-modules}" modules
 
@@ -93,6 +94,7 @@ variables:
 
     # Unsigned and uncompressed; <flavour>-signed.bst signs and compresses.
     make -C payload/kernel-open -j1 \
+      TARGET_ARCH=%{arch} \
       SYSSRC="${ksrc}" SYSOUT="${ksrc}" KERNEL_UNAME="${kver}" \
       NV_KERNEL_MODULES="%{nvidia-modules}" \
       INSTALL_MOD_PATH="${root}%{prefix}" INSTALL_MOD_DIR=extra/nvidia \

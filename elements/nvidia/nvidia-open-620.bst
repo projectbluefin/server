@@ -24,7 +24,14 @@ build-depends:
 sources:
 - kind: remote
   url: nvidia_download:XFree86/Linux-x86_64/%{nvidia-version}/NVIDIA-Linux-x86_64-%{nvidia-version}.run
-  ref: "%{nvidia-open-620-sha256}"
+  ref: "%{nvidia-open-620-x86-64-sha256}"
+
+(?):
+- arch == "aarch64":
+    sources:
+    - kind: remote
+      url: nvidia_download:XFree86/Linux-aarch64/%{nvidia-version}/NVIDIA-Linux-aarch64-%{nvidia-version}.run
+      ref: "%{nvidia-open-620-arm64-sha256}"
 
 variables:
   nvidia-flavour: nvidia-open-620
