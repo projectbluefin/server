@@ -38,7 +38,6 @@ description: |
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
     nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst
                                            opt-in sysexts locked to this image version
-                                           (NVIDIA drivers: x86_64 only)
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
                                            opt-in rootless host engine sysexts
     nspawn-org_<ver>.raw.zst, tailscale_<ver>.raw.zst, netbird_<ver>.raw.zst
@@ -131,6 +130,12 @@ build-depends:
 - filename: oci/netbird-sysext.bst
   config:
     location: /sysext/netbird
+- filename: oci/nvidia-open-595-sysext.bst
+  config:
+    location: /sysext/nvidia-open-595
+- filename: oci/nvidia-open-620-sysext.bst
+  config:
+    location: /sysext/nvidia-open-620
 
 variables:
   image-name: bluefin-server_%{image-version}
@@ -160,16 +165,10 @@ variables:
 # an installed disk's EFI/BOOT regardless, so the installed-disk shim layout
 # is a follow-up (docs/skills/ddi-installer.md, "Shim path").
 (?):
-# These upstream binaries are pinned only for x86_64.
+# nspawn.org's upstream binary is pinned only for x86_64.
 - arch == "x86_64":
     build-depends:
       (>):
-      - filename: oci/nvidia-open-595-sysext.bst
-        config:
-          location: /sysext/nvidia-open-595
-      - filename: oci/nvidia-open-620-sysext.bst
-        config:
-          location: /sysext/nvidia-open-620
       - filename: oci/nspawn-org-sysext.bst
         config:
           location: /sysext/nspawn-org
@@ -337,11 +336,11 @@ config:
        /sysext/homelab/homelab_%{image-version}.raw.zst \
        /sysext/argo-workflows/argo-workflows_%{image-version}.raw.zst \
        /sysext/mcp/mcp_%{image-version}.raw.zst \
+       /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
+       /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst \
        /sysext/nvidia-container-toolkit/nvidia-container-toolkit-*.raw.zst "%{install-root}/"
     if [ "%{arch}" = x86_64 ]; then
-      cp /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst \
-         /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
-         /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst "%{install-root}/"
+      cp /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst "%{install-root}/"
     fi
     install -m644 -t "%{install-root}" /homelab-templates/*.bu /homelab-templates/*.ign
     cp /sysext/podman/podman_%{image-version}.raw.zst \

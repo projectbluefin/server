@@ -171,7 +171,7 @@ def test_arm_release_excludes_x86_payloads():
         arm = _build_depends(element, "aarch64")
         assert "oci/kubeadm-sysext.bst" in arm
         assert "oci/nspawn-org-sysext.bst" not in arm
-        assert not any("nvidia-open-" in dep for dep in arm)
+        assert {"oci/nvidia-open-595-sysext.bst", "oci/nvidia-open-620-sysext.bst"} <= arm
     assert "runtimes/nspawn-org-bin.bst" not in arm
 
 

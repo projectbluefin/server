@@ -54,15 +54,15 @@ build-depends:
 - runtimes/tailscale-bin.bst
 - oci/netbird-sysext.bst
 - runtimes/netbird-bin.bst
+- oci/nvidia-open-595-sysext.bst
+- nvidia/nvidia-open-595.bst
+- oci/nvidia-open-620-sysext.bst
+- nvidia/nvidia-open-620.bst
 
 (?):
 - arch == "x86_64":
     build-depends:
       (>):
-      - oci/nvidia-open-595-sysext.bst
-      - nvidia/nvidia-open-595.bst
-      - oci/nvidia-open-620-sysext.bst
-      - nvidia/nvidia-open-620.bst
       - oci/nspawn-org-sysext.bst
       - runtimes/nspawn-org-bin.bst
 
