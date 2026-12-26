@@ -1,11 +1,12 @@
 name: Build aarch64 image set
 
 # Opt-in aarch64 image build. The release pipeline stays x86_64-only until the
-# aarch64 cache and dogfood paths exist (docs/skills/architecture-roadmap.md).
+# aarch64 dogfood path exists (docs/skills/architecture-roadmap.md).
 # This workflow never publishes: it builds on a native ARM runner because
 # project.conf sets sandbox.build-arch to the requested arch, then uploads the
-# exported set as an artifact for manual testing. A cold build has no aarch64
-# artifacts in the shared cache and may outgrow the standard runner's 14 GB
+# exported set as an artifact for manual testing. cache-warm.yml warms aarch64
+# CAS outputs, and dispatches on main also push key-free shared and dev-kernel
+# outputs to the CAS. A cold build may outgrow the standard runner's 14 GB
 # disk; switch to a larger ARM runner or seed the cache first when it does.
 on:
   workflow_dispatch:
@@ -19,6 +20,9 @@ permissions:
 
 jobs:
   build:
+    # Push key-free shared and dev-kernel outputs to the CAS on main dispatches;
+    # branch dispatches get no environment and no secrets.
+    environment: ${{ github.ref == 'refs/heads/main' && 'bst-cache' || '' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
     permissions:
@@ -63,3 +67,18 @@ jobs:
           path: dist/diskless/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Push key-free SDK and dev-kernel outputs to CAS
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
+          CASD_CLIENT_KEY: ${{ github.ref == 'refs/heads/main' && secrets.CASD_CLIENT_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CASD_CLIENT_KEY}" ]; then
+            echo "CASD_CLIENT_KEY is empty; skipping aarch64 cache push"
+            exit 0
+          fi
+          bash scripts/kernel-cache.sh seed shared
+          bash scripts/kernel-cache.sh seed dev

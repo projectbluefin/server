@@ -55,8 +55,12 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # CASD_CLIENT_KEY lives in this environment, which only main may use.
     environment: bst-cache
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
     permissions:
       contents: read
     steps:
@@ -73,9 +77,10 @@ jobs:
       - name: Set up runner disk space
         run: bash scripts/ci-runner-disk.sh
 
-      - name: Build and push shared SDK, userspace, and runtime outputs
+      - name: Build and push shared SDK, userspace, and runtime outputs (${{ matrix.arch }})
         id: seed
         env:
+          BST_FLAGS: ${{ matrix.arch == 'aarch64' && '-o arch aarch64' || '' }}
           CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
           CASD_CLIENT_KEY: ${{ secrets.CASD_CLIENT_KEY }}
         run: bash scripts/kernel-cache.sh seed shared
@@ -86,11 +91,12 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     # CASD_CLIENT_KEY lives in this environment, which only main may use.
     environment: bst-cache
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86_64, aarch64]
         variant: [release, dev]
         kernel: [lts, mainline]
     permissions:
@@ -109,9 +115,10 @@ jobs:
       - name: Set up runner disk space
         run: bash scripts/ci-runner-disk.sh
 
-      - name: Build and push the ${{ matrix.variant }} ${{ matrix.kernel }} kernel outputs
+      - name: Build and push the ${{ matrix.variant }} ${{ matrix.kernel }} kernel outputs (${{ matrix.arch }})
         id: seed
         env:
+          BST_FLAGS: ${{ matrix.arch == 'aarch64' && '-o arch aarch64' || '' }}
           CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
           CASD_CLIENT_KEY: ${{ secrets.CASD_CLIENT_KEY }}
         run: bash scripts/kernel-cache.sh seed ${{ matrix.variant }} ${{ matrix.kernel }}

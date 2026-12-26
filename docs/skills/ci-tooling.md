@@ -27,7 +27,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | Environment | Secrets | Jobs |
 |---|---|---|
 | `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build` (`release=true`); `promote` in `promote-stable.yml` (branch policy only, reads no secrets); `post-release` in `promote-stable.yml` (dispatches `server-release` using mergeraptor app secrets) |
-| `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repo variable) | `sdk-cache`, `kernel-cache` (`cache-warm.yml`), `build` (`merge_group`) |
+| `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repo variable) | `sdk-cache`, `kernel-cache` (`cache-warm.yml`), `build` (`merge_group` in `build.yml`; `main` dispatch in `build-aarch64.yml`) |
 | `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries` (`propose`) |
 
 `build` selects its environment with:
@@ -39,10 +39,10 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `build.yml` | PR, `merge_group`, `push/main`, nightly (`05:30 UTC`), dispatch | `changes` → `validate`, `boot-test-preflight`, `build` (full image set + all 14 sysexts + `SHA256SUMS.gpg`), `boot-test` matrix (`diskless`, `install`, `installer`, `installer-disks`, `sysexts`; nightly also runs `DOGFOOD_BROKEN=unit`), `boot-test-result`, `image-check` (`check-image.py` + `image-sizes.py` + advisory Trivy `rootfs` scan, uploaded as the `trivy-sarif` artifact), `release` (`testing` pre-release on `main`), `release-dry-run`, `nightly-status`. |
-| `build-aarch64.yml` | `workflow_dispatch` | Opt-in aarch64 image build on `ubuntu-24.04-arm` (`BST_FLAGS=-o arch aarch64`, dev keys). Uploads `bluefin-server-aarch64-<version>`; never publishes and is not a required check (roadmap item 2). |
+| `build-aarch64.yml` | `workflow_dispatch` | Opt-in aarch64 image build on `ubuntu-24.04-arm` (`BST_FLAGS=-o arch aarch64`, dev keys). Uploads `bluefin-server-aarch64-<version>`, pushes key-free shared/dev-kernel outputs to the CAS on `main`, never publishes, and is not a required check (roadmap item 2). |
 | `promote-stable.yml` | Tuesdays `09:00 UTC`, dispatch | Picks newest pre-release aged ≥48h (blocked by open `"Nightly build failing"`, `"Reproducibility check failing"`, or `promotion-hold` label; `force` bypasses this and requires single-line `reason`), verifies SLSA provenance and SPDX 2.3 SBOM attestation, runs 7 `e2e-opt-in.sh` scenarios via `workflow_call` + `dogfood-upgrade.sh` (bare, and with sysexts + rollback on `main`), checks GitHub/GHCR parity (`verify-parity`), promotes exact digest to `:stable`, `:latest`, GitHub Latest, signs a SLSA VSA, checks the live channels, then `post-release` dispatches `server-release` to `projectbluefin/documentation` and `projectbluefin/website`. |
 | `e2e-opt-in.yml` | `workflow_dispatch`, `workflow_call` | Run of the 7 `scripts/ci/e2e-opt-in.sh` scenarios (`mdns`, `kubeadm`, `k0s`, `nvidia`, `homelab-cluster`, `homelab-templates`, `homelab-installer`); `nvidia` also verifies `nvidia-container-toolkit`. |
-| `cache-warm.yml` | `push/main` (cache-input paths), Sundays `03:30 UTC`, dispatch | `sdk-cache` (`seed shared`) then parallel `variant × kernel` (`release`/`dev` × `lts`/`mainline`) `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
+| `cache-warm.yml` | `push/main` (cache-input paths), Sundays `03:30 UTC`, dispatch | `sdk-cache` (`seed shared`) then parallel `arch × variant × kernel` (`x86_64`/`aarch64` × `release`/`dev` × `lts`/`mainline`) `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
 | `reproducibility.yml` | Mondays `09:00 UTC`, dispatch | Rebuilds project elements without remote caches and diffs outputs (except `*.gpg`). |
 | `track-junctions.yml` | Daily `08:00 UTC`, dispatch | Tracks `freedesktop-sdk.bst`, syncs `installer-version`, opens PR on `auto/track-junctions`. |
 | `track-binaries.yml` | Tuesdays `14:00 UTC`, dispatch | Updates pinned versions + SHA-256 via `track-binaries.py` (`--min-age-days 5`). Batches into `auto/track-binaries/batch`; keeps `oras`, `nvidia-open-*`, and `linux-lts` on individual PRs. |
