@@ -7,6 +7,7 @@
 """
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,7 +27,9 @@ def make_runner(tmp_path: Path, *, kvm_present: bool = True) -> tuple[dict[str, 
         ("apt-get", f'#!/bin/sh\necho "apt-get $*" >> "{calls}"\n'),
         ("udevadm", f'#!/bin/sh\necho "udevadm $*" >> "{calls}"\n'),
         ("curl", f'#!/bin/sh\necho "curl $*" >> "{calls}"\n'),
-        ("sha256sum", f'#!/bin/sh\necho "sha256sum $*" >> "{calls}"\n'),
+        # Read stdin like the real tool: a stub that exits first kills the piping
+        # `echo` with SIGPIPE, and pipefail turns that into exit 141.
+        ("sha256sum", f'#!/bin/sh\necho "sha256sum $* < $(cat)" >> "{calls}"\n'),
         ("bsdtar", f'#!/bin/sh\necho "bsdtar $*" >> "{calls}"\n'),
     ):
         tool = bin_dir / name
@@ -66,7 +69,12 @@ def test_install_script_writes_kvm_udev_rule_instead_of_chmod(tmp_path: Path) ->
     assert out.returncode == 0, out.stdout + out.stderr
     assert rule.read_text(encoding="utf-8").strip() == EXPECTED_RULE
 
-    udev_calls = [line for line in calls.read_text(encoding="utf-8").splitlines() if line.startswith("udevadm ")]
+    call_lines = calls.read_text(encoding="utf-8").splitlines()
+    checksum_calls = [line for line in call_lines if line.startswith("sha256sum ")]
+    assert len(checksum_calls) == 1
+    rpm = re.escape(f"{env['RUNNER_TEMP']}/edk2-ovmf.rpm")
+    assert re.fullmatch(rf"sha256sum -c - < [0-9a-f]{{64}}  {rpm}", checksum_calls[0])
+    udev_calls = [line for line in call_lines if line.startswith("udevadm ")]
     assert udev_calls == [
         "udevadm control --reload-rules",
         "udevadm trigger --name-match=kvm",

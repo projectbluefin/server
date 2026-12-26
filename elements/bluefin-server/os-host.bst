@@ -12,7 +12,9 @@ description: |
     bluefin-boot-deadline, bluefin-diskless-update-check,
     bluefin-sysext-fetch, bluefin-boot-origin;
   - first boot: bluefin-hostname, bluefin-firstboot-credentials,
-    bluefin-repair-etc-modes, bluefin-migrate-etc-vendor;
+    bluefin-repair-etc-modes;
+  - every boot: bluefin-migrate-etc-vendor (keeps the /etc sshd drop-in in
+    step with /usr);
   - bluefin-sysext-modules, which module sysexts' load units run.
   Unit drop-ins call `bluefinctl kube-interlock`, `kured-flag`,
   `mask-uki-transfer`, `boot-is-good` and `sysupdate` directly; operators can

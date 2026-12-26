@@ -2,11 +2,15 @@ kind: manual
 description: |
   sshd configuration. The main sshd_config, which only includes
   /etc/ssh/sshd_config.d/*.conf, goes to the factory /etc. The vendor
-  drop-in goes to /usr/lib/bluefin/sshd_config.d, and
-  files/os/tmpfiles.d/50-bluefin-sshd.conf (os-resolv-conf.bst) links it into
-  /etc/ssh/sshd_config.d: a disk install keeps /etc across A/B updates, so a
-  copy would stay at the version the node first booted, while the link
-  follows /usr. L leaves an operator's own file of that name alone.
+  drop-in goes to /usr/lib/bluefin/sshd_config.d:
+  bluefin-migrate-etc-vendor (os-host.bst) copies it into
+  /etc/ssh/sshd_config.d as a regular file and refreshes that copy every
+  boot while it is still a version an image shipped. A disk install keeps
+  /etc across A/B updates, so a factory copy would stay at the version the
+  node first booted; a link would follow /usr but dangle in the persistent
+  /etc after a fallback to the previous UKI, whose /usr has no
+  /usr/lib/bluefin, and sshd would refuse to start. An operator's own file
+  of that name is left alone.
 
 build-depends:
   - base/base-stack.bst

@@ -83,7 +83,8 @@ config:
     # Vendor drop-ins go to /usr/lib, not the factory /etc: tmpfiles' C
     # never overwrites, so a copy in /etc would stay at the version an
     # installed node first booted. An /etc file of the same name overrides.
-    # bluefin-migrate-etc-vendor removes the copies older images left.
+    # bluefin-migrate-etc-vendor removes the sysctl/journald copies older
+    # images left and refreshes the sshd one in place, every boot.
     mkdir -p /sysroot/usr/lib/systemd/journald.conf.d /sysroot/usr/lib/sysctl.d
     printf '[Journal]\nForwardToConsole=no\nMaxLevelConsole=warning\n' > /sysroot/usr/lib/systemd/journald.conf.d/10-console.conf
     printf 'kernel.printk = 3 4 1 3\n' > /sysroot/usr/lib/sysctl.d/10-console.conf
@@ -166,8 +167,8 @@ config:
     WantedBy=multi-user.target
     EOF
     # Enabled in /usr, not by preset, so nodes that updated into it run it.
-    # Before systemd-tmpfiles-setup, so the same boot links the /usr copy in
-    # where it removed an unmodified one.
+    # The unit itself orders after systemd-tmpfiles-setup (factory /etc in
+    # place) and before sshd.service (which reads the drop-in it refreshes).
     mkdir -p /sysroot/usr/lib/systemd/system/sysinit.target.wants
     ln -sf ../bluefin-migrate-etc-vendor.service \
       /sysroot/usr/lib/systemd/system/sysinit.target.wants/bluefin-migrate-etc-vendor.service
