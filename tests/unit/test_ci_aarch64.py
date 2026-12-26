@@ -31,8 +31,21 @@ def test_aarch64_build_is_manual_only() -> None:
 def test_build_runs_on_native_arm_with_the_aarch64_arch_option() -> None:
     job = load()["jobs"]["build"]
     assert job["runs-on"] == "ubuntu-24.04-arm"
+    assert job["environment"] == "${{ github.ref == 'refs/heads/main' && 'bst-cache' || '' }}"
     assert job["env"] == {"BST_FLAGS": "-o arch aarch64"}
     assert job["permissions"] == {"contents": "read"}
+
+
+def test_aarch64_build_pushes_key_free_outputs_on_main_only() -> None:
+    job = load()["jobs"]["build"]
+    push = next(step for step in job["steps"] if step.get("name") == "Push key-free SDK and dev-kernel outputs to CAS")
+    assert push["if"] == "github.ref == 'refs/heads/main'"
+    assert push["continue-on-error"] is True
+    assert push["env"]["CASD_CLIENT_CERT"] == "${{ vars.CASD_CLIENT_CERT }}"
+    assert push["env"]["CASD_CLIENT_KEY"] == "${{ github.ref == 'refs/heads/main' && secrets.CASD_CLIENT_KEY || '' }}"
+    assert "BOOT_KEYS_TARBALL" not in str(job) and "SYSUPDATE_SIGNING_KEY" not in str(job)
+    assert "bash scripts/kernel-cache.sh seed shared" in push["run"]
+    assert "bash scripts/kernel-cache.sh seed dev" in push["run"]
 
 
 def test_aarch64_build_exports_and_uploads_but_never_publishes() -> None:

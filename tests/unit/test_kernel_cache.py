@@ -352,3 +352,24 @@ def test_seed_needs_a_known_variant(checkout: Path, env: dict[str, str], args: l
     assert result.returncode == 2
     assert "usage" in result.stderr
     assert not (Path(env["LOG"]) / "built").exists()
+
+
+@pytest.mark.parametrize("has_aarch64", [False, True])
+def test_seed_aarch64_includes_nvidia_only_when_element_supports_it(
+    checkout: Path, env: dict[str, str], has_aarch64: bool
+) -> None:
+    nvidia_dir = checkout / "elements" / "nvidia"
+    nvidia_dir.mkdir(parents=True)
+    for flavour in ("nvidia-open-595", "nvidia-open-620"):
+        content = 'kind: manual\n'
+        if has_aarch64:
+            content += '(?):\n- arch == "aarch64":\n    sources: []\n'
+        (nvidia_dir / f"{flavour}.bst").write_text(content, encoding="utf-8")
+    env["BST_FLAGS"] = "-o arch aarch64"
+    result = run(checkout, env, "dev", "lts")
+    assert result.returncode == 0, result.stderr
+    built = (Path(env["LOG"]) / "built").read_text()
+    expected = {"kernel/linux-lts.bst", "zfs/openzfs.bst"}
+    if has_aarch64:
+        expected |= {"nvidia/nvidia-open-595.bst", "nvidia/nvidia-open-620.bst"}
+    assert set(built.split()[2:]) == expected

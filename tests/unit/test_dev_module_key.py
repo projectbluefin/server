@@ -179,18 +179,25 @@ def test_kernel_seeders_are_release_only_and_have_no_signing_keys() -> None:
         assert not any(fnmatch.fnmatch(ignored, pat) for pat in paths), f"cache-warm.yml paths should ignore {ignored}"
     jobs = workflow["jobs"]
     assert jobs["sdk-cache"]["if"] == "github.ref == 'refs/heads/main'"
+    assert jobs["sdk-cache"]["strategy"] == {
+        "fail-fast": False,
+        "matrix": {"arch": ["x86_64", "aarch64"]},
+    }
     assert jobs["kernel-cache"]["if"] == "${{ !cancelled() && github.ref == 'refs/heads/main' }}"
     assert jobs["kernel-cache"]["needs"] == "sdk-cache"
     assert jobs["kernel-cache"]["strategy"] == {
         "fail-fast": False,
-        "matrix": {"variant": ["release", "dev"], "kernel": ["lts", "mainline"]},
+        "matrix": {"arch": ["x86_64", "aarch64"], "variant": ["release", "dev"], "kernel": ["lts", "mainline"]},
     }
     for job, args in (
         ("sdk-cache", "shared"),
         ("kernel-cache", "${{ matrix.variant }} ${{ matrix.kernel }}"),
     ):
+        assert jobs[job]["runs-on"] == "${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-26.04' }}"
         runs = [s.get("run", "") for s in jobs[job]["steps"]]
         assert f"bash scripts/kernel-cache.sh seed {args}" in runs
+        seed_step = next(s for s in jobs[job]["steps"] if s.get("id") == "seed")
+        assert seed_step["env"]["BST_FLAGS"] == "${{ matrix.arch == 'aarch64' && '-o arch aarch64' || '' }}"
         assert "BOOT_KEYS_TARBALL" not in str(jobs[job]) and "SYSUPDATE_SIGNING_KEY" not in str(jobs[job])
         assert "gen-dev-keys" not in str(jobs[job])
         for step in jobs[job]["steps"]:
