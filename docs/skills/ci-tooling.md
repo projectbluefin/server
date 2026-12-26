@@ -46,10 +46,8 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | `reproducibility.yml` | Mondays `09:00 UTC`, dispatch | Rebuilds project elements without remote caches and diffs outputs (except `*.gpg`). |
 | `track-junctions.yml` | Daily `08:00 UTC`, dispatch | Tracks `freedesktop-sdk.bst`, syncs `installer-version`, opens PR on `auto/track-junctions`. |
 | `track-binaries.yml` | Tuesdays `14:00 UTC`, dispatch | Updates pinned versions + SHA-256 via `track-binaries.py` (`--min-age-days 5`). Batches into `auto/track-binaries/batch`; keeps `oras`, `nvidia-open-*`, and `linux-lts` on individual PRs. |
-| `unit-tests.yml` | Every PR, `merge_group`, `push/main` | `just lint-python`, pytest + bats, `root`-marked tests under `sudo`, Go `gofmt`/`go vet`/`go test -race`, 5 s fuzz smoke of `FuzzParse` and `FuzzPullURL`. |
-| `docs-checks.yml` | Every PR, `merge_group`, `push/main` | Runs `.github/scripts/docs-checks.py`. No `paths:` filter. |
-| `lint-actions.yml` | Every PR, `merge_group`, `push/main` | `actionlint` + `zizmor`. |
-| `scorecard.yml` | Sundays `14:15 UTC`, `push/main`, `branch_protection_rule`, dispatch | OpenSSF Scorecard: uploads SARIF artifact + Code Scanning (`security-events: write`) and publishes to `api.scorecard.dev` via OIDC (`id-token: write`); no `run` steps. |
+| `checks.yml` | Every PR, `merge_group`, `push/main` | `unit` (`just lint-python`, pytest + bats, `root`-marked tests under `sudo`), `go` (`gofmt`/`go vet`/`go test -race`, 5 s fuzz smoke of `FuzzParse` and `FuzzPullURL`), `docs` (`.github/scripts/docs-checks.py`), `actionlint`, and `zizmor`. No `paths:` filter. |
+| `scorecard.yml` | Sundays `14:15 UTC`, `branch_protection_rule`, dispatch | OpenSSF Scorecard: uploads SARIF artifact + Code Scanning (`security-events: write`) and publishes to `api.scorecard.dev` via OIDC (`id-token: write`); no `run` steps. |
 | `prow.yml` | Events, cron `23 */4 * * *`, label-sync Sun `03:23 UTC` | `authorize` + `prow` (`cncf/prow-github-actions`) + `label-sync` from `projectbluefin/.project/prow.yaml`. |
 
 Both trackers open PRs through `.github/scripts/propose-pr.sh` (skips no-op updates and honors `--skip-closed-title`). Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.
@@ -77,7 +75,7 @@ Docs-only PRs skip `build` via `.github/scripts/image-build-needed.py` checked o
 
 - [ ] `actionlint` and `zizmor` pass on workflow edits.
 - [ ] `just lint-python` and `tests/unit/test_release_workflow.py` + `tests/unit/test_ci_workflows.py` pass.
-- [ ] New `go.mod` modules are registered in `unit-tests.yml`.
+- [ ] New `go.mod` modules are registered in `checks.yml`.
 - [ ] New secrets are scoped to a `main`-only environment.
 
 ## See also

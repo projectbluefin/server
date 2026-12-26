@@ -17,7 +17,7 @@ def _required_tool(name: str) -> str:
     path = shutil.which(name)
     if path is None:
         if os.environ.get("CI") == "true":
-            pytest.fail(f"{name} is not installed; .github/workflows/unit-tests.yml must install it")
+            pytest.fail(f"{name} is not installed; .github/workflows/checks.yml must install it")
         pytest.skip(f"{name} is not installed")
     return path
 
@@ -58,7 +58,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     if item.get_closest_marker("root") is None or os.geteuid() == 0:
         return
     if os.environ.get("CI") == "true" and item.config.getoption("markexpr") == "root":
-        pytest.fail("not running as root; .github/workflows/unit-tests.yml must run `-m root` with sudo")
+        pytest.fail("not running as root; .github/workflows/checks.yml must run `-m root` with sudo")
     pytest.skip("requires root")
 
 

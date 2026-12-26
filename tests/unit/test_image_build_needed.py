@@ -74,8 +74,7 @@ def test_changes_job_runs_the_base_revision_classifier():
         ".github/copilot-instructions.md",
         "tests/unit/test_repart_layout.py",
         ".github/scripts/docs-checks.py",
-        ".github/workflows/unit-tests.yml",
-        ".github/workflows/lint-actions.yml",
+        ".github/workflows/checks.yml",
         ".github/actionlint.yaml",
         ".github/requirements-ci.txt",
         # Trackers, Prow and the scheduled e2e/reproducibility runs: none of
