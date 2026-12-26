@@ -230,8 +230,9 @@ rc=0
 wait "${node_pid}" || rc=1
 wait "${cp_pid}" || rc=1
 for role in cp node; do grep -aoE 'PROBE[ -].*' "${state}/${role}.log" | grep -v 'PROBE-LOG live' | sed "s/^/${role}: /" || true; done
-# A guest's own failure message is only in its log: repeat it in the job log.
-for role in cp node; do grep -a -A3 -E '^(FAIL|ERROR):' "${state}/${role}.log" | sed "s/^/${role}: /" >&2 || true; done
+# A guest's own failure message is only in its log: repeat it, to the end of the
+# log, in the job log.
+for role in cp node; do sed -nE '/^(FAIL|ERROR):/,$p' "${state}/${role}.log" | sed "s/^/${role}: /" >&2 || true; done
 
 check() { grep -aqE "$2" "${state}/$1.log" || { echo "FAIL: $1: no match for: $2" >&2; rc=1; }; }
 check cp 'PROBE cp-fetch=success argo-workflows-homelab-kubeadm-kubestellar-mcp-via-origin'
