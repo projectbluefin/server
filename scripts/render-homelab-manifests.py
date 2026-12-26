@@ -243,6 +243,12 @@ COMPONENTS = [
                                            "url": "http://loki-gateway.monitoring.svc",
                                            "access": "proxy"}],
             },
+            # The operator default (OnNamespace) matches only alerts labelled with the
+            # AlertmanagerConfig's own namespace, so Watchdog, which has no
+            # namespace label, could never reach a receiver.
+            "alertmanager": {"alertmanagerSpec": {
+                "alertmanagerConfigMatcherStrategy": {"type": "None"},
+            }},
             "prometheus": {"prometheusSpec": {
                 "retention": "10d",
                 # Pick up every ServiceMonitor/PodMonitor/rule in the cluster.

@@ -159,6 +159,17 @@ def test_images_embedded_in_config_text_are_pinned() -> None:
                 assert DIGEST.search(m.group(1)), f"{path.relative_to(ROOT)}:{number}: {m.group(1)}"
 
 
+def test_alertmanager_config_can_route_alerts_without_a_namespace() -> None:
+    # Watchdog carries no namespace label; the operator's default OnNamespace
+    # strategy would keep every AlertmanagerConfig from matching it.
+    want = {"type": "None"}
+    stack = "70-kube-prometheus-stack"
+    [alertmanager] = [d for d in docs(MANIFESTS / stack / f"10-{stack[3:]}.yaml") if d["kind"] == "Alertmanager"]
+    assert alertmanager["spec"]["alertmanagerConfigMatcherStrategy"] == want
+    [component] = [c for c in render_module().COMPONENTS if c.directory == stack]
+    assert component.values["alertmanager"]["alertmanagerSpec"]["alertmanagerConfigMatcherStrategy"] == want
+
+
 def test_no_secret_material_is_vendored() -> None:
     for path, doc in all_docs():
         assert "-----BEGIN" not in yaml.safe_dump(doc), path

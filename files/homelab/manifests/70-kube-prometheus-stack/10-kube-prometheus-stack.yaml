@@ -2063,6 +2063,8 @@ spec:
   retention: 120h
   alertmanagerConfigSelector: {}
   alertmanagerConfigNamespaceSelector: {}
+  alertmanagerConfigMatcherStrategy:
+    type: None
   routePrefix: /
   securityContext:
     fsGroup: 2000
