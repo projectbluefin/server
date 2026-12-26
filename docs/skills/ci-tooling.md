@@ -4,7 +4,7 @@ description: CI workflow conventions, action SHA pinning, secrets/environments, 
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-12-25"
+  last_updated: "2026-12-26"
   context7-sources:
     - /actions/checkout
 ---
@@ -41,7 +41,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | `build.yml` | PR, `merge_group`, `push/main`, nightly (`05:30 UTC`), dispatch | `changes` → `validate`, `boot-test-preflight`, `build` (full image set + all 14 sysexts + `SHA256SUMS.gpg`), `boot-test` matrix (`diskless`, `install`, `installer`, `installer-disks`, `sysexts`; nightly also runs `DOGFOOD_BROKEN=unit`), `boot-test-result`, `image-check` (`check-image.py` + `image-sizes.py` + advisory Trivy `rootfs` scan, uploaded as the `trivy-sarif` artifact), `release` (`testing` pre-release on `main`), `release-dry-run`, `nightly-status`. |
 | `promote-stable.yml` | Tuesdays `09:00 UTC`, dispatch | Picks newest pre-release aged ≥48h (blocked by open `"Nightly build failing"`, `"Reproducibility check failing"`, or `promotion-hold` label; `force` bypasses this and requires single-line `reason`), verifies SLSA provenance and SPDX 2.3 SBOM attestation, runs 7 `e2e-opt-in.sh` scenarios via `workflow_call` + `dogfood-upgrade.sh` (bare, and with sysexts + rollback on `main`), checks GitHub/GHCR parity (`verify-parity`), promotes exact digest to `:stable`, `:latest`, GitHub Latest, signs a SLSA VSA, checks the live channels, then `post-release` dispatches `server-release` to `projectbluefin/documentation` and `projectbluefin/website`. |
 | `e2e-opt-in.yml` | `workflow_dispatch`, `workflow_call` | Run of the 7 `scripts/ci/e2e-opt-in.sh` scenarios (`mdns`, `kubeadm`, `k0s`, `nvidia`, `homelab-cluster`, `homelab-templates`, `homelab-installer`); `nvidia` also verifies `nvidia-container-toolkit`. |
-| `cache-warm.yml` | `push/main`, daily `03:30 UTC`, dispatch | `sdk-cache` (`seed shared`) then parallel `variant × kernel` (`release`/`dev` × `lts`/`mainline`) `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
+| `cache-warm.yml` | `push/main` (cache-input paths), Sundays `03:30 UTC`, dispatch | `sdk-cache` (`seed shared`) then parallel `variant × kernel` (`release`/`dev` × `lts`/`mainline`) `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
 | `reproducibility.yml` | Mondays `09:00 UTC`, dispatch | Rebuilds project elements without remote caches and diffs outputs (except `*.gpg`). |
 | `track-junctions.yml` | Daily `08:00 UTC`, dispatch | Tracks `freedesktop-sdk.bst`, syncs `installer-version`, opens PR on `auto/track-junctions`. |
 | `track-binaries.yml` | Tuesdays `14:00 UTC`, dispatch | Updates pinned versions + SHA-256 via `track-binaries.py` (`--min-age-days 5`). Batches into `auto/track-binaries/batch`; keeps `oras`, `nvidia-open-*`, and `linux-lts` on individual PRs. |

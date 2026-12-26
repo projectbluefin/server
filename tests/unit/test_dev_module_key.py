@@ -10,6 +10,8 @@ in no artifact.
 """
 
 
+import fnmatch
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -139,7 +141,42 @@ def test_kernel_seeders_are_release_only_and_have_no_signing_keys() -> None:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "cache-warm.yml").read_text())
     triggers = workflow.get("on", workflow.get(True))
     assert set(triggers) == {"push", "schedule", "workflow_dispatch"}
-    assert triggers["push"] == {"branches": ["main"]}
+    assert set(triggers["push"]) == {"branches", "paths"}
+    assert triggers["push"]["branches"] == ["main"]
+    paths: list[str] = triggers["push"]["paths"]
+    script = (ROOT / "scripts" / "kernel-cache.sh").read_text()
+    seed_body = script.split("seed() {", 1)[1]
+    seeded_elements = {
+        elem
+        for elem in re.findall(r"\b([a-z0-9_/-]+\.bst)\b", seed_body)
+        if not elem.startswith("freedesktop-sdk.bst") and (ROOT / "elements" / elem).exists()
+    }
+    assert seeded_elements
+    for elem in sorted(seeded_elements):
+        rel = f"elements/{elem}"
+        assert any(fnmatch.fnmatch(rel, pat) for pat in paths), f"cache-warm.yml paths missing {rel}"
+    for required in (
+        ".github/workflows/cache-warm.yml",
+        "Justfile",
+        "project.conf",
+        "include/linux-lts.yml",
+        "patches/freedesktop-sdk/0006.patch",
+        "scripts/kernel-cache.sh",
+        "scripts/check-release-keys.sh",
+        "scripts/ci-runner-disk.sh",
+        "elements/freedesktop-sdk.bst",
+        "files/release-keys/linux-module-cert.crt",
+        "files/dev-keys/INSECURE-dev-module-key.crt",
+        "files/kernel-lts/fdsdk-config.sh",
+        "files/homelab/cluster/go.mod",
+        "files/homebrew/Brewfile",
+        "files/runtimes/podman/containers.conf",
+        "files/k0s/sysext/k0scontroller.service",
+        "files/nvidia-container-toolkit/sysext/nvidia-cdi-refresh-bluefin.conf",
+    ):
+        assert any(fnmatch.fnmatch(required, pat) for pat in paths), f"cache-warm.yml paths missing {required}"
+    for ignored in ("docs/skills/ci-tooling.md", "tests/unit/test_dev_module_key.py"):
+        assert not any(fnmatch.fnmatch(ignored, pat) for pat in paths), f"cache-warm.yml paths should ignore {ignored}"
     jobs = workflow["jobs"]
     assert jobs["sdk-cache"]["if"] == "github.ref == 'refs/heads/main'"
     assert jobs["kernel-cache"]["if"] == "${{ !cancelled() && github.ref == 'refs/heads/main' }}"
