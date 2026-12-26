@@ -889,9 +889,15 @@ def test_no_op_run_leaves_multi_arch_files_byte_identical(repo, upstream, capsys
 @pytest.mark.parametrize("name", [n for n, c in track.COMPONENTS.items() if isinstance(c, track.BstComponent) and c.multi_arch])
 def test_real_elements_pin_amd64_and_arm64_alike(name):
     pins = track.COMPONENTS[name].pins(track.Tree(ROOT))
-    by_arch = {arch: sorted(p.url.replace(arch, "ARCH") for p in pins if arch in p.url) for arch in ("amd64", "arm64")}
-    assert by_arch["amd64"] and by_arch["amd64"] == by_arch["arm64"]
-    assert len(pins) == len(by_arch["amd64"]) * 2
+    def norm(url: str, tokens: tuple[str, ...]) -> str | None:
+        for tok in tokens:
+            if tok in url:
+                return url.replace(tok, "ARCH")
+        return None
+    x86 = sorted(u for p in pins if (u := norm(p.url, ("amd64", "x86_64"))) is not None)
+    arm = sorted(u for p in pins if (u := norm(p.url, ("arm64", "aarch64"))) is not None)
+    assert x86 and x86 == arm
+    assert len(pins) == len(x86) * 2
 
 
 @pytest.mark.parametrize("name", list(track.COMPONENTS))
@@ -929,13 +935,16 @@ def test_every_pinned_source_belongs_to_exactly_one_component():
 
 
 NVIDIA_INDEX = "https://download.nvidia.com/XFree86/Linux-x86_64/"
+NVIDIA_ARM64_INDEX = "https://download.nvidia.com/XFree86/Linux-aarch64/"
 NVIDIA_PIN = "e421c202e4c79f58c3c7f3161bbe71454ebb3d88936f88205a0e327cd04c59ca"
+NVIDIA_ARM64_PIN = "4e838b1796db0e453185bbf17f0d2a733b4753fef624a6cd1e75b67387d6be33"
 NVIDIA_FILES = {
     "include/aliases.yml": FILES["include/aliases.yml"] + "  nvidia_download: https://download.nvidia.com/\n",
     "include/nvidia.yml": f"""variables:
   # nvidia-open-595: production branch 595
   nvidia-open-595-version: "595.104.02"
-  nvidia-open-595-sha256: "{NVIDIA_PIN}"
+  nvidia-open-595-x86-64-sha256: "{NVIDIA_PIN}"
+  nvidia-open-595-arm64-sha256: "{NVIDIA_ARM64_PIN}"
 """,
     "elements/nvidia/nvidia-open-595.bst": """kind: manual
 
@@ -945,7 +954,14 @@ NVIDIA_FILES = {
 sources:
 - kind: remote
   url: nvidia_download:XFree86/Linux-x86_64/%{nvidia-version}/NVIDIA-Linux-x86_64-%{nvidia-version}.run
-  ref: "%{nvidia-open-595-sha256}"
+  ref: "%{nvidia-open-595-x86-64-sha256}"
+
+(?):
+- arch == "aarch64":
+    sources:
+    - kind: remote
+      url: nvidia_download:XFree86/Linux-aarch64/%{nvidia-version}/NVIDIA-Linux-aarch64-%{nvidia-version}.run
+      ref: "%{nvidia-open-595-arm64-sha256}"
 
 variables:
   nvidia-version: "%{nvidia-open-595-version}"
@@ -969,30 +985,42 @@ def nvidia_index(*versions: str) -> bytes:
     return f"<!doctype html><ul class='directorycontents'>\n{links}\n</ul>".encode()
 
 
-def nvidia_release(upstream: Upstream, version: str, run: bool = True, sums: bool = True) -> str:
-    run_url = f"{NVIDIA_INDEX}{version}/NVIDIA-Linux-x86_64-{version}.run"
-    data = f"payload of {run_url}".encode()
-    if run:
-        upstream.files[run_url] = data
-    if sums:
-        upstream.files[run_url + ".sha256sum"] = f"{sha(data)}  NVIDIA-Linux-x86_64-{version}.run\n".encode()
-    return sha(data)
+def nvidia_release(
+    upstream: Upstream, version: str, run: bool = True, sums: bool = True, arm_run: bool = True, arm_sums: bool = True,
+) -> tuple[str, str]:
+    digests = []
+    for index, arch, has_run, has_sums in (
+        (NVIDIA_INDEX, "x86_64", run, sums),
+        (NVIDIA_ARM64_INDEX, "aarch64", arm_run, arm_sums),
+    ):
+        run_url = f"{index}{version}/NVIDIA-Linux-{arch}-{version}.run"
+        data = f"payload of {run_url}".encode()
+        if has_run:
+            upstream.files[run_url] = data
+        if has_sums:
+            upstream.files[run_url + ".sha256sum"] = f"{sha(data)}  NVIDIA-Linux-{arch}-{version}.run\n".encode()
+        digests.append(sha(data))
+    return digests[0], digests[1]
 
 
 def test_nvidia_driver_proposes_the_newest_uploaded_release_of_its_branch(repo, nvidia):
     nvidia.files[NVIDIA_INDEX] = nvidia_index(
-        "595.99.02", "595.104.02", "595.105.00", "595.110.03", "595.115.00", "595.120.01", "610.43.02")
+        "595.99.02", "595.104.02", "595.105.00", "595.110.03", "595.115.00", "595.120.01", "595.125.00", "610.43.02")
     nvidia_release(nvidia, "595.105.00")
     nvidia_release(nvidia, "595.110.03")
     nvidia_release(nvidia, "595.115.00", sums=False)
     nvidia_release(nvidia, "595.120.01", run=False)
+    nvidia_release(nvidia, "595.125.00", arm_sums=False)
     nvidia_release(nvidia, "610.43.02")
 
     assert newest("nvidia-open-595", repo) == "595.110.03"
 
-    probes = [(r.get_method(), r.full_url.removeprefix(NVIDIA_INDEX)) for r in nvidia.requests if r.full_url != NVIDIA_INDEX]
+    probes = [
+        (r.get_method(), r.full_url.removeprefix(NVIDIA_INDEX).removeprefix(NVIDIA_ARM64_INDEX))
+        for r in nvidia.requests if r.full_url != NVIDIA_INDEX
+    ]
     assert {method for method, _ in probes} == {"HEAD"}, "check never downloads a .run"
-    assert {url.split("/")[0] for _, url in probes} == {"595.105.00", "595.110.03", "595.115.00", "595.120.01"}
+    assert {url.split("/")[0] for _, url in probes} == {"595.105.00", "595.110.03", "595.115.00", "595.120.01", "595.125.00"}
 
 
 def test_nvidia_driver_outage_is_an_error_not_up_to_date(repo, nvidia):
@@ -1021,7 +1049,7 @@ def test_check_reports_the_driver_branch_as_the_series(repo, nvidia, capsys):
 def test_nvidia_driver_bump_writes_the_include_sha256_atom(repo, nvidia, tmp_path):
     new = "595.105.00"
     nvidia.files[NVIDIA_INDEX] = nvidia_index("595.104.02", new)
-    new_pin = nvidia_release(nvidia, new)
+    new_x86, new_arm = nvidia_release(nvidia, new)
     body = tmp_path / "body.md"
     before = snapshot(repo, NVIDIA_FILES)
 
@@ -1030,13 +1058,15 @@ def test_nvidia_driver_bump_writes_the_include_sha256_atom(repo, nvidia, tmp_pat
     assert changed_lines(before, repo) == {
         "include/nvidia.yml": [
             ('  nvidia-open-595-version: "595.104.02"', f'  nvidia-open-595-version: "{new}"'),
-            (f'  nvidia-open-595-sha256: "{NVIDIA_PIN}"', f'  nvidia-open-595-sha256: "{new_pin}"'),
+            (f'  nvidia-open-595-x86-64-sha256: "{NVIDIA_PIN}"', f'  nvidia-open-595-x86-64-sha256: "{new_x86}"'),
+            (f'  nvidia-open-595-arm64-sha256: "{NVIDIA_ARM64_PIN}"', f'  nvidia-open-595-arm64-sha256: "{new_arm}"'),
         ],
     }
     text = body.read_text()
     assert f"Patch release of **nvidia-open-595** in the pinned `595` series: `595.104.02` → `{new}`." in text
     assert f"Release notes: {NVIDIA_INDEX}{new}/" in text
     assert f"- {NVIDIA_INDEX}{new}/NVIDIA-Linux-x86_64-{new}.run.sha256sum" in text
+    assert f"- {NVIDIA_ARM64_INDEX}{new}/NVIDIA-Linux-aarch64-{new}.run.sha256sum" in text
     assert "a new driver branch is a new flavour (docs/skills/nvidia-sysext.md)." in text
     assert "apply nvidia-open-595 --version" not in text
 
@@ -1721,7 +1751,9 @@ def test_nvidia_cooldown_uses_the_last_modified_header(repo, nvidia):
     nvidia.files[NVIDIA_INDEX] = nvidia_index("595.104.02", "595.105.00")
     nvidia_release(nvidia, "595.105.00")
     run_url = f"{NVIDIA_INDEX}595.105.00/NVIDIA-Linux-x86_64-595.105.00.run"
-    nvidia.headers[run_url] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
+    arm_url = f"{NVIDIA_ARM64_INDEX}595.105.00/NVIDIA-Linux-aarch64-595.105.00.run"
+    nvidia.headers[run_url] = {"Last-Modified": "Sat, 19 Dec 2026 12:00:00 GMT"}
+    nvidia.headers[arm_url] = {"Last-Modified": "Mon, 21 Dec 2026 12:00:00 GMT"}
     now = datetime(2026, 12, 23, 12, 0, 0, tzinfo=UTC)
     latest, cooling = track.select_newest(track.COMPONENTS["nvidia-open-595"], track.Tree(repo), min_age_days=5, now=now)
     assert latest == "595.104.02" and cooling == [("595.105.00", 2.0)]

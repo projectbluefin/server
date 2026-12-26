@@ -47,7 +47,7 @@ def element_files(flavour: str) -> dict[str, Path]:
 
 def test_flavour_table_matches_the_element_files() -> None:
     assert flavours() == ["nvidia-open-595", "nvidia-open-620"]
-    assert set(pins()) == {f"{f}-{atom}" for f in flavours() for atom in ("version", "sha256")}
+    assert set(pins()) == {f"{f}-{atom}" for f in flavours() for atom in ("version", "x86-64-sha256", "arm64-sha256")}
     on_disk = sorted(p.stem for p in (ELEMENTS / "nvidia").glob("nvidia-open-*.bst") if not p.stem.endswith("-signed"))
     assert on_disk == flavours()
     assert sorted(p.name.removesuffix("-sysext.bst") for p in (ELEMENTS / "oci").glob("nvidia-open-*-sysext.bst")) == flavours()
@@ -57,7 +57,8 @@ def test_flavour_table_matches_the_element_files() -> None:
 def test_flavour_pins_a_release_of_its_own_branch(flavour: str) -> None:
     branch = flavour.removeprefix("nvidia-open-")
     assert re.fullmatch(rf"{branch}\.\d+(\.\d+)?", pins()[f"{flavour}-version"])
-    assert re.fullmatch(r"[0-9a-f]{64}", pins()[f"{flavour}-sha256"])
+    assert re.fullmatch(r"[0-9a-f]{64}", pins()[f"{flavour}-x86-64-sha256"])
+    assert re.fullmatch(r"[0-9a-f]{64}", pins()[f"{flavour}-arm64-sha256"])
 
 
 @pytest.mark.parametrize("flavour", flavours())
@@ -73,13 +74,24 @@ def test_every_flavour_element_uses_the_shared_recipe(flavour: str) -> None:
 
 @pytest.mark.parametrize("flavour", flavours())
 def test_the_run_file_is_pinned_by_sha256(flavour: str) -> None:
-    (source,) = load(element_files(flavour)["driver"])["sources"]
+    element = load(element_files(flavour)["driver"])
+    (source,) = element["sources"]
     assert source["kind"] == "remote"
     assert source["url"] == (
         "nvidia_download:XFree86/Linux-x86_64/%{nvidia-version}/NVIDIA-Linux-x86_64-%{nvidia-version}.run"
     )
-    assert source["ref"] == f"%{{{flavour}-sha256}}"
+    assert source["ref"] == f"%{{{flavour}-x86-64-sha256}}"
+    (arm_block,) = element["(?)"]
+    (arm_source,) = arm_block['arch == "aarch64"']["sources"]
+    assert arm_source["kind"] == "remote"
+    assert arm_source["url"] == (
+        "nvidia_download:XFree86/Linux-aarch64/%{nvidia-version}/NVIDIA-Linux-aarch64-%{nvidia-version}.run"
+    )
+    assert arm_source["ref"] == f"%{{{flavour}-arm64-sha256}}"
     assert load(ROOT / "include" / "aliases.yml")["aliases"]["nvidia_download"] == "https://download.nvidia.com/"
+    assert 'run="NVIDIA-Linux-%{arch}-%{nvidia-version}.run"' in recipe()["nvidia-driver-build"]
+    external = recipe()["nvidia-external-needed"].split()
+    assert "ld-linux-x86-64.so.2" in external and "ld-linux-aarch64.so.1" in external
 
 
 def test_only_the_open_kernel_modules_are_built() -> None:

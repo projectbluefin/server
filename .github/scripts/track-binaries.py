@@ -13,10 +13,10 @@ BuildStream source ref.
   cni-plugins      include/kubeadm.yml cni-plugins-version  CNI plugins tarball
   k0s              include/k0s.yml k0s-k8s-version and      k0s binary                 ref: in
                    k0s-patch                                                           elements/k0s/k0s-bin.bst
-  nvidia-open-595  include/nvidia.yml                       NVIDIA-Linux-x86_64-       nvidia-open-595-sha256
-                   nvidia-open-595-version                  <version>.run              in include/nvidia.yml
-  nvidia-open-620  include/nvidia.yml                       NVIDIA-Linux-x86_64-       nvidia-open-620-sha256
-                   nvidia-open-620-version                  <version>.run              in include/nvidia.yml
+  nvidia-open-595  include/nvidia.yml                       NVIDIA-Linux-{x86_64,      nvidia-open-595-x86-64-sha256
+                   nvidia-open-595-version                  aarch64}-<version>.run     and -arm64-sha256 in include/nvidia.yml
+  nvidia-open-620  include/nvidia.yml                       NVIDIA-Linux-{x86_64,      nvidia-open-620-x86-64-sha256
+                   nvidia-open-620-version                  aarch64}-<version>.run     and -arm64-sha256 in include/nvidia.yml
   linux-lts        include/linux-lts.yml                    linux-<version>.tar.xz     linux-lts-sha256 in
                    linux-lts-version                                                   include/linux-lts.yml
   oras             Justfile oras_image tag                  setup-oras url + checksum in .github/workflows/*.yml,
@@ -520,8 +520,7 @@ class BstComponent(Component):
 
     # Whether the element pins every architecture BuildStream fetches, so the
     # "amd64 == arm64" invariant and its dedicated tests apply. Components
-    # whose upstream only ships one architecture (for example the NVIDIA
-    # driver, which is x86_64 only) override this to False.
+    # whose upstream only ships one architecture override this to False.
     multi_arch = True
 
     def __init__(self, name: str, repo: str, sums: str, include: str, variables: tuple[str, ...], element: str,
@@ -571,17 +570,18 @@ class BstComponent(Component):
 class NvidiaDriverComponent(BstComponent):
     """One NVIDIA driver flavour, nvidia-open-<branch>, tracked inside its branch.
 
-    The version and the .run's sha256 are the flavour's two atoms in
-    include/nvidia.yml; the element's `ref:` reads the sha256 atom. NVIDIA
+    The version and the per-architecture .run sha256s are the flavour's atoms
+    in include/nvidia.yml; the element's `ref:` lines read those atoms. NVIDIA
     publishes each release as a directory under INDEX holding
-    NVIDIA-Linux-x86_64-<version>.run and <file>.sha256sum. A newer release
-    of the branch counts once both answer a HEAD request: `check` never
-    downloads a .run, `apply` downloads and hashes the one it moves to.
+    NVIDIA-Linux-x86_64-<version>.run and NVIDIA-Linux-aarch64-<version>.run
+    along with each <file>.sha256sum. A newer release of the branch counts
+    once both architectures' .run and .sha256sum answer a HEAD request: `check`
+    never downloads a .run, `apply` downloads and hashes the ones it moves to.
     """
 
     INDEX = "https://download.nvidia.com/XFree86/Linux-x86_64/"
     DIR_RE = re.compile(r"""href=["']([^"'/]+)/["']""")
-    multi_arch = False
+    ATOMS = {"x86_64": "x86-64-sha256", "aarch64": "arm64-sha256"}
     beyond_series = "a new driver branch is a new flavour (docs/skills/nvidia-sysext.md)."
 
     def __init__(self, flavour: str):
@@ -595,10 +595,15 @@ class NvidiaDriverComponent(BstComponent):
         return version.split(".", 1)[0]
 
     def pins(self, tree: Tree) -> list[Pin]:
-        pins = super().pins(tree)
-        if len(pins) != 1:
-            raise TrackError(f"{self.element}: expected one source url with {self.marker}, found {len(pins)}")
-        return [Pin(self.include, "", f"{self.name}-sha256", pins[0].url, pins[0].sums, standalone_key=True)]
+        pins = []
+        for pin in super().pins(tree):
+            arches = [arch for arch in self.ATOMS if f"NVIDIA-Linux-{arch}-" in pin.asset]
+            if len(arches) != 1:
+                raise TrackError(f"{self.element}: cannot tell the architecture of {pin.url}")
+            pins.append(Pin(self.include, "", f"{self.name}-{self.ATOMS[arches[0]]}", pin.url, pin.sums, standalone_key=True))
+        if len(pins) != len(self.ATOMS):
+            raise TrackError(f"{self.element}: expected {len(self.ATOMS)} NVIDIA driver installers, found {len(pins)}")
+        return pins
 
     def candidate_dates(self, tree: Tree, series: str) -> list[tuple[str, datetime | None]]:
         current = self.current(tree)
@@ -610,10 +615,18 @@ class NvidiaDriverComponent(BstComponent):
         for version in sorted(listed, key=_numbers):
             if _numbers(version) <= _numbers(current):
                 continue
-            (pin,) = _pins_at(self, tree, version)
-            exists, modified = _head_last_modified(pin.url)
-            if exists and _published(pin.sums):
-                found.append((version, modified))
+            dates: list[datetime | None] = []
+            ready = True
+            for pin in _pins_at(self, tree, version):
+                exists, modified = _head_last_modified(pin.url)
+                if not (exists and _published(pin.sums)):
+                    ready = False
+                    break
+                dates.append(modified)
+            if ready:
+                known = [d for d in dates if d is not None]
+                # Fail closed if any architecture lacks Last-Modified; otherwise wait for the latest upload.
+                found.append((version, max(known) if len(known) == len(dates) else None))
         return found
 
     def notes(self, version: str) -> str:
