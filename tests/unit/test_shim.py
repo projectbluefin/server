@@ -85,7 +85,7 @@ def test_image_depends_on_shim_only_under_the_option() -> None:
     image = load(IMAGE)
     assert all("shim" not in str(dep) for dep in image["build-depends"])
     assert image["variables"]["shim-esp"] == "false"
-    (conditional,) = image["(?)"]
+    (conditional,) = [branch for branch in image["(?)"] if "shim" in branch]
     assert list(conditional) == ["shim"]
     assert conditional["shim"]["variables"] == {"shim-esp": "true"}
     assert conditional["shim"]["build-depends"]["(>)"] == [
@@ -101,7 +101,7 @@ def esp_step(marker: str) -> str:
 def run_esp_step(tmp_path: Path, marker: str, shim_esp: str) -> Path:
     variables = {k: v for k, v in load(IMAGE)["variables"].items() if isinstance(v, str)}
     variables.update(load(IMAGE_YML)["variables"])
-    variables.update({"shim-esp": shim_esp, "datadir": "/usr/share"})
+    variables.update({"arch": "x86_64", "shim-esp": shim_esp, "datadir": "/usr/share"})
     script = expand(esp_step(marker), {**variables, "install-root": "/out"})
     root = tmp_path / "root"
     staged = "|".join(re.escape(p) for p in (*STAGED, "/out"))
