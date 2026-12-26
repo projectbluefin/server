@@ -227,6 +227,9 @@ wait "${bad_pid}" || rc=1
 wait "${node_pid}" || rc=1
 wait "${cp_pid}" || rc=1
 for role in cp node bad; do grep -aoE 'PROBE[ -].*' "${state}/${role}.log" | sed "s/^/${role}: /" || true; done
+# A guest's own failure message is only in its log: repeat it, to the end of the
+# log, in the job log.
+for role in cp node bad; do sed -nE '/^(FAIL|ERROR):/,$p' "${state}/${role}.log" | sed "s/^/${role}: /" >&2 || true; done
 
 check() { grep -aqE "$2" "${state}/$1.log" || { echo "FAIL: $1: no match for: $2" >&2; rc=1; }; }
 check cp 'PROBE cp-init=active hostname=bluefin-[0-9a-f]{8} endpoint=bluefin-[0-9a-f]{8}\.local:6443 server=https://bluefin-[0-9a-f]{8}\.local:6443'
