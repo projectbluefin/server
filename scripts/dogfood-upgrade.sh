@@ -118,7 +118,6 @@ cat > "${state}/verify.probe" <<'EOF'
 systemctl start boot-complete.target 2>/dev/null || true
 echo "PROBE os=$(. /usr/lib/os-release; echo "${IMAGE_ID} ${IMAGE_VERSION}")"
 echo "PROBE bless=$(/usr/lib/systemd/systemd-bless-boot status 2>/dev/null)"
-echo "PROBE failed=$(systemctl --failed --no-legend --plain | wc -l)"
 EOF
 
 if [ "${with_sysexts}" = 1 ]; then
@@ -205,7 +204,6 @@ PY
 systemctl start boot-complete.target 2>/dev/null || true
 echo "PROBE os=$(. /usr/lib/os-release; echo "${IMAGE_ID} ${IMAGE_VERSION}")"
 echo "PROBE bless=$(/usr/lib/systemd/systemd-bless-boot status 2>/dev/null)"
-echo "PROBE failed=$(systemctl --failed --no-legend --plain | wc -l)"
 EOF
     if [ "${with_sysexts}" = 1 ]; then
         cat >> "${state}/rollback-verify.probe" <<'EOF'

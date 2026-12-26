@@ -93,3 +93,13 @@ def test_sysext_upgrade_checks_out_main_and_live_check_gates_on_latest() -> None
     live = next(s for s in JOBS["promote"]["steps"] if s.get("name") == "Post-promotion live verification")
     assert live["if"] == "${{ steps.promote.outputs.latest == '--latest' }}"
     assert 'grep -qF "bluefin-server_${VERSION}." "${tmp}/SHA256SUMS"' in live["run"]
+
+
+def test_dogfood_upgrade_probes_do_not_emit_premature_failed_sentinel() -> None:
+    # dogfood-diskless.sh stops QEMU as soon as 'PROBE failed=' appears on ttyS1,
+    # so DOGFOOD_EXTRA_PROBE snippets must let the harness emit it at the end.
+    script = (ROOT / "scripts" / "dogfood-upgrade.sh").read_text(encoding="utf-8")
+    for marker in ('cat > "${state}/verify.probe"', 'cat > "${state}/rollback-verify.probe"'):
+        start = script.index(marker)
+        end = script.index("\nEOF", start)
+        assert "PROBE failed=" not in script[start:end], marker
