@@ -8,7 +8,8 @@
 # configures them; only the homelab sysext's drop-in turns mDNS on.
 #
 # Every guest boots diskless with the kubeadm and homelab sysexts from
-# Ignition and a homelab.conf; nothing else is configured:
+# Ignition and a homelab.conf; cp and node also get a blank XFS disk for
+# /var, so container images do not fill RAM. Nothing else is configured:
 #   cp    HOMELAB_ROLE=control-plane, kubeadm-init.service; homelab set
 #         reduced to Cilium (the CNI both nodes need) to save time
 #   node  HOMELAB_ROLE=node + the passphrase: discovers the control plane
@@ -136,6 +137,8 @@ cp_apply="$(systemctl show -P ActiveState bluefin-homelab-apply.service)/$(syste
 echo "PROBE cp-apply=${cp_apply}"
 if [ "${cp_apply}" != active/success ]; then
     journalctl -b -o cat --no-pager -u bluefin-homelab-apply.service | tail -n 80 | sed 's/^/PROBE-LOG apply-fail: /'
+    kubectl describe nodes 2>&1 | grep -E 'Pressure|Taints' | sed 's/^/PROBE-LOG apply-fail-node: /'
+    kubectl -n kube-system get events --sort-by=.lastTimestamp --no-headers 2>&1 | tail -n 20 | cut -c1-600 | sed 's/^/PROBE-LOG apply-fail-event: /'
 fi
 # Release the node (it stays up, Ready, until the count above is taken), and
 # keep the API server up until it has seen that and reported Ready itself.

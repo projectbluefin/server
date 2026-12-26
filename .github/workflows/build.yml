@@ -834,7 +834,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash scripts/publish-release.sh tag-channel "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" testing
+          # Retried here: a re-run stops at the already published release.
+          for n in 1 2 3; do
+            bash scripts/publish-release.sh tag-channel "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" testing && exit 0
+            sleep $((15 * n))
+          done
+          echo "::error::v${VERSION} is published but :testing did not move; run publish-release.sh tag-channel by hand"
+          exit 1
 
   # Rehearses `release` on every pull request and merge group that builds, with the same
   # scripts/publish-release.sh commands: verifies the release set against the

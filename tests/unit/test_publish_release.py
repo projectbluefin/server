@@ -648,6 +648,10 @@ elif args[0] == "resolve":
     print(lookup(args[1]))
 elif args[:2] == ["manifest", "fetch"]:
     print(json.dumps(state["manifests"][lookup(args[2])]))
+elif args[0] == "tag":
+    state["tags"][args[2]] = lookup(args[1])
+    with open(os.environ["ORAS_STATE"], "w") as f:
+        json.dump(state, f)
 else:
     sys.exit(f"fake oras: unsupported {args}")
 '''
@@ -714,6 +718,23 @@ def test_oci_carries_the_size_report(release: Path, tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     layers = state["manifests"][state["tags"][VERSION]]["layers"]
     assert SIZE_REPORT in {layer["annotations"]["org.opencontainers.image.title"] for layer in layers}
+
+
+@pytest.mark.parametrize(("current", "moved"), [(None, True), ("26.09.6", True), ("26.09.12", False)])
+def test_tag_channel_moves_only_forward(tmp_path: Path, current: str | None, moved: bool) -> None:
+    (tmp_path / "oras").write_text(FAKE_ORAS)
+    (tmp_path / "oras").chmod(0o755)
+    versions = {"sha256:new": VERSION} | ({"sha256:old": current} if current else {})
+    tags = {VERSION: "sha256:new"} | ({"testing": "sha256:old"} if current else {})
+    manifests = {d: {"annotations": {"org.opencontainers.image.version": v}} for d, v in versions.items()}
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"tags": tags, "manifests": manifests}))
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "ORAS_STATE": str(state), "ORAS_CALLS": str(tmp_path / "calls")}
+    env.pop("GITHUB_OUTPUT", None)
+    result = subprocess.run(["bash", str(SCRIPT), "tag-channel", VERSION, OCI_REF, "testing", "--plain-http"], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(state.read_text())["tags"]["testing"] == ("sha256:new" if moved else "sha256:old")
+    assert f"moved={str(moved).lower()}" in result.stdout.splitlines()
 
 
 WORKFLOW_REF = "projectbluefin/server/.github/workflows/build.yml@refs/heads/main"

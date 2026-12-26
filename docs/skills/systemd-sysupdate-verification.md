@@ -47,7 +47,7 @@ It also exports `sysupdate-keys/import-pubring.pgp` for `release-dry-run` (not p
 
 ## Publishing (`scripts/publish-release.sh`)
 
-- **`build.yml` (`release` job on `main`)**: verifies `SHA256SUMS.gpg`, publishes an immutable GitHub Pre-release (`--prerelease --latest=false`), pushes ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>,testing`, and attaches Sigstore provenance + SPDX SBOM attestations.
+- **`build.yml` (`release` job on `main`)**: verifies `SHA256SUMS.gpg`, pushes ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>`, attaches Sigstore provenance + SPDX SBOM attestations, publishes an immutable GitHub Pre-release (`--prerelease --latest=false`), and only then moves `:testing` to that version (`tag-channel`).
 - **`promote-stable.yml` (Tuesdays)**: selects newest pre-release aged ≥48h, verifies OCI provenance (`--signer-workflow` + `--source-ref refs/heads/main`) and SPDX 2.3 SBOM attestation, runs the 7 `e2e-opt-in.sh` scenarios + `dogfood-upgrade.sh`, then promotes the immutable digest to `:stable`, `:latest`, and GitHub Latest.
 - **`release-dry-run`**: runs `verify`, pushes to a digest-pinned local `registry` service container, and renders `gh release create` on PRs that build.
 

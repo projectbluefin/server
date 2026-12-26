@@ -278,7 +278,7 @@ def test_release_and_dry_run_publish_the_size_report() -> None:
     assert DRY_RUN["needs"] == ["build", "image-check"]
 
 
-def test_release_creates_the_github_release_last() -> None:
+def test_release_moves_the_testing_tag_last() -> None:
     # A published release is never touched again, so OCI push and its
     # attestations run before the script publishes it; the mutable :testing
     # OCI channel tag moves only after the GitHub Release (and its git tag)
