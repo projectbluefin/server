@@ -66,7 +66,7 @@ func KuredFlag(h *sys.Host, _ []string) int {
 		return 0
 	}
 	if err := sys.Touch(h.Env("BLUEFIN_REBOOT_SENTINEL", RebootRequired)); err != nil {
-		h.Eprintf("bluefin-host kured-flag: %v\n", err)
+		h.Eprintf("bluefinctl kured-flag: %v\n", err)
 		return 1
 	}
 	return 0

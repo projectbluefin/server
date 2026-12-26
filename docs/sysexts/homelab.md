@@ -19,8 +19,8 @@ Every release publishes Butane (`.bu`) and compiled Ignition (`.ign`) templates 
 
 - `homelab-control-plane.{bu,ign}`
 - `homelab-node.{bu,ign}`
-- `homelab-k0s-control-plane.{bu,ign}`
-- `homelab-k0s-node.{bu,ign}`
+- `homelab-k0s-control-plane.{bu,ign}` (experimental)
+- `homelab-k0s-node.{bu,ign}` (experimental)
 
 Edit the `.bu` template before use (cluster settings, hostnames, SSH keys, optional add-ons) and compile with Butane, or select **Homelab: Control Plane** / **Homelab: Node** directly in the USB installer menu.
 

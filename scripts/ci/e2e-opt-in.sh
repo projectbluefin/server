@@ -80,6 +80,10 @@ report_time() {
         printf '| Scenario | Result | Wall time |\n| --- | --- | ---: |\n| %s | %s | %dm %02ds |\n' \
             "${scenario}" "${result}" $((took / 60)) $((took % 60)) >> "${GITHUB_STEP_SUMMARY}"
     fi
+    local summary_dir="${JSON_SUMMARY_DIR:-dist}"
+    mkdir -p "${summary_dir}"
+    printf '{"suite":"e2e-opt-in","name":"%s","result":"%s","duration_s":%d}\n' \
+        "${scenario}" "${result}" "${took}" > "${summary_dir}/e2e-${scenario}.json"
 }
 trap report_time EXIT
 mapfile -t commands < <(calls "${scenario}" "${dir}")

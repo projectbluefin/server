@@ -46,8 +46,8 @@
 #      <name>.screen-{disk-question,install-summary,install-done}.png
 #      (plus home-server-options for DOGFOOD_PROFILE=home-server)
 #   3. the first boot asks for a root password on tty1: an empty answer is
-#      refused and asked again, and so are two different passwords, then a
-#      password typed twice; the tty1 login
+#      refused and asked again, twice in a row, and so are two different
+#      passwords, then a password typed twice; the tty1 login
 #      banner shows the hostname and IP address, a wrong password is refused,
 #      and root logs in at tty1 with the password typed; screendumps
 #      <name>.screen-{root-password,login-prompt,first-login}.png (#876)
@@ -1436,6 +1436,20 @@ banner_lacks() {
     ! grep -aF "PROBE banner-$2=" "${log}" | grep -aqF -- "$3" || fail "$1: console banner after '$2' still shows '$3'"
 }
 
+# wait_second_refusal <name> [<seconds>]: wait until one snapshot of the monitor
+# shows two empty root passwords refused. The first refusal stays on screen and
+# each new snapshot repeats it, so its text alone does not prove a second one.
+wait_second_refusal() {
+    local deadline=$(( $(date +%s) + ${2:-60} ))
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        [ "$(last_screen "$1" | grep -c 'not accepted here' || true)" -lt 2 ] || return 0
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the second empty root password was not refused"
+}
+
 # console_first_boot <name>: set the root password at tty1, refuse invalid
 # input and a wrong login password, then log in with the typed password.
 console_first_boot() {
@@ -1446,6 +1460,10 @@ console_first_boot() {
     screen_capture "${name}" root-password
     type_keys "${name}" $'\n'
     wait_screen "${name}" 'not accepted here' 60
+    # Asked again with other options (--force): a second empty answer is refused too.
+    wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
+    type_keys "${name}" $'\n'
+    wait_second_refusal "${name}"
     # Two different passwords (neither equal to ${pw}, so a bug keeping either
     # fails the later tty1 login) are refused and asked again from the start.
     # The second question is "... root password again", so do not match that one.
@@ -1526,7 +1544,7 @@ if [ "${target_kind}" = prior-install ]; then
 fi
 
 if [ "${install_mode}" = console ]; then
-    login_proof="the first boot refused an empty root password and two that differ, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
+    login_proof="the first boot refused an empty root password twice in a row and two that differ, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
     [ "${profile}" != home-server ] || login_proof="${login_proof}; the Homebrew seed archive and its first-boot unit were in place"
     echo "PASS: offline installer installed ${ver} at the console: the target picked by number from a list with size and model, confirmed, 'installed, remove the USB stick' shown before the restart; ${login_proof}"
     exit 0

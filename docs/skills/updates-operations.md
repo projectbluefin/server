@@ -68,8 +68,8 @@ GitHub Releases, verified against the GPG-signed `SHA256SUMS` with
 `Verify=yes`; see [systemd-sysupdate-verification.md](systemd-sysupdate-verification.md).
 
 The `/usr/libexec/bluefin-*` update and first-boot helpers named below are
-symlinks to one static Go binary, `/usr/bin/bluefin-host`, which runs the
-helper its name says (also as `bluefin-host <name>`; see
+symlinks to one static Go binary, `/usr/bin/bluefinctl`, which runs the
+helper its name says (also as `bluefinctl <name>`; see
 [ddi-installer-build.md](ddi-installer-build.md)).
 
 ## Automatic updates on installed nodes
@@ -78,10 +78,15 @@ helper its name says (also as `bluefin-host <name>`; see
 `systemd-sysupdate.timer` (15 min after boot, then every 2 h, randomized) and
 `systemd-sysupdate-reboot.timer` (04:10, randomized; two more runs where the
 fleet reboot lock below is configured), which FSDK's
-`90-sysupdate.preset` would otherwise disable. The timer runs the same
-`systemd-sysupdate update` as a manual update, so enabled features follow the
-OS in lock-step. The reboot unit runs `systemd-sysupdate reboot`, which reboots
-only when a newer version than the booted one is installed.
+`90-sysupdate.preset` would otherwise disable. `systemd-sysupdate.service.d/15-channel.conf`
+dispatches through `bluefinctl sysupdate`: when `/etc/bluefin/channel` is
+absent or `stable` (the default), it runs plain `systemd-sysupdate update`;
+when set to `testing` (`bluefinctl channel testing`), it resolves the latest
+tag from `ghcr.io/projectbluefin/bluefin-server:testing` and runs a host-only
+update with temporary definitions (enabled features follow the OS in
+lock-step; `k0s` and `nvidia-container-toolkit` remain manual). The reboot
+unit runs `systemd-sysupdate reboot`, which reboots only when a newer version
+than the booted one is installed.
 
 - **Boot health gate.** The preset enables
   `systemd-boot-check-no-failures.service` (`RequiredBy=boot-complete.target`,

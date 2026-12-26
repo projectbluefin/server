@@ -12,5 +12,6 @@ case "${nfs3}" in
     *"Failed to find"*"protocol"*|*"Protocol not supported"*) mount_tcp=unresolved ;;
     *) mount_tcp=resolved ;;
 esac
-echo "PROBE netdb protocols=${protocols} services=${services} rpcinfo=${rpcinfo} nfs3-tcp=${mount_tcp} link=$(readlink /etc/protocols),$(readlink /etc/services)"
+echo "PROBE netdb kernel=$(uname -r) protocols=${protocols} services=${services} rpcinfo=${rpcinfo} nfs3-tcp=${mount_tcp} link=$(readlink /etc/protocols),$(readlink /etc/services)"
+echo "PROBE base-units iscsid=$(systemctl is-active iscsid.socket 2>/dev/null) isnsd=$(systemctl is-enabled isnsd.service 2>/dev/null) countme=$(systemctl is-enabled projectbluefin-countme.timer 2>/dev/null)"
 printf '%s\n' "${nfs3}" | tail -n 4 | sed 's/^/PROBE-LOG nfs3: /'

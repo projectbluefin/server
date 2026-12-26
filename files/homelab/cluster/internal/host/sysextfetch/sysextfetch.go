@@ -35,6 +35,7 @@ import (
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/diskless"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatepending"
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatetesting"
 )
 
 const prog = "bluefin-sysext-fetch"
@@ -324,9 +325,9 @@ func Main(h *sys.Host, _ []string) int {
 			}
 			mode = "origin"
 		} else {
-			// 3. An installed node: the release, as the update timer would.
+			// 3. An installed node: the release, following the configured channel.
 			log("fetching through systemd-sysupdate (features: " + features + ")")
-			if rc := h.Exec("systemd-sysupdate", "update"); rc != 0 {
+			if rc := updatetesting.Sysupdate(h, nil); rc != 0 {
 				return rc
 			}
 			mode = "release"

@@ -37,7 +37,7 @@ sudo systemd-sysupdate --component=nvidia-container-toolkit update
 
 ### Try a Testing Release
 
-See [Opt into the testing branch](troubleshooting.md#opt-into-the-testing-branch) for instructions covering installed nodes (`sudo bluefin-host update-testing`), diskless/network-boot nodes, fresh USB installs, and returning to `stable`.
+See [Opt into the testing branch](troubleshooting.md#opt-into-the-testing-branch) for instructions covering installed nodes (`sudo bluefinctl channel testing` or `sudo bluefinctl update-testing`), diskless/network-boot nodes, fresh USB installs, and returning to `stable`.
 
 ## Kernel Selection (LTS Default vs. Mainline)
 
@@ -56,7 +56,7 @@ Check update timers and health status:
 
 ```bash
 systemctl is-active systemd-sysupdate.timer systemd-sysupdate-reboot.timer bluefin-boot-deadline.timer
-sudo bluefin-host update-status
+sudo bluefinctl update-status
 ```
 
 ### Diskless Update Check
@@ -66,8 +66,8 @@ Diskless nodes do not run `systemd-sysupdate` timers. Instead, `bluefin-diskless
 ## Reboot Holds and Coordination
 
 - **Local hold**: Create `/run/reboot-lock` (until reboot) or `/etc/reboot-lock` (persistent) to pause automatic update reboots. Remove the file to resume.
-- **Kubernetes nodes**: `bluefin-host kube-interlock` suppresses `systemd-sysupdate-reboot.service` and sets `/run/reboot-required` so `kured` drains and reboots the node safely.
-- **Non-Kubernetes clusters (FleetLock)**: Configure `bluefin-host reboot-lock` to acquire a FleetLock lease before rebooting and release it via `bluefin-reboot-lock-release.service` after a healthy boot.
+- **Kubernetes nodes**: `bluefinctl kube-interlock` suppresses `systemd-sysupdate-reboot.service` and sets `/run/reboot-required` so `kured` drains and reboots the node safely.
+- **Non-Kubernetes clusters (FleetLock)**: Configure `bluefinctl reboot-lock` to acquire a FleetLock lease before rebooting and release it via `bluefin-reboot-lock-release.service` after a healthy boot.
 
 ## Verify a Release
 

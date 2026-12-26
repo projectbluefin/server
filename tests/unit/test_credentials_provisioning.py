@@ -62,7 +62,7 @@ def test_creds_provisioning_element_stages_all_credential_consumers() -> None:
     commands = "\n".join(data["config"]["install-commands"])
     assert "/usr/lib/sysusers.d/" in commands
     assert "cp -a systemd-src/." in commands
-    # /usr/libexec/bluefin-firstboot-credentials is bluefin-host's.
+    # /usr/libexec/bluefin-firstboot-credentials is bluefinctl's.
     assert "bluefin-firstboot-credentials" not in commands
 
 

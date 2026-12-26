@@ -1,6 +1,6 @@
 """Base-OS facts that several features' tests rely on, asserted here once.
 
-bluefin-host (os-host.bst) runs the helpers of the update path, first boot
+bluefinctl (os-host.bst) runs the helpers of the update path, first boot
 and the module sysexts; os-k0s-first-boot.bst installs files/os/systemd/system,
 where the units that run them live. Presets keep every opt-in feature off
 (AGENTS.md, hard rule 4).
@@ -32,7 +32,7 @@ def host_install() -> str:
 @pytest.mark.parametrize(
     "dependency",
     [
-        # bluefin-host and its /usr/libexec/bluefin-* links.
+        # bluefinctl and its /usr/libexec/bluefin-* links.
         "bluefin-server/os-host.bst",
         # files/os/systemd/system: the units of the update path, k0s and the
         # NVIDIA Container Toolkit.
@@ -43,9 +43,9 @@ def test_the_os_stack_includes(dependency: str) -> None:
     assert dependency in element("os-stack.bst")["depends"]
 
 
-def test_helpers_are_links_to_the_cluster_modules_bluefin_host() -> None:
+def test_helpers_are_links_to_the_cluster_modules_bluefinctl() -> None:
     assert element("os-host.bst")["sources"] == [{"kind": "local", "path": "files/homelab/cluster"}]
-    assert 'ln -s ../bin/bluefin-host "%{install-root}/usr/libexec/bluefin-${helper}"' in host_install()
+    assert 'ln -s ../bin/bluefinctl "%{install-root}/usr/libexec/bluefin-${helper}"' in host_install()
 
 
 # HOST_HELPERS: the names conftest's host_bin links for the tests that run them.
@@ -117,6 +117,15 @@ def test_nodes_that_updated_apply_the_unused_preset_once() -> None:
     go = (ROOT / "files" / "homelab" / "cluster" / "internal" / "host" / "unused" / "unused.go").read_text(encoding="utf-8")
     listed = go.split("var Units = []string{", 1)[1].split("}", 1)[0]
     assert sorted(u.strip().strip('",') for u in listed.split() if u.strip()) == sorted(UNUSED_UNITS)
+
+
+def test_a_failed_unused_preset_migration_does_not_fail_the_boot() -> None:
+    # The migration exits 1 to try again next boot. A failed unit would keep
+    # systemd-boot-check-no-failures.service from marking the boot good, and
+    # repeated bad boots roll back a healthy update.
+    unit = ROOT / "files" / "os" / "systemd" / "system" / "bluefin-disable-unused-migrate.service"
+    assert SystemdFile(unit).value("Service", "SuccessExitStatus") == "1"
+
 
 # Oneshots multi-user.target wants that must run again when started again.
 RERUN_ON_PURPOSE = {

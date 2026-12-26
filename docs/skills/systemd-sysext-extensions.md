@@ -37,7 +37,7 @@ All 14 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-se
 ## Kernel-module sysexts
 
 - Each kernel-module extension (`zfs`, `nvidia-open-595`) ships no `modules.*` index (an index inside an extension would shadow the base image's or another extension's index).
-- `/usr/libexec/bluefin-sysext-modules` (symlink to `bluefin-host`) builds a combined index under `/run/bluefin/kmods` and invokes `modprobe`.
+- `/usr/libexec/bluefin-sysext-modules` (symlink to `bluefinctl`) builds a combined index under `/run/bluefin/kmods` and invokes `modprobe`.
 - Both elements enforce exactly one kernel version under `/usr/lib/modules` (`tests/unit/test_kmod_sysexts.py`).
 
 ## Packaging Constraints

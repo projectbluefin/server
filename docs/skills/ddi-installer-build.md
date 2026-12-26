@@ -35,9 +35,9 @@ Template target: `just homelab-templates [CHECK=1]` compiles `files/homelab/temp
 - All 12 image-locked sysexts (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and 2 independent sysexts (`k0s`, `nvidia-container-toolkit`).
 - Homelab and Home Server templates (`.bu` / `.ign`), `efi-keys/`, SPDX 2.3 SBOM, `SHA256SUMS`, `SHA256SUMS.gpg`.
 
-## `bluefin-host` Go Binary
+## `bluefinctl` Go Binary
 
-`/usr/bin/bluefin-host` (`files/homelab/cluster/cmd/bluefin-host/main.go`) consolidates the runtime helpers installed as `/usr/libexec/bluefin-*` symlinks. Test Go changes with `gofmt -l`, `go vet`, and `go test -race` inside `files/homelab/cluster/`.
+`/usr/bin/bluefinctl` (`files/homelab/cluster/cmd/bluefinctl/main.go`) consolidates the runtime helpers installed as `/usr/libexec/bluefin-*` symlinks. Test Go changes with `gofmt -l`, `go vet`, and `go test -race` inside `files/homelab/cluster/`.
 
 ## QEMU Dogfood Harness
 

@@ -1,4 +1,4 @@
-// Package fetch is the HTTP client the bluefin-host helpers use where the
+// Package fetch is the HTTP client the bluefinctl helpers use where the
 // shell helpers ran curl: http and https only, no redirects followed,
 // connect and total timeouts, an optional size limit, and curl's --retry
 // (timeouts, DNS failures and HTTP 408/429/500/502/503/504/522/524, waiting

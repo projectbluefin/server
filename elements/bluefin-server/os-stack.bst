@@ -22,7 +22,7 @@ depends:
   # Prune sysupdate features the release no longer ships, before an update
   - bluefin-server/os-sysupdate-feature-migrate.bst
 
-  # Runtime helpers (bluefin-host): update status, reboot interlocks, boot
+  # Runtime helpers (bluefinctl): update status, reboot interlocks, boot
   # deadline, diskless update check, sysext fetch, first-boot naming
   - bluefin-server/os-host.bst
 

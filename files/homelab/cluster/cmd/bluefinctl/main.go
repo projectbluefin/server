@@ -1,7 +1,7 @@
-// Command bluefin-host is Bluefin Server's runtime helpers in one static
-// binary. It runs as /usr/bin/bluefin-host <command> or through a symlink
+// Command bluefinctl is Bluefin Server's runtime helpers in one static
+// binary. It runs as /usr/bin/bluefinctl <command> or through a symlink
 // named after the helper it replaces (/usr/libexec/bluefin-update-status ->
-// ../bin/bluefin-host), so unit files and documentation keep their paths.
+// ../bin/bluefinctl), so unit files and documentation keep their paths.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/bootdeadline"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/bootorigin"
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/channel"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/diskless"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/etcmodes"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/etcvendor"
@@ -35,8 +36,9 @@ type command func(h *sys.Host, args []string) int
 // their commands (systemctl, journalctl, depmod, gpgv...) inherited;
 // kured-flag runs bluefin-update-pending.
 var cLocale = map[string]bool{
-	"boot-deadline": true, "boot-origin": true, "diskless-update-check": true,
-	"firstboot-credentials": true, "hostname": true, "reboot-lock": true,
+	"boot-deadline": true, "boot-origin": true, "channel": true,
+	"diskless-update-check": true, "firstboot-credentials": true,
+	"hostname": true, "reboot-lock": true, "sysupdate": true,
 	"sysext-fetch": true, "sysext-modules": true, "update-pending": true,
 	"update-status": true, "update-testing": true, "kured-flag": true,
 }
@@ -59,12 +61,14 @@ var helpers = map[string]command{
 	"update-status-migrate":  updatestatus.Migrate,
 }
 
-// units are run by unit files as /usr/bin/bluefin-host <name>.
+// units are run by unit files as /usr/bin/bluefinctl <name>.
 var units = map[string]command{
 	"boot-is-good":      fleetlock.ReleaseCondition,
+	"channel":           channel.Main,
 	"kube-interlock":    kube.Interlock,
 	"kured-flag":        updatepending.KuredFlag,
 	"mask-uki-transfer": diskless.MaskUKITransfer,
+	"sysupdate":         updatetesting.Sysupdate,
 	"update-testing":    updatetesting.Main,
 }
 
@@ -106,7 +110,7 @@ func usage() int {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	fmt.Fprintf(os.Stderr, "usage: bluefin-host <command> [args...]\ncommands: %s\n", strings.Join(names, " "))
+	fmt.Fprintf(os.Stderr, "usage: bluefinctl <command> [args...]\ncommands: %s\n", strings.Join(names, " "))
 	return 2
 }
 

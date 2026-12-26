@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/channel"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
@@ -187,13 +188,21 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		booted = "unknown"
 	}
-	lines := []string{"Bluefin Server " + booted + ", " + updates, "Last update check: " + check}
+	ch, chErr := channel.Read(h)
+	header := "Bluefin Server " + booted
+	if chErr == nil && ch == channel.Testing {
+		header += " (testing)"
+	}
+	lines := []string{header + ", " + updates, "Last update check: " + check}
+	if chErr != nil {
+		lines = append(lines, "Updates misconfigured: "+chErr.Error())
+	}
 	if failing {
 		lines = append(lines, "Last update check FAILED "+when(s.lastError)+": "+s.error, "  journalctl -u "+unit)
 	}
 	if orphans := orphanFeatures(etcDir, libDirs, blockedFile); len(orphans) > 0 {
 		lines = append(lines, "Updates blocked: enabled feature "+strings.Join(orphans, ", ")+" is not in this release's manifest",
-			"  move /etc/sysupdate.d/"+orphans[0]+".feature.d aside, then run: systemctl start systemd-sysupdate.service")
+			"  move /etc/sysupdate.d/"+strings.Join(orphans, ".feature.d, /etc/sysupdate.d/")+".feature.d aside, then run: systemctl start systemd-sysupdate.service")
 	}
 	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
 	// agetty expands backslash escapes in issue files.

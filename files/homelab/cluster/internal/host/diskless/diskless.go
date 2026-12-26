@@ -168,7 +168,7 @@ func MaskUKITransfer(h *sys.Host, args []string) int {
 	for _, arg := range args {
 		r, ok := strings.CutPrefix(arg, "--root=")
 		if !ok {
-			h.Eprintf("bluefin-host mask-uki-transfer: unknown argument: %s\n", arg)
+			h.Eprintf("bluefinctl mask-uki-transfer: unknown argument: %s\n", arg)
 			return 2
 		}
 		root = strings.TrimSuffix(r, "/")
@@ -178,12 +178,12 @@ func MaskUKITransfer(h *sys.Host, args []string) int {
 	}
 	dir := root + "/run/sysupdate.d"
 	if err := sys.MkdirP(dir); err != nil {
-		h.Eprintf("bluefin-host mask-uki-transfer: %v\n", err)
+		h.Eprintf("bluefinctl mask-uki-transfer: %v\n", err)
 		return 1
 	}
 	for _, transfer := range []string{"20-uki.transfer", "21-uki-mainline.transfer"} {
 		if err := sys.SymlinkForce("/dev/null", dir+"/"+transfer); err != nil {
-			h.Eprintf("bluefin-host mask-uki-transfer: %v\n", err)
+			h.Eprintf("bluefinctl mask-uki-transfer: %v\n", err)
 			return 1
 		}
 	}

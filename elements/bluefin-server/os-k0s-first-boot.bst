@@ -17,7 +17,8 @@ description: |
   (projectbluefin-countme.service, projectbluefin-countme.timer), and
   bluefin-sysupdate-migrate.service plus the systemd-sysupdate.service drop-in
   (05-bluefin-prune-deprecated-features.conf), which archive enabled
-  sysupdate features the remote release no longer ships.
+  sysupdate features the remote release no longer ships, and the channel
+  dispatch drop-in (15-channel.conf).
 
 sources:
   - kind: local

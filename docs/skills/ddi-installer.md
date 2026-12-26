@@ -16,7 +16,7 @@ Operator procedures live in [`docs/boot-and-install.md`](../boot-and-install.md)
 ## When to Use
 
 - Editing `elements/oci/bluefin-server-{image,usr,boot}.bst` or `files/os/repart.d/`.
-- Changing `files/os/sysupdate.d/`, `bluefin-host` update helpers, or initrd units.
+- Changing `files/os/sysupdate.d/`, `bluefinctl` update helpers, or initrd units.
 - Working on the `shim` option or Ignition initrd staging.
 
 ## Release Set (`oci/bluefin-server-image.bst`)

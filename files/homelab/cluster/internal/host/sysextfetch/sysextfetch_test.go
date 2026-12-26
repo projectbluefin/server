@@ -1,6 +1,8 @@
 package sysextfetch
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -103,6 +105,7 @@ func newNode(t *testing.T, features ...string) *node {
 		"BLUEFIN_BOOT_ORIGIN":      "origin",
 		"BLUEFIN_UPDATE_PENDING":   "pending",
 		"BLUEFIN_SYSEXT_FETCH_RUN": n.run,
+		"BLUEFIN_CHANNEL_FILE":     filepath.Join(dir, "channel"),
 	}
 	return n
 }
@@ -149,6 +152,60 @@ func TestNothingEnabled(t *testing.T) {
 	h, code := n.fetch(t, true, false)
 	if code != 0 || h.Out.String() != "bluefin-sysext-fetch: no optional sysupdate feature is enabled; nothing to fetch\n" || len(h.Fake.Calls()) != 0 {
 		t.Errorf("exit %d %q %v", code, h.Out, h.Fake.Calls())
+	}
+}
+
+func TestInstalledNodeFollowsTestingChannel(t *testing.T) {
+	tokSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"token":"tok"}`))
+	}))
+	defer tokSrv.Close()
+	manSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"annotations":{"org.opencontainers.image.version":"26.10.9"}}`))
+	}))
+	defer manSrv.Close()
+	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v26.10.9/SHA256SUMS" {
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer dlSrv.Close()
+
+	n := newNode(t, "kubeadm")
+	n.enable(t, n.etc, "kubeadm", "true")
+	if err := os.WriteFile(n.env["BLUEFIN_CHANNEL_FILE"], []byte("testing\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(n.dir, "usr/lib/sysupdate.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(n.dir, "usr/lib/sysupdate.d/32-kubeadm.transfer"),
+		[]byte("[Transfer]\nFeatures=kubeadm\n[Source]\nPath=https://example.invalid/\n[Target]\nPath="+n.ext+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n.env["BLUEFIN_ROOT"] = n.dir
+	n.env["BLUEFIN_GHCR_TOKEN_URL"] = tokSrv.URL
+	n.env["BLUEFIN_GHCR_MANIFEST_URL"] = manSrv.URL
+	n.env["BLUEFIN_DOWNLOAD_BASE"] = dlSrv.URL
+
+	var seenDefs string
+	h := hosttest.New(n.env, func(argv []string) (string, int) {
+		if argv[0] == "systemd-sysupdate" && len(argv) >= 2 && strings.HasPrefix(argv[1], "--definitions=") {
+			defs := strings.TrimPrefix(argv[1], "--definitions=")
+			if b, err := os.ReadFile(filepath.Join(defs, "32-kubeadm.transfer")); err == nil {
+				seenDefs = string(b)
+			}
+			_ = os.WriteFile(filepath.Join(n.ext, "kubeadm_26.10.3.raw"), nil, 0o644)
+		}
+		return "", 0
+	})
+	if code := Main(h.Host, nil); code != 0 {
+		t.Fatalf("exit %d out=%q err=%q", code, h.Out.String(), h.Err.String())
+	}
+	if !strings.Contains(seenDefs, "Path="+dlSrv.URL+"/v26.10.9/") {
+		t.Fatalf("expected testing URL in staged transfer, got %q", seenDefs)
 	}
 }
 

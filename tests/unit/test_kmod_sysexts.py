@@ -3,7 +3,7 @@
 A modules.* index inside a sysext shadows the base image's and every other
 module sysext's through the overlay. Each module sysext ships only its own
 modules under /usr/lib/modules/<kver>/extra/<name>/, and its load unit runs
-/usr/libexec/bluefin-sysext-modules (bluefin-host), which indexes the
+/usr/libexec/bluefin-sysext-modules (bluefinctl), which indexes the
 merged tree under /run and loads through `modprobe -d`.
 
 Every base-image unit that runs `systemd-sysext refresh` at boot is ordered

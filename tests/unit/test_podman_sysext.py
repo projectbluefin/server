@@ -4,6 +4,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from _systemd import Tmpfile, tmpfiles
+
 ROOT = Path(__file__).resolve().parents[2]
 PODMAN_FILES = ROOT / "files" / "runtimes" / "podman"
 RUNTIME_BST = ROOT / "elements" / "runtimes" / "podman-runtime.bst"
@@ -248,3 +250,22 @@ def test_podman_wrapper_handles_unset_home_and_remote_mode(tmp_path: Path):
     out = run_wrapper(["rm", "-r", "demo"], {})
     assert "ARGV=--module /usr/lib/bluefin/podman/containers.conf rm -r demo\n" in out
 
+
+def test_podman_tmpfiles_copies_defaults_from_share_containers() -> None:
+    rules = tmpfiles(PODMAN_FILES / "tmpfiles.conf")
+    assert rules == [
+        Tmpfile("d", "/etc/containers", "0755", "root", "root", "-", "-"),
+        Tmpfile("C", "/etc/containers/policy.json", "0644", "root", "root", "-", "/usr/lib/bluefin/podman/share/containers/policy.json"),
+        Tmpfile("C", "/etc/containers/registries.conf", "0644", "root", "root", "-", "/usr/lib/bluefin/podman/share/containers/registries.conf"),
+        Tmpfile("C", "/etc/containers/registries.d", "-", "root", "root", "-", "/usr/lib/bluefin/podman/share/containers/registries.d"),
+        Tmpfile("C", "/etc/containers/registries.conf.d", "-", "root", "root", "-", "/usr/lib/bluefin/podman/share/containers/registries.conf.d"),
+    ]
+    runtime_text = RUNTIME_BST.read_text(encoding="utf-8")
+    assert 'cp -a "/podman%{datadir}/containers/." "$root/share/containers/"' in runtime_text
+    assert "/podman/etc/containers" not in runtime_text
+    for expected in (
+        'test -f "$root/share/containers/$f"',
+        'test -d "$root/share/containers/$d"',
+        'test -n "$(ls -A "$root/share/containers/$d")"',
+    ):
+        assert expected in runtime_text

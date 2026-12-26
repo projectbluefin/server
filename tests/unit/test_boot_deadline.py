@@ -2,7 +2,7 @@
 
 bluefin-boot-deadline reboots a boot-counted boot that has not reached
 boot-complete.target by its deadline, so systemd-boot uses up a try and falls
-back. It runs here, as bluefin-host's bluefin-boot-deadline, against fake
+back. It runs here, as bluefinctl's bluefin-boot-deadline, against fake
 systemd tools.
 """
 

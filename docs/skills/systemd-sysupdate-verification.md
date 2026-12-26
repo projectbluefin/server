@@ -30,8 +30,8 @@ Independent component transfers:
 
 `bluefin-server/os-sysupdate-keys.bst` installs the public keyring at `/usr/lib/systemd/import-pubring.pgp` (checked in as `files/os/sysupdate-keys/import-pubring.gpg`). Both `systemd-sysupdate` and initrd `rd.systemd.pull` verify `SHA256SUMS.gpg` against this keyring.
 
-- `bluefin-update-status.service` prints `Updates blocked: enabled feature <feature> is not in this release's manifest`, plus the command to clear it, when an `/etc/sysupdate.d/<feature>.feature.d/` drop-in enables a feature that no local transfer lists in `[Transfer] Features=`, or that `bluefin-sysupdate-migrate` could not archive (recorded in `/run/bluefin-sysupdate-migrate/blocked`).
-- On-demand `testing` pre-release updates: `sudo bluefin-host update-testing [v<ver>]`. Enable optional sysext features beforehand so they update in lock-step. It also updates installed `k0s` and `nvidia-container-toolkit` components, which the timer never does; update k0s controllers before workers. The OS resumes `stable` once a newer Tuesday `stable` release ships.
+- `bluefin-update-status.service` prints `(testing)` next to the version when `/etc/bluefin/channel` selects `testing`, `Updates misconfigured: ...` if invalid, and `Updates blocked: enabled feature <feature> is not in this release's manifest`, plus the command to clear it, when an `/etc/sysupdate.d/<feature>.feature.d/` drop-in enables a feature that no local transfer lists in `[Transfer] Features=`, or that `bluefin-sysupdate-migrate` could not archive (recorded in `/run/bluefin-sysupdate-migrate/blocked`).
+- Channel and `testing` updates: `sudo bluefinctl channel [stable|testing]` sets `/etc/bluefin/channel` for `systemd-sysupdate.service.d/15-channel.conf` (`bluefinctl sysupdate`, host-only on the timer). One-off pull without changing `/etc`: `sudo bluefinctl update-testing [v<ver>]` (also updates installed `k0s` and `nvidia-container-toolkit` components; update k0s controllers before workers). Both resolve the newest tag from `ghcr.io/projectbluefin/bluefin-server:testing` (`org.opencontainers.image.version`) instead of `api.github.com` and still download/GPG-verify from GitHub Releases.
 
 ## In-Element Signing (`oci/bluefin-server-image.bst`)
 
@@ -47,7 +47,7 @@ It also exports `sysupdate-keys/import-pubring.pgp` for `release-dry-run` (not p
 
 ## Publishing (`scripts/publish-release.sh`)
 
-- **`build.yml` (`release` job on `main`)**: verifies `SHA256SUMS.gpg`, publishes an immutable GitHub Pre-release (`--prerelease --latest=false`), pushes ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>,testing`, and attaches Sigstore provenance + SPDX SBOM attestations.
+- **`build.yml` (`release` job on `main`)**: verifies `SHA256SUMS.gpg`, pushes ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>`, attaches Sigstore provenance + SPDX SBOM attestations, publishes an immutable GitHub Pre-release (`--prerelease --latest=false`), and only then moves `:testing` to that version (`tag-channel`).
 - **`promote-stable.yml` (Tuesdays)**: see [`ci-tooling.md`](ci-tooling.md) for the blocker rules, provenance/parity/upgrade/rollback gates, and SLSA VSA emitted before promoting the exact digest to `:stable`, `:latest`, and GitHub Latest.
 - **`release-dry-run`**: runs `verify`, pushes to a digest-pinned local `registry` service container, and renders `gh release create` on PRs that build.
 
