@@ -584,15 +584,16 @@ cmd_verify_parity() {
     done
     check_version "${ver}"
     [ -d "${dir}" ] || die "no such directory: ${dir}"
-    local digest manifest_ver
+    (cd "${dir}" && sha256sum -c --quiet SHA256SUMS) \
+        || die "${dir} files do not match SHA256SUMS"
+    local digest manifest manifest_ver
     digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
-    manifest_ver="$(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
-        | jq -r '.annotations["org.opencontainers.image.version"] // empty')"
+    manifest="$(oras manifest fetch "${flags[@]}" "${ref}@${digest}")"
+    manifest_ver="$(jq -r '.annotations["org.opencontainers.image.version"] // empty' <<<"${manifest}")"
     [ "${manifest_ver}" = "${ver}" ] \
         || die "${ref}@${digest} declares version '${manifest_ver}', expected '${ver}'"
     diff -u <(published_digests "${dir}" "${ver}") \
-        <(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
-            | jq -r --arg k "${TITLE_KEY}" '.layers[] | "\(.digest | ltrimstr("sha256:")) \(.annotations[$k])"' \
+        <(jq -r --arg k "${TITLE_KEY}" '.layers[] | "\(.digest | ltrimstr("sha256:")) \(.annotations[$k])"' <<<"${manifest}" \
             | LC_ALL=C sort -k2) \
         || die "${dir} does not match ${ref}@${digest}"
     echo "parity verified: ${dir} matches ${ref}@${digest}"
