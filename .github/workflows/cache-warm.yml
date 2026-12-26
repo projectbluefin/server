@@ -3,8 +3,42 @@ name: Warm BuildStream cache
 on:
   push:
     branches: [main]
+    paths:
+      - ".github/workflows/cache-warm.yml"
+      - "Justfile"
+      - "project.conf"
+      - "include/**"
+      - "patches/**"
+      - "scripts/kernel-cache.sh"
+      - "scripts/check-release-keys.sh"
+      - "scripts/ci-runner-disk.sh"
+      - "elements/freedesktop-sdk.bst"
+      - "elements/plugins/**"
+      - "elements/base/**"
+      - "elements/bluefin-server/keys/linux-module-cert.bst"
+      - "elements/bluefin-server/nfs-utils.bst"
+      - "elements/bluefin-server/rpcbind.bst"
+      - "elements/bluefin-server/os-host.bst"
+      - "elements/homebrew/seed.bst"
+      - "elements/k0s/**"
+      - "elements/kernel/**"
+      - "elements/kubeadm/**"
+      - "elements/nvidia/**"
+      - "elements/oci/k0s-sysext.bst"
+      - "elements/oci/nvidia-container-toolkit-sysext.bst"
+      - "elements/runtimes/podman-runtime.bst"
+      - "elements/runtimes/docker-bin.bst"
+      - "elements/zfs/**"
+      - "files/dev-keys/**"
+      - "files/release-keys/**"
+      - "files/homebrew/**"
+      - "files/homelab/cluster/**"
+      - "files/k0s/sysext/**"
+      - "files/kernel-lts/**"
+      - "files/nvidia-container-toolkit/sysext/**"
+      - "files/runtimes/podman/**"
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "30 3 * * 0"
   workflow_dispatch:
 
 # A seed must not occupy build.yml's serialized release queue.
