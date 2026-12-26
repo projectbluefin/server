@@ -4,7 +4,8 @@
 #   publish-release.sh verify            DIR VERSION KEYRING [--existing]
 #   publish-release.sh taggable          VERSION
 #   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
-#   publish-release.sh oci               DIR VERSION REF [--channel TAG] [--plain-http] [--pull-back]
+#   publish-release.sh oci               DIR VERSION REF [--channel TAG | --no-channel] [--plain-http] [--pull-back]
+#   publish-release.sh tag-channel       VERSION REF CHANNEL [--plain-http]
 #   publish-release.sh promote-candidate [--soak-hours HOURS] [--release TAG] [--force]
 #   publish-release.sh promote-stable    VERSION REF [--plain-http]
 #
@@ -394,8 +395,8 @@ cmd_release() {
 }
 
 cmd_oci() {
-    [ $# -ge 3 ] || die "usage: oci DIR VERSION REF [--channel TAG] [--plain-http] [--pull-back]"
-    local dir="$1" ver="$2" ref="$3" channel=latest pull_back=0 flags=()
+    [ $# -ge 3 ] || die "usage: oci DIR VERSION REF [--channel TAG | --no-channel] [--plain-http] [--pull-back]"
+    local dir="$1" ver="$2" ref="$3" channel=latest no_channel=0 pull_back=0 flags=()
     shift 3
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -403,6 +404,7 @@ cmd_oci() {
                 [ $# -ge 2 ] || die "--channel requires a tag name"
                 channel="$2"
                 shift ;;
+            --no-channel) no_channel=1 ;;
             --plain-http) flags+=(--plain-http) ;;
             --pull-back) pull_back=1 ;;
             *) die "unknown option: $1" ;;
@@ -415,13 +417,15 @@ cmd_oci() {
     local files=()
     mapfile -t files < <(published_files "${dir}")
 
-    local current tags="${ver}" newest=false
-    current="$(oci_channel_version "${ref}" "${channel}" "${flags[@]}")"
-    if is_newest "${ver}" "${current}"; then
-        tags="${ver},${channel}"
-        newest=true
-    else
-        echo "::notice title=${channel} not moved::${ref}:${channel} stays at ${current}, newer than ${ver}"
+    local current="" tags="${ver}" newest=false
+    if [ "${no_channel}" = 0 ]; then
+        current="$(oci_channel_version "${ref}" "${channel}" "${flags[@]}")"
+        if is_newest "${ver}" "${current}"; then
+            tags="${ver},${channel}"
+            newest=true
+        else
+            echo "::notice title=${channel} not moved::${ref}:${channel} stays at ${current}, newer than ${ver}"
+        fi
     fi
 
     (cd "${dir}" && oras push "${flags[@]}" \
@@ -433,7 +437,7 @@ cmd_oci() {
 
     local digest channel_digest
     digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
-    if [ "${newest}" = true ]; then
+    if [ "${no_channel}" = 0 ] && [ "${newest}" = true ]; then
         channel_digest="$(oras resolve "${flags[@]}" "${ref}:${channel}")"
         [ "${digest}" = "${channel_digest}" ] || die "${ref}:${channel} is ${channel_digest}, not ${digest}"
     fi
@@ -609,6 +613,42 @@ cmd_promote_stable() {
     output latest "${latest}"
 }
 
+# Point REF:CHANNEL at REF:VERSION when VERSION is at or above the current
+# channel tag. Used after creating the GitHub Release so mutable channel tags
+# never advance before their matching git tag exists.
+cmd_tag_channel() {
+    [ $# -ge 3 ] || die "usage: tag-channel VERSION REF CHANNEL [--plain-http]"
+    local ver="$1" ref="$2" channel="$3" flags=()
+    shift 3
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --plain-http) flags+=(--plain-http) ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    check_version "${ver}"
+    [[ "${channel}" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid channel tag: ${channel}"
+    local digest manifest_ver current tagged moved=false
+    digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
+    manifest_ver="$(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
+        | jq -r '.annotations["org.opencontainers.image.version"] // empty')"
+    [ "${manifest_ver}" = "${ver}" ] \
+        || die "${ref}@${digest} declares version '${manifest_ver}', expected '${ver}'"
+    current="$(oci_channel_version "${ref}" "${channel}" "${flags[@]}")"
+    if is_newest "${ver}" "${current}"; then
+        oras tag "${flags[@]}" "${ref}@${digest}" "${channel}"
+        tagged="$(oras resolve "${flags[@]}" "${ref}:${channel}")"
+        [ "${tagged}" = "${digest}" ] || die "${ref}:${channel} is ${tagged}, not ${digest}"
+        moved=true
+    else
+        echo "::notice title=${channel} not moved::${ref}:${channel} stays at ${current}, newer than ${ver}"
+    fi
+    output digest "${digest}"
+    output channel "${channel}"
+    output moved "${moved}"
+}
+
 sub="${1:-}"
 [ $# -gt 0 ] && shift
 case "${sub}" in
@@ -616,7 +656,8 @@ case "${sub}" in
     taggable) cmd_taggable "$@" ;;
     release) cmd_release "$@" ;;
     oci) cmd_oci "$@" ;;
+    tag-channel) cmd_tag_channel "$@" ;;
     promote-candidate) cmd_promote_candidate "$@" ;;
     promote-stable) cmd_promote_stable "$@" ;;
-    *) die "usage: $0 verify|taggable|release|oci|promote-candidate|promote-stable ..." ;;
+    *) die "usage: $0 verify|taggable|release|oci|tag-channel|promote-candidate|promote-stable ..." ;;
 esac
