@@ -5,7 +5,8 @@
 #   publish-release.sh taggable          VERSION
 #   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
 #   publish-release.sh oci               DIR VERSION REF [--channel TAG] [--plain-http] [--pull-back]
-#   publish-release.sh promote-candidate [--soak-hours HOURS] [--release TAG] [--force]
+#   publish-release.sh promote-candidate [--soak-hours HOURS] [--release TAG] [--force] [--reason TEXT]
+#   publish-release.sh verify-parity     DIR VERSION REF [--plain-http]
 #   publish-release.sh promote-stable    VERSION REF [--plain-http]
 #
 # .github/workflows/build.yml runs these same commands in the `release` job
@@ -467,7 +468,7 @@ cmd_oci() {
 }
 
 cmd_promote_candidate() {
-    local soak_hours=48 requested="" force=0
+    local soak_hours=48 requested="" force=0 reason=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --soak-hours)
@@ -478,11 +479,18 @@ cmd_promote_candidate() {
                 [ $# -ge 2 ] || die "--release requires a tag"
                 requested="$2"
                 shift ;;
+            --reason)
+                [ $# -ge 2 ] || die "--reason requires text"
+                reason="$2"
+                shift ;;
             --force) force=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
     done
+    if [ "${force}" = 1 ] && [ -z "${reason}" ]; then
+        die "--force requires a non-empty --reason for auditability"
+    fi
     [[ "${soak_hours}" =~ ^[0-9]+$ ]] || die "invalid --soak-hours: ${soak_hours}"
     local repo="${GH_REPO:-${GITHUB_REPOSITORY:-projectbluefin/server}}"
     local now="${NOW_EPOCH:-$(date -u +%s)}"
@@ -490,18 +498,19 @@ cmd_promote_candidate() {
     prev="$(published_github_versions "${repo}" | tail -n1)"
 
     if [ "${force}" = 0 ]; then
-        local hold_issues nightly_issues issues blocker
+        local hold_issues bot_issues issues blocker
         # Anyone can open an issue with any title on a public repository, so
         # the title only counts when tracking-issue.sh opened it with the
         # workflow's GITHUB_TOKEN. Labels need triage rights already. Query
         # each blocker class directly so >100 open issues never hide a hold.
         hold_issues="$(gh issue list --repo "${repo}" --state open --label promotion-hold --limit 100 --json title,labels,author)" \
             || die "cannot list open issues of ${repo}"
-        nightly_issues="$(gh issue list --repo "${repo}" --state open --author 'github-actions[bot]' --limit 100 --json title,labels,author)" \
+        bot_issues="$(gh issue list --repo "${repo}" --state open --author 'github-actions[bot]' --limit 100 --json title,labels,author)" \
             || die "cannot list open issues of ${repo}"
-        issues="$(jq -s 'add' <<<"${hold_issues}"$'\n'"${nightly_issues}")"
+        issues="$(jq -s 'add' <<<"${hold_issues}"$'\n'"${bot_issues}")"
         blocker="$(jq -r '
-            [ .[] | select((.title == "Nightly build failing" and .author.login == "app/github-actions")
+            [ .[] | select(((.title == "Nightly build failing" or .title == "Reproducibility check failing")
+                            and .author.login == "app/github-actions")
                            or any(.labels[]?; .name == "promotion-hold")) | .title ]
             | first // empty
         ' <<<"${issues}")"
@@ -555,6 +564,38 @@ cmd_promote_candidate() {
     output version "${ver}"
     output previous_tag "${prev:+v${prev}}"
     output previous_version "${prev}"
+    output forced "$([ "${force}" = 1 ] && echo true || echo false)"
+    output reason "${reason}"
+}
+
+# Verify that every file in DIR (downloaded from GitHub Release) matches the
+# OCI manifest layers at REF:VERSION byte-for-byte.
+cmd_verify_parity() {
+    [ $# -ge 3 ] || die "usage: verify-parity DIR VERSION REF [--plain-http]"
+    local dir="$1" ver="$2" ref="$3" flags=()
+    shift 3
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --plain-http) flags+=(--plain-http) ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    check_version "${ver}"
+    [ -d "${dir}" ] || die "no such directory: ${dir}"
+    local digest manifest_ver
+    digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
+    manifest_ver="$(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
+        | jq -r '.annotations["org.opencontainers.image.version"] // empty')"
+    [ "${manifest_ver}" = "${ver}" ] \
+        || die "${ref}@${digest} declares version '${manifest_ver}', expected '${ver}'"
+    diff -u <(published_digests "${dir}" "${ver}") \
+        <(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
+            | jq -r --arg k "${TITLE_KEY}" '.layers[] | "\(.digest | ltrimstr("sha256:")) \(.annotations[$k])"' \
+            | LC_ALL=C sort -k2) \
+        || die "${dir} does not match ${ref}@${digest}"
+    echo "parity verified: ${dir} matches ${ref}@${digest}"
+    output digest "${digest}"
 }
 
 cmd_promote_stable() {
@@ -616,7 +657,8 @@ case "${sub}" in
     taggable) cmd_taggable "$@" ;;
     release) cmd_release "$@" ;;
     oci) cmd_oci "$@" ;;
+    verify-parity) cmd_verify_parity "$@" ;;
     promote-candidate) cmd_promote_candidate "$@" ;;
     promote-stable) cmd_promote_stable "$@" ;;
-    *) die "usage: $0 verify|taggable|release|oci|promote-candidate|promote-stable ..." ;;
+    *) die "usage: $0 verify|taggable|release|oci|verify-parity|promote-candidate|promote-stable ..." ;;
 esac

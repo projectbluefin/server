@@ -23,6 +23,10 @@ on:
         required: false
         type: boolean
         default: false
+      reason:
+        description: Required justification when force=true (recorded in the SLSA VSA)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -41,6 +45,8 @@ jobs:
       version: ${{ steps.pick.outputs.version }}
       previous_tag: ${{ steps.pick.outputs.previous_tag }}
       previous_version: ${{ steps.pick.outputs.previous_version }}
+      forced: ${{ steps.pick.outputs.forced }}
+      reason: ${{ steps.pick.outputs.reason }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +62,7 @@ jobs:
           REQUESTED: ${{ inputs.release }}
           SOAK_HOURS: ${{ inputs.soak_hours || '48' }}
           FORCE: ${{ inputs.force && 'true' || 'false' }}
+          REASON: ${{ inputs.reason }}
         run: |
           set -euo pipefail
           [[ "${SOAK_HOURS}" =~ ^[0-9]+$ ]] || { echo "::error::invalid soak_hours: ${SOAK_HOURS}"; exit 1; }
@@ -65,7 +72,7 @@ jobs:
             args+=(--release "${REQUESTED}")
           fi
           if [ "${FORCE}" = true ]; then
-            args+=(--force)
+            args+=(--force --reason "${REASON}")
           fi
           bash scripts/publish-release.sh promote-candidate "${args[@]}"
 
@@ -132,6 +139,12 @@ jobs:
           mkdir dist
           sudo mount --bind /mnt/dist dist
 
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
       - name: Download and verify stable and candidate release sets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,6 +160,7 @@ jobs:
           bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg "${existing[@]}"
           gh release download "${TAG}" --dir dist/testing
           bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+          bash scripts/publish-release.sh verify-parity dist/testing "${TAG#v}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
 
       - name: Install QEMU and OVMF
         run: bash scripts/ci/install-qemu-ovmf.sh
@@ -163,14 +177,71 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  e2e-upgrade-sysexts:
+    needs: [select, verify-provenance]
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.select.outputs.previous_tag != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the candidate tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.tag }}
+          persist-credentials: false
+
+      - name: Put dist/ on the runner's large disk
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/dist
+          mkdir dist
+          sudo mount --bind /mnt/dist dist
+
+      - name: Download and verify stable and candidate release sets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREV_TAG: ${{ needs.select.outputs.previous_tag }}
+          TAG: ${{ needs.select.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "${PREV_TAG}" --dir dist/stable
+          existing=()
+          if grep -q -- --existing scripts/publish-release.sh; then existing=(--existing); fi
+          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg "${existing[@]}"
+          gh release download "${TAG}" --dir dist/testing
+          bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+
+      - name: Install QEMU and OVMF
+        run: bash scripts/ci/install-qemu-ovmf.sh
+
+      - name: Live upgrade with sysexts and release-signed rollback (stable -> testing -> stable)
+        env:
+          DOGFOOD_UPGRADE_SYSEXTS: '1'
+          DOGFOOD_UPGRADE_ROLLBACK: '1'
+          DOGFOOD_STATE: dist/dogfood-upgrade-sysexts
+        run: bash scripts/dogfood-upgrade.sh dist/stable dist/testing
+
+      - name: Upload upgrade logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-stable-upgrade-sysexts
+          path: dist/dogfood-upgrade-sysexts/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   promote:
-    needs: [select, verify-provenance, e2e, e2e-upgrade]
-    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.e2e.result == 'success' && (needs.e2e-upgrade.result == 'success' || needs.e2e-upgrade.result == 'skipped') }}
+    needs: [select, verify-provenance, e2e, e2e-upgrade, e2e-upgrade-sysexts]
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.e2e.result == 'success' && (needs.e2e-upgrade.result == 'success' || needs.e2e-upgrade.result == 'skipped') && (needs.e2e-upgrade-sysexts.result == 'success' || needs.e2e-upgrade-sysexts.result == 'skipped') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    environment: release
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     env:
       VERSION: ${{ needs.select.outputs.version }}
     steps:
@@ -187,6 +258,7 @@ jobs:
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
       - name: Promote OCI tags and GitHub Release to stable
+        id: promote
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -195,6 +267,79 @@ jobs:
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           bash scripts/publish-release.sh promote-stable "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
+
+      - name: Build SLSA Verification Summary Attestation (VSA)
+        env:
+          IMAGE_REF: ghcr.io/${{ github.repository_owner }}/bluefin-server
+          DIGEST: ${{ steps.promote.outputs.digest }}
+          FORCED: ${{ needs.select.outputs.forced }}
+          REASON: ${{ needs.select.outputs.reason }}
+          PREV_TAG: ${{ needs.select.outputs.previous_tag }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          UPGRADE_RESULT: ${{ needs.e2e-upgrade.result }}
+          UPGRADE_SYSEXTS_RESULT: ${{ needs.e2e-upgrade-sysexts.result }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg id "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg resource "${IMAGE_REF,,}@${DIGEST}" \
+            --arg version "${VERSION}" \
+            --arg prev "${PREV_TAG}" \
+            --arg forced "${FORCED}" \
+            --arg reason "${REASON}" \
+            --arg e2e "${E2E_RESULT}" \
+            --arg upg "${UPGRADE_RESULT}" \
+            --arg upgs "${UPGRADE_SYSEXTS_RESULT}" \
+            '{
+              verifier: { id: $id },
+              timeVerified: $time,
+              resourceUri: $resource,
+              policy: { uri: "https://github.com/projectbluefin/server/blob/main/.github/workflows/promote-stable.yml" },
+              inputAttestations: [],
+              verificationResult: "PASSED",
+              verifiedLevels: ["SLSA_BUILD_LEVEL_2", "BLUEFIN_PROMOTED_STABLE"],
+              dependencyLevels: {},
+              slsaVersion: "1.1",
+              bluefinMetadata: {
+                version: $version,
+                previousStable: $prev,
+                forced: ($forced == "true"),
+                forceReason: $reason,
+                e2e: $e2e,
+                upgradeBare: $upg,
+                upgradeSysextsRollback: $upgs
+              }
+            }' > "${RUNNER_TEMP}/vsa.json"
+
+      - name: Attest SLSA VSA on promoted OCI artifact
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/bluefin-server
+          subject-digest: ${{ steps.promote.outputs.digest }}
+          predicate-type: https://slsa.dev/verification_summary/v1
+          predicate-path: ${{ runner.temp }}/vsa.json
+          push-to-registry: true
+
+      - name: Post-promotion live verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DIGEST: ${{ steps.promote.outputs.digest }}
+          IMAGE_REF: ghcr.io/${{ github.repository_owner }}/bluefin-server
+        run: |
+          set -euo pipefail
+          ref="${IMAGE_REF,,}"
+          for tag in stable latest "${VERSION}"; do
+            got="$(oras resolve "${ref}:${tag}")"
+            [ "${got}" = "${DIGEST}" ] || { echo "::error::${ref}:${tag} is ${got}, expected ${DIGEST}"; exit 1; }
+          done
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "${tmp}"' EXIT
+          curl -fsSL --retry 3 -o "${tmp}/SHA256SUMS" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/SHA256SUMS"
+          curl -fsSL --retry 3 -o "${tmp}/SHA256SUMS.gpg" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/SHA256SUMS.gpg"
+          gpgv --keyring files/os/sysupdate-keys/import-pubring.gpg "${tmp}/SHA256SUMS.gpg" "${tmp}/SHA256SUMS"
+          echo "Post-promotion live check passed for ${VERSION} (${DIGEST})"
 
   post-release:
     name: Post-release dispatches (docs, website)
@@ -235,7 +380,7 @@ jobs:
             -f event_type=server-release
 
   status:
-    needs: [select, verify-provenance, e2e, e2e-upgrade, promote, post-release]
+    needs: [select, verify-provenance, e2e, e2e-upgrade, e2e-upgrade-sysexts, promote, post-release]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10

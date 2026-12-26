@@ -109,7 +109,7 @@ def test_signing_secrets_only_reach_main_only_environments() -> None:
     assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(post_release)
     for jobs in (JOBS, CACHE_JOBS, PROMOTE_JOBS):
         for name, job in jobs.items():
-            if name not in ("build", "post-release", "sdk-cache", "kernel-cache"):
+            if name not in ("build", "post-release", "promote", "sdk-cache", "kernel-cache"):
                 assert "secrets." not in json.dumps(job), name
                 assert "environment" not in job, name
 
