@@ -301,6 +301,24 @@ def test_every_patch_targets_a_declared_component() -> None:
     assert set(render.PATCHES) <= declared
 
 
+def test_cilium_patch_parameterizes_routing_knobs() -> None:
+    docs = [
+        {"kind": "ConfigMap", "metadata": {"name": "cilium-config"}, "data": {
+            "routing-mode": "tunnel",
+            "auto-direct-node-routes": "false",
+        }},
+        {"kind": "ConfigMap", "metadata": {"name": "other"}, "data": {"routing-mode": "tunnel"}},
+    ]
+    cm, other = render.patch_cilium(docs)
+    assert cm["data"] == {
+        "routing-mode": "${HOMELAB_CILIUM_ROUTING_MODE}",
+        "ipv4-native-routing-cidr": "${HOMELAB_CILIUM_IPV4_NATIVE_ROUTING_CIDR}",
+        "auto-direct-node-routes": "${HOMELAB_CILIUM_AUTO_DIRECT_NODE_ROUTES}",
+        "enable-host-legacy-routing": "${HOMELAB_CILIUM_HOST_LEGACY_ROUTING}",
+    }
+    assert other["data"] == {"routing-mode": "tunnel"}
+
+
 def test_local_path_patch_moves_storage_to_var_and_becomes_default() -> None:
     docs = [
         {"kind": "ConfigMap", "metadata": {"name": "local-path-config"}, "data": {

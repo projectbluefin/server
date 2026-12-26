@@ -136,6 +136,24 @@ applied_components() {
     cilium=$(ls "${APPLIED}"/*-10-cilium.yaml)
     grep -q 'value: "192.0.2.10"' "${cilium}"
     grep -q 'value: "6443"' "${cilium}"
+    grep -q 'routing-mode: "tunnel"' "${cilium}"
+    grep -q 'ipv4-native-routing-cidr: ""' "${cilium}"
+    grep -q 'auto-direct-node-routes: "false"' "${cilium}"
+    grep -q 'enable-host-legacy-routing: "false"' "${cilium}"
+    ! grep -q 'HOMELAB_' "${cilium}"
+}
+
+@test "kubeadm: Cilium native routing and host-legacy overrides" {
+    kubeadm_node
+    run_applier HOMELAB_CILIUM_ROUTING_MODE=native \
+        HOMELAB_CILIUM_AUTO_DIRECT_NODE_ROUTES=true \
+        HOMELAB_CILIUM_HOST_LEGACY_ROUTING=true
+    [ "$status" -eq 0 ]
+    cilium=$(ls "${APPLIED}"/*-10-cilium.yaml)
+    grep -q 'routing-mode: "native"' "${cilium}"
+    grep -q 'ipv4-native-routing-cidr: "10.244.0.0/16"' "${cilium}"
+    grep -q 'auto-direct-node-routes: "true"' "${cilium}"
+    grep -q 'enable-host-legacy-routing: "true"' "${cilium}"
     ! grep -q 'HOMELAB_' "${cilium}"
 }
 

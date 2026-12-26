@@ -1,0 +1,15 @@
+[Unit]
+Description=Load the amdgpu kernel module
+DefaultDependencies=no
+After=systemd-sysext.service systemd-udev-trigger.service
+ConditionPathIsDirectory=!/sys/module/amdgpu
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The sysext ships no module index; the base image's helper indexes the merged
+# module tree under /run and loads amdgpu from it.
+ExecStart=/usr/libexec/bluefin-sysext-modules amdgpu
+
+[Install]
+WantedBy=multi-user.target

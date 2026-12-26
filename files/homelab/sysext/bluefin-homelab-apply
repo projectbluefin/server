@@ -43,6 +43,10 @@ err() { echo "<3>$*"; }
 declare -A PATTERN=(
 	[K8S_SERVICE_HOST]='^[A-Za-z0-9.:-]+$'
 	[K8S_SERVICE_PORT]='^[0-9]{1,5}$'
+	[CILIUM_ROUTING_MODE]='^(tunnel|native)$'
+	[CILIUM_IPV4_NATIVE_ROUTING_CIDR]='^[0-9./]+$'
+	[CILIUM_AUTO_DIRECT_NODE_ROUTES]='^(true|false)$'
+	[CILIUM_HOST_LEGACY_ROUTING]='^(true|false)$'
 	[METALLB_ADDRESSES]='^[0-9A-Fa-f.:/, -]+$'
 	[ACME_EMAIL]='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$'
 	[ACME_SERVER]='^https://[A-Za-z0-9./_-]+$'
@@ -66,6 +70,9 @@ declare -A PATTERN=(
 	[KUBESTELLAR_CONSOLE_ADMIN_LOGINS]='^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$'
 )
 declare -A DEFAULT=(
+	[CILIUM_ROUTING_MODE]=tunnel
+	[CILIUM_AUTO_DIRECT_NODE_ROUTES]=false
+	[CILIUM_HOST_LEGACY_ROUTING]=false
 	[ACME_SERVER]=https://acme-v02.api.letsencrypt.org/directory
 	[GATEWAY_ISSUER]=homelab-ca
 	[ARGOCD_ROOT_REVISION]=HEAD
@@ -180,6 +187,10 @@ input() {
 	case $1 in
 	# Both follow the HOMELAB_MCP_READ_WRITE switch: the MCP server is
 	# read-only and its client's write grant absent unless it is on.
+	CILIUM_IPV4_NATIVE_ROUTING_CIDR)
+		if [ "$(input CILIUM_ROUTING_MODE 2>/dev/null)" = native ]; then echo 10.244.0.0/16; fi
+		return 0
+		;;
 	MCP_READ_ONLY)
 		if enabled HOMELAB_MCP_READ_WRITE off >&2; then echo false; else echo true; fi
 		return 0

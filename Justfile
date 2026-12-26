@@ -89,7 +89,7 @@ validate: gen-dev-keys
     python3 .github/scripts/check-release-version.py
     python3 .github/scripts/check-k0s-version.py
     python3 .github/scripts/check-renovate-series.py
-    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
+    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/amdgpu-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
 
 # Run the unit test suite (pytest in parallel with coverage + bats; bats from
 # a container if not installed). `pytest -m "not slow"` skips the slow tests
@@ -255,6 +255,16 @@ build-zfs-sysext: gen-dev-keys
 [group('sysext')]
 export-zfs-sysext: build-zfs-sysext
     just _export-sysext-element zfs-sysext zfs_
+
+# Build the opt-in amdgpu systemd-sysext (locked to one image version).
+[group('sysext')]
+build-amdgpu-sysext: gen-dev-keys
+    just bst build oci/amdgpu-sysext.bst
+
+# Export the amdgpu sysext + SHA256SUMS to dist/sysext/.
+[group('sysext')]
+export-amdgpu-sysext: build-amdgpu-sysext
+    just _export-sysext-element amdgpu-sysext amdgpu_
 
 # Build the homelab sysext (component manifests + bluefin-homelab-apply) and
 # its add-on sysexts (Argo Workflows, MCP server, KubeStellar).

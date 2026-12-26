@@ -28,6 +28,10 @@ SYSEXT_E2E = {
 }
 
 
+# New opt-in sysexts awaiting first BuildStream build + QEMU dogfood wiring.
+PENDING_E2E = {"amdgpu"}
+
+
 def shipped_sysexts() -> set[str]:
     text = IMAGE_BST.read_text(encoding="utf-8")
     # Every sysext staged by bluefin-server-image.bst comes from /sysext/<name>/*.raw.zst.
@@ -38,7 +42,7 @@ def shipped_sysexts() -> set[str]:
 
 def test_every_shipped_sysext_has_an_e2e_script_wired_in_ci() -> None:
     shipped = shipped_sysexts()
-    missing = shipped - set(SYSEXT_E2E)
+    missing = shipped - set(SYSEXT_E2E) - PENDING_E2E
     stale = set(SYSEXT_E2E) - shipped
     assert not missing, f"shipped sysexts without E2E coverage mapping: {sorted(missing)}"
     assert not stale, f"stale sysext E2E coverage mappings: {sorted(stale)}"

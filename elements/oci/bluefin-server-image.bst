@@ -34,7 +34,7 @@ description: |
                                            homelab Ignition templates: Butane source
                                            and compiled Ignition (homelab/homelab-templates.bst)
     efi-keys/                              Secure Boot enrollment payloads
-    zfs_<ver>.raw.zst, kubestellar_<ver>.raw.zst, kubeadm_<ver>.raw.zst,
+    zfs_<ver>.raw.zst, amdgpu_<ver>.raw.zst, kubestellar_<ver>.raw.zst, kubeadm_<ver>.raw.zst,
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
     nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst
                                            opt-in sysexts locked to this image version
@@ -92,6 +92,9 @@ build-depends:
 - filename: oci/zfs-sysext.bst
   config:
     location: /sysext/zfs
+- filename: oci/amdgpu-sysext.bst
+  config:
+    location: /sysext/amdgpu
 - filename: oci/kubeadm-sysext.bst
   config:
     location: /sysext/kubeadm
@@ -333,6 +336,7 @@ config:
     set -eu
     cp /sysext/k0s/k0s-*.raw.zst /sysext/kubestellar/kubestellar_%{image-version}.raw.zst \
        /sysext/zfs/zfs_%{image-version}.raw.zst \
+       /sysext/amdgpu/amdgpu_%{image-version}.raw.zst \
        /sysext/kubeadm/kubeadm_%{image-version}.raw.zst \
        /sysext/homelab/homelab_%{image-version}.raw.zst \
        /sysext/argo-workflows/argo-workflows_%{image-version}.raw.zst \

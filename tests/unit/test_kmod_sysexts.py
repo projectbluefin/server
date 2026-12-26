@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ELEMENTS = ROOT / "elements"
 HELPER = ROOT / "files" / "homelab" / "cluster" / "internal" / "host" / "kmods" / "kmods.go"
 HELPER_PATH = "/usr/libexec/bluefin-sysext-modules"
+AMDGPU_SRC = ROOT / "files" / "amdgpu" / "sysext"
 ZFS_SRC = ROOT / "files" / "zfs" / "sysext"
 NVIDIA_SRC = ROOT / "files" / "nvidia" / "sysext"
 
@@ -49,7 +50,12 @@ def module_sysexts() -> dict[str, str]:
 
 
 def test_the_module_sysexts_are_known() -> None:
-    assert sorted(module_sysexts()) == ["nvidia-open-595-sysext.bst", "nvidia-open-620-sysext.bst", "zfs-sysext.bst"]
+    assert sorted(module_sysexts()) == [
+        "amdgpu-sysext.bst",
+        "nvidia-open-595-sysext.bst",
+        "nvidia-open-620-sysext.bst",
+        "zfs-sysext.bst",
+    ]
 
 
 @pytest.mark.parametrize("element", sorted(module_sysexts()))
@@ -69,7 +75,7 @@ def test_modules_stay_locked_to_the_image_kernel(element: str) -> None:
     assert deps["bluefin-server/kernel-modules.bst"] == "/kernel-modules"
     script = module_sysexts()[element]
     assert 'kver="$(ls "/kernel-modules${moddir}")"' in script
-    assert re.search(r'if \[ "\$\{(zfs|nv)_kver\}" != "\$\{kver\}" \]', script)
+    assert re.search(r'if \[ "\$\{(zfs|nv|amdgpu)_kver\}" != "\$\{kver\}" \]', script)
 
 
 def test_each_sysext_keeps_its_modules_in_its_own_directory() -> None:
@@ -87,6 +93,9 @@ def test_load_units_go_through_the_helper() -> None:
     zfs = SystemdFile(ZFS_SRC / "zfs-load-module.service")
     assert zfs.commands() == [[HELPER_PATH, "zfs"]]
     assert "systemd-sysext.service" in zfs.words("Unit", "After")
+    amdgpu = SystemdFile(AMDGPU_SRC / "amdgpu-load.service")
+    assert amdgpu.commands() == [[HELPER_PATH, "amdgpu"]]
+    assert "systemd-sysext.service" in amdgpu.words("Unit", "After")
     nvidia = SystemdFile(NVIDIA_SRC / "nvidia-load.service")
     assert nvidia.commands() == [["/usr/libexec/nvidia-load"]]
     assert "systemd-sysext.service" in nvidia.words("Unit", "After")
@@ -97,7 +106,7 @@ def test_load_units_go_through_the_helper() -> None:
     assert '"${helper}" ${modules}' in text
 
 
-@pytest.mark.parametrize("unit", sorted([*ZFS_SRC.glob("*.service"), *NVIDIA_SRC.glob("*.service")]), ids=lambda p: p.name)
+@pytest.mark.parametrize("unit", sorted([*AMDGPU_SRC.glob("*.service"), *ZFS_SRC.glob("*.service"), *NVIDIA_SRC.glob("*.service")]), ids=lambda p: p.name)
 def test_no_module_sysext_unit_runs_a_bare_modprobe(unit: Path) -> None:
     for argv in SystemdFile(unit).all_commands():
         text = " ".join(argv)
@@ -149,7 +158,7 @@ def test_docs_state_the_rule_once_and_no_exclusivity() -> None:
 
 
 OS_UNITS = ROOT / "files" / "os" / "systemd" / "system"
-LOAD_UNITS = ("nvidia-load.service", "zfs-load-module.service")
+LOAD_UNITS = ("amdgpu-load.service", "nvidia-load.service", "zfs-load-module.service")
 
 
 def runs_sysext_refresh(unit: Path) -> bool:
@@ -168,7 +177,8 @@ def boot_refreshers() -> list[str]:
 
 
 def test_the_load_units_and_boot_refreshers_are_known() -> None:
-    assert sorted(p.name for p in NVIDIA_SRC.glob("nvidia-load.service")) + \
+    assert sorted(p.name for p in AMDGPU_SRC.glob("amdgpu-load.service")) + \
+        sorted(p.name for p in NVIDIA_SRC.glob("nvidia-load.service")) + \
         sorted(p.name for p in ZFS_SRC.glob("zfs-load-module.service")) == list(LOAD_UNITS)
     assert boot_refreshers() == ["bluefin-sysext-fetch.service", "k0s-first-boot.service",
                                  "nvidia-container-toolkit-activate.service"]

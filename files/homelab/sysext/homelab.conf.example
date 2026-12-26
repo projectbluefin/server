@@ -30,6 +30,15 @@
 # /usr/share/bluefin/homelab/addons.d/<NN-id>/addon. On by default:
 # ARGO_WORKFLOWS, MCP, KUBESTELLAR_CONSOLE. Off by default: KUBESTELLAR_FULL.
 
+# Cilium routing (kubeadm only). Defaults: tunnel (VXLAN) with BPF host
+# routing. For native routing over point-to-point links (e.g. USB4 with Linux
+# policy routing table 40), set routing mode to native (sets
+# ipv4-native-routing-cidr to 10.244.0.0/16), enable direct node routes, and
+# enable host legacy routing.
+#HOMELAB_CILIUM_ROUTING_MODE=tunnel
+#HOMELAB_CILIUM_AUTO_DIRECT_NODE_ROUTES=false
+#HOMELAB_CILIUM_HOST_LEGACY_ROUTING=false
+
 # MetalLB L2 address pool: free LAN addresses outside your DHCP range (ranges
 # or CIDRs, comma separated). Required for LoadBalancer Services.
 #HOMELAB_METALLB_ADDRESSES=192.0.2.240-192.0.2.250

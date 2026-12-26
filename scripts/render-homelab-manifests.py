@@ -506,7 +506,18 @@ def patch_argocd(docs: list[dict]) -> list[dict]:
     return docs
 
 
+def patch_cilium(docs: list[dict]) -> list[dict]:
+    for d in docs:
+        if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "cilium-config":
+            d["data"]["routing-mode"] = PH("CILIUM_ROUTING_MODE")
+            d["data"]["ipv4-native-routing-cidr"] = PH("CILIUM_IPV4_NATIVE_ROUTING_CIDR")
+            d["data"]["auto-direct-node-routes"] = PH("CILIUM_AUTO_DIRECT_NODE_ROUTES")
+            d["data"]["enable-host-legacy-routing"] = PH("CILIUM_HOST_LEGACY_ROUTING")
+    return docs
+
+
 PATCHES = {
+    "10-cilium": patch_cilium,
     "50-argocd": patch_argocd,
     "20-local-path-provisioner": lambda docs: patch_local_path(docs),
     "10-argo-workflows": patch_argo_workflows,

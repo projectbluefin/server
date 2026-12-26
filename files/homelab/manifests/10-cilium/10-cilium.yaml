@@ -72,7 +72,7 @@ data:
   preallocate-bpf-maps: 'false'
   cluster-name: default
   cluster-id: '0'
-  routing-mode: tunnel
+  routing-mode: "${HOMELAB_CILIUM_ROUTING_MODE}"
   tunnel-protocol: vxlan
   tunnel-source-port-range: 0-0
   service-no-backend-response: reject
@@ -88,7 +88,7 @@ data:
   enable-xt-socket-fallback: 'true'
   install-no-conntrack-iptables-rules: 'false'
   iptables-random-fully: 'false'
-  auto-direct-node-routes: 'false'
+  auto-direct-node-routes: "${HOMELAB_CILIUM_AUTO_DIRECT_NODE_ROUTES}"
   direct-routing-skip-unreachable: 'false'
   enable-host-firewall: 'false'
   devices: ''
@@ -199,6 +199,8 @@ data:
   enable-drift-checker: 'true'
   enable-datapath-plugins: 'false'
   datapath-plugins-state-dir: /var/run/cilium/plugins
+  ipv4-native-routing-cidr: "${HOMELAB_CILIUM_IPV4_NATIVE_ROUTING_CIDR}"
+  enable-host-legacy-routing: "${HOMELAB_CILIUM_HOST_LEGACY_ROUTING}"
 ---
 apiVersion: v1
 kind: ConfigMap

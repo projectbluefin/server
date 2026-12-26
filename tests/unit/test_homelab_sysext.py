@@ -230,7 +230,11 @@ def test_cilium_replaces_kube_proxy_over_vxlan_with_its_api_address_injected() -
     config = next(d for d in docs(MANIFESTS / "10-cilium" / "10-cilium.yaml")
                   if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "cilium-config")["data"]
     assert config["kube-proxy-replacement"] == "true"
-    assert config["routing-mode"] == "tunnel" and config["tunnel-protocol"] == "vxlan"
+    assert config["routing-mode"] == "${HOMELAB_CILIUM_ROUTING_MODE}"
+    assert config["ipv4-native-routing-cidr"] == "${HOMELAB_CILIUM_IPV4_NATIVE_ROUTING_CIDR}"
+    assert config["auto-direct-node-routes"] == "${HOMELAB_CILIUM_AUTO_DIRECT_NODE_ROUTES}"
+    assert config["enable-host-legacy-routing"] == "${HOMELAB_CILIUM_HOST_LEGACY_ROUTING}"
+    assert config["tunnel-protocol"] == "vxlan"
     assert config["cluster-pool-ipv4-cidr"] == "10.244.0.0/16"
     text = (MANIFESTS / "10-cilium" / "10-cilium.yaml").read_text()
     assert '"${HOMELAB_K8S_SERVICE_HOST}"' in text and '"${HOMELAB_K8S_SERVICE_PORT}"' in text
