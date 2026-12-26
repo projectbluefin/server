@@ -405,6 +405,33 @@ def test_console_install_types_a_wrong_answer_before_it_confirms_or_declines() -
         pos = found_at + len(step)
 
 
+def test_console_install_presses_enter_alone_at_the_summary_after_a_wrong_answer() -> None:
+    body = function("console_install")
+    steps = ['wait_confirm_again "${name}" maybe', 'if [ "${console_failure}" = unanswered ]; then',
+             "type_keys \"${name}\" $'\\n'", "check_console_failure \"${name}\" 'Installation cancelled\\.$'",
+             "return 0", "type_keys \"${name}\" $'yes\\n'"]
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+@pytest.mark.parametrize(("line", "matches"), [
+    ("Installation cancelled.", True),
+    ("Installation cancelled: no disk was chosen.", False),
+    ("Installation cancelled. No disk was changed.", False),
+    ("Installation not confirmed, cancelling.", False),
+])
+def test_the_enter_alone_message_is_not_another_cancellation(line: str, matches: bool) -> None:
+    branch = function("console_install").split('"${console_failure}" = unanswered ]', 1)[1]
+    found = re.search(r"check_console_failure \"\$\{name\}\" '([^']+)'", branch)
+    assert found
+    # wait_screen and hold_console use grep -E, check_console_failure plain grep.
+    for grep in (["grep", "-qE"], ["grep", "-q"]):
+        assert (subprocess.run([*grep, found[1]], input=line + "\n", text=True).returncode == 0) is matches
+
+
 def test_wait_confirm_again_needs_a_new_question_below_the_refusal(tmp_path: Path) -> None:
     question = ["Please type 'yes' to confirm the choices above and begin the", "installation:"]
     refused = "Invalid input 'maybe'."
@@ -432,9 +459,14 @@ def test_wait_confirm_again_needs_a_new_question_below_the_refusal(tmp_path: Pat
 
 
 @pytest.mark.parametrize("parts", [0, 2])
-def test_a_declined_install_must_leave_both_disks_empty(tmp_path: Path, parts: int) -> None:
-    message = "Installation not confirmed, cancelling"
-    (tmp_path / "t.screen.log").write_text(message + ".\n")
+@pytest.mark.parametrize(("message", "shown"), [
+    ("Installation not confirmed, cancelling", "Installation not confirmed, cancelling."),
+    (r"Installation cancelled\.$", "Installation cancelled."),
+], ids=["declined", "unanswered"])
+def test_a_declined_install_must_leave_both_disks_empty(
+    tmp_path: Path, message: str, shown: str, parts: int
+) -> None:
+    (tmp_path / "t.screen.log").write_text(shown + "\n")
     (tmp_path / "t.ttyS1.log").write_text(
         "PROBE failure-result=exit-code status=1 action=none\nPROBE failure-journal=retained\n"
         f"PROBE failure-parts={parts} decoy-parts=0\nPROBE failure-done-invocation=\n"
@@ -455,7 +487,7 @@ def test_a_declined_install_must_leave_both_disks_empty(tmp_path: Path, parts: i
         assert "left partitions on the target or other disk" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
-        assert message in (tmp_path / "t.failure.screen.txt").read_text()
+        assert shown in (tmp_path / "t.failure.screen.txt").read_text()
 
 
 def test_console_install_cancels_at_the_disk_question_before_it_picks_a_disk() -> None:

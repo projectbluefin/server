@@ -57,7 +57,8 @@
 #   before its summary and any disk write; step 2 proves the error stays
 #   visible and the machine stays up, then retains the logs and disposable
 #   target without trying to boot it. DOGFOOD_CONSOLE_FAILURE=declined
-#   answers "no" at the summary instead and proves the same;
+#   answers "no" at the summary instead and proves the same, and
+#   DOGFOOD_CONSOLE_FAILURE=unanswered presses Enter alone there;
 #   DOGFOOD_CONSOLE_FAILURE=cancelled answers "q" at the disk question, so
 #   sysinstall must never start.
 #   Every install also checks the "installed" screen, and every first boot
@@ -125,7 +126,8 @@
 #                              diskless-console (from a diskless boot, see above)
 #   DOGFOOD_CONSOLE_NOISE=0|1  concurrent error noise (default 0; console only)
 #   DOGFOOD_CONSOLE_FAILURE=.. none (default), kernel (a wrong guest kernel
-#                              payload path), declined ("no" at the summary)
+#                              payload path), declined ("no" at the summary),
+#                              unanswered (Enter alone at the summary)
 #                              or cancelled ("q" at the disk question);
 #                              console only, all before any disk write
 #   DOGFOOD_CONSOLE_HOLD=<s>   hold each installer prompt (default 3; 2-8)
@@ -179,8 +181,8 @@ case "${console_noise}" in
     *) echo "ERROR: DOGFOOD_CONSOLE_NOISE must be 0 or 1" >&2; exit 1 ;;
 esac
 case "${console_failure}" in
-    none|kernel|declined|cancelled) ;;
-    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined or cancelled" >&2; exit 1 ;;
+    none|kernel|declined|unanswered|cancelled) ;;
+    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined, unanswered or cancelled" >&2; exit 1 ;;
 esac
 case "${console_hold}" in
     [2-8]) ;;
@@ -1023,7 +1025,7 @@ check_console_failure() {
 # the target by its number among two disks, confirm with "yes" after a wrong
 # answer, see the "installed" screen, press Enter to restart (or retain a
 # genuine failure, cancel the disk question with "q", or decline the summary
-# with "no").
+# with "no" or with Enter alone).
 console_install() {
     local name="$1" decoy="${state}/decoy.raw" list n asked
     rm -f "${decoy}"
@@ -1097,6 +1099,13 @@ FAILURE
     if [ "${console_failure}" = declined ]; then
         type_keys "${name}" $'no\n'
         check_console_failure "${name}" 'Installation not confirmed, cancelling'
+        return 0
+    fi
+    if [ "${console_failure}" = unanswered ]; then
+        # Enter alone is not asked again: sysinstall cancels. The end of the
+        # line keeps the disk question's "Installation cancelled: ..." out.
+        type_keys "${name}" $'\n'
+        check_console_failure "${name}" 'Installation cancelled\.$'
         return 0
     fi
     type_keys "${name}" $'yes\n'

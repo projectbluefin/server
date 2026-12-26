@@ -89,7 +89,7 @@ def test_each_scenario_runs_once_and_its_fixtures_exist(release: bool) -> None:
                 for path in re.findall(r"\btests/fixtures/\S+", word):
                     assert (ROOT / path).is_file(), f"{name}: {path}"
     assert len(names) == len(set(names))
-    assert len(names) == (19 if release else 23)
+    assert len(names) == (20 if release else 24)
 
 
 def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
@@ -109,7 +109,7 @@ def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
 @pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
 def test_console_noise_and_real_failure_use_the_matching_installer(release: bool) -> None:
     console = [words for _, words in scenarios("installer", release) if "DOGFOOD_INSTALL=console" in words]
-    assert len(console) == 4
+    assert len(console) == 5
     states = []
     for words in console:
         env = dict(word.split("=", 1) for word in words[:words.index("bash")])
@@ -119,9 +119,11 @@ def test_console_noise_and_real_failure_use_the_matching_installer(release: bool
     assert not any(word.startswith("DOGFOOD_CONSOLE_FAILURE=") for word in console[0])
     assert "DOGFOOD_CONSOLE_FAILURE=kernel" in console[1]
     assert "DOGFOOD_CONSOLE_FAILURE=declined" in console[2]
-    assert "DOGFOOD_CONSOLE_FAILURE=cancelled" in console[3]
+    assert "DOGFOOD_CONSOLE_FAILURE=unanswered" in console[3]
+    assert "DOGFOOD_CONSOLE_FAILURE=cancelled" in console[4]
     assert states == ["dist/dogfood-installer-console", "dist/dogfood-installer-console-failure",
-                      "dist/dogfood-installer-console-declined", "dist/dogfood-installer-console-cancelled"]
+                      "dist/dogfood-installer-console-declined", "dist/dogfood-installer-console-unanswered",
+                      "dist/dogfood-installer-console-cancelled"]
 
 
 def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> None:
@@ -130,7 +132,7 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
     assert upload["with"]["name"] == "boot-test-logs-${{ matrix.scenario }}"
     evidence = {"dist/installer-artifact-identity.txt"}
     failed = ("dist/dogfood-installer-console-failure", "dist/dogfood-installer-console-declined",
-              "dist/dogfood-installer-console-cancelled")
+              "dist/dogfood-installer-console-unanswered", "dist/dogfood-installer-console-cancelled")
     for state in ("dist/dogfood-installer-console", *failed):
         evidence.update(f"{state}/2-install.{suffix}" for suffix in (
             "console-proof.log", "screen.log", "ttyS1.log", "ttyS2.log",
