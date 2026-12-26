@@ -2,9 +2,8 @@ name: Promote stable release
 
 # Weekly Tuesday promotion from `testing` (immutable GitHub Pre-releases and
 # GHCR :testing produced by build.yml on main) to `stable` (GitHub Latest and
-# GHCR :stable,:latest). Zero rebuilds: verifies SLSA provenance and
-# SHA256SUMS.gpg, runs the 7 opt-in e2e scenarios plus a stable-contract live
-# upgrade check (stable -> testing), then promotes the exact immutable digest.
+# GHCR :stable,:latest). Zero rebuilds: see docs/skills/ci-tooling.md for the
+# blocker rules, parity check, sysext upgrade + rollback gate, and SLSA VSA.
 on:
   schedule:
     - cron: '0 9 * * 2'
@@ -139,12 +138,6 @@ jobs:
           mkdir dist
           sudo mount --bind /mnt/dist dist
 
-      - name: Set up oras
-        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
-        with:
-          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
-          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
-
       - name: Download and verify stable and candidate release sets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -160,7 +153,6 @@ jobs:
           bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg "${existing[@]}"
           gh release download "${TAG}" --dir dist/testing
           bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
-          bash scripts/publish-release.sh verify-parity dist/testing "${TAG#v}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
 
       - name: Install QEMU and OVMF
         run: bash scripts/ci/install-qemu-ovmf.sh
@@ -183,10 +175,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
-      - name: Checkout the candidate tag
+      - name: Checkout main (its checks also cover older candidates)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.select.outputs.tag }}
+          ref: main
           persist-credentials: false
 
       - name: Put dist/ on the runner's large disk
@@ -195,6 +187,12 @@ jobs:
           sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/dist
           mkdir dist
           sudo mount --bind /mnt/dist dist
+
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
       - name: Download and verify stable and candidate release sets
         env:
@@ -205,11 +203,10 @@ jobs:
         run: |
           set -euo pipefail
           gh release download "${PREV_TAG}" --dir dist/stable
-          existing=()
-          if grep -q -- --existing scripts/publish-release.sh; then existing=(--existing); fi
-          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg "${existing[@]}"
+          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg --existing
           gh release download "${TAG}" --dir dist/testing
-          bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+          bash scripts/publish-release.sh verify dist/testing "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg --existing
+          bash scripts/publish-release.sh verify-parity dist/testing "${TAG#v}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
 
       - name: Install QEMU and OVMF
         run: bash scripts/ci/install-qemu-ovmf.sh
@@ -272,6 +269,7 @@ jobs:
         env:
           IMAGE_REF: ghcr.io/${{ github.repository_owner }}/bluefin-server
           DIGEST: ${{ steps.promote.outputs.digest }}
+          LATEST: ${{ steps.promote.outputs.latest }}
           FORCED: ${{ needs.select.outputs.forced }}
           REASON: ${{ needs.select.outputs.reason }}
           PREV_TAG: ${{ needs.select.outputs.previous_tag }}
@@ -281,10 +279,12 @@ jobs:
         run: |
           set -euo pipefail
           jq -n \
-            --arg id "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --arg id "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/promote-stable.yml" \
+            --arg run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg resource "${IMAGE_REF,,}@${DIGEST}" \
             --arg version "${VERSION}" \
+            --arg latest "${LATEST}" \
             --arg prev "${PREV_TAG}" \
             --arg forced "${FORCED}" \
             --arg reason "${REASON}" \
@@ -298,10 +298,11 @@ jobs:
               policy: { uri: "https://github.com/projectbluefin/server/blob/main/.github/workflows/promote-stable.yml" },
               inputAttestations: [],
               verificationResult: "PASSED",
-              verifiedLevels: ["SLSA_BUILD_LEVEL_2", "BLUEFIN_PROMOTED_STABLE"],
+              verifiedLevels: (["SLSA_BUILD_LEVEL_2"] + (if $latest == "--latest" then ["BLUEFIN_PROMOTED_STABLE"] else [] end)),
               dependencyLevels: {},
               slsaVersion: "1.1",
-              bluefinMetadata: {
+              "https://github.com/projectbluefin/server/promotion/v1": {
+                run: $run,
                 version: $version,
                 previousStable: $prev,
                 forced: ($forced == "true"),
@@ -322,6 +323,7 @@ jobs:
           push-to-registry: true
 
       - name: Post-promotion live verification
+        if: ${{ steps.promote.outputs.latest == '--latest' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -339,6 +341,7 @@ jobs:
           curl -fsSL --retry 3 -o "${tmp}/SHA256SUMS" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/SHA256SUMS"
           curl -fsSL --retry 3 -o "${tmp}/SHA256SUMS.gpg" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/SHA256SUMS.gpg"
           gpgv --keyring files/os/sysupdate-keys/import-pubring.gpg "${tmp}/SHA256SUMS.gpg" "${tmp}/SHA256SUMS"
+          grep -qF "bluefin-server_${VERSION}." "${tmp}/SHA256SUMS" || { echo "::error::releases/latest is not ${VERSION}"; exit 1; }
           echo "Post-promotion live check passed for ${VERSION} (${DIGEST})"
 
   post-release:

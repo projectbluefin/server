@@ -107,6 +107,7 @@ def test_signing_secrets_only_reach_main_only_environments() -> None:
     assert post_release["if"] == "${{ !cancelled() && needs.promote.result == 'success' }}"
     assert "BOOT_KEYS_TARBALL" not in json.dumps(post_release)
     assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(post_release)
+    assert "secrets." not in json.dumps(PROMOTE_JOBS["promote"])
     for jobs in (JOBS, CACHE_JOBS, PROMOTE_JOBS):
         for name, job in jobs.items():
             if name not in ("build", "post-release", "promote", "sdk-cache", "kernel-cache"):

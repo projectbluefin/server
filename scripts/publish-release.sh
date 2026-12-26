@@ -488,7 +488,8 @@ cmd_promote_candidate() {
         esac
         shift
     done
-    if [ "${force}" = 1 ] && [ -z "${reason}" ]; then
+    [[ "${reason}" != *[$'\r\n']* ]] || die "--reason must be a single line"
+    if [ "${force}" = 1 ] && ! [[ "${reason}" =~ [^[:space:]] ]]; then
         die "--force requires a non-empty --reason for auditability"
     fi
     [[ "${soak_hours}" =~ ^[0-9]+$ ]] || die "invalid --soak-hours: ${soak_hours}"

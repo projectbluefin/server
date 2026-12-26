@@ -26,7 +26,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 
 | Environment | Secrets | Jobs |
 |---|---|---|
-| `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build` (`release=true`); `post-release` in `promote-stable.yml` (dispatches `server-release` using mergeraptor app secrets) |
+| `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build` (`release=true`); `promote` in `promote-stable.yml` (branch policy only, reads no secrets); `post-release` in `promote-stable.yml` (dispatches `server-release` using mergeraptor app secrets) |
 | `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repo variable) | `sdk-cache`, `kernel-cache` (`cache-warm.yml`), `build` (`merge_group`) |
 | `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries` (`propose`) |
 
@@ -39,7 +39,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `build.yml` | PR, `merge_group`, `push/main`, nightly (`05:30 UTC`), dispatch | `changes` → `validate`, `boot-test-preflight`, `build` (full image set + all 14 sysexts + `SHA256SUMS.gpg`), `boot-test` matrix (`diskless`, `install`, `installer`, `installer-disks`, `sysexts`; nightly also runs `DOGFOOD_BROKEN=unit`), `boot-test-result`, `image-check` (`check-image.py` + `image-sizes.py` + advisory Trivy `rootfs` scan), `release` (`testing` pre-release on `main`), `release-dry-run`, `nightly-status`. |
-| `promote-stable.yml` | Tuesdays `09:00 UTC`, dispatch | Picks newest pre-release aged ≥48h (blocked by open `"Nightly build failing"` or `promotion-hold` label), verifies SLSA provenance, verifies SPDX 2.3 SBOM attestation, runs 7 `e2e-opt-in.sh` scenarios via `workflow_call` + `dogfood-upgrade.sh`, promotes exact digest to `:stable`, `:latest`, GitHub Latest, then `post-release` dispatches `server-release` to `projectbluefin/documentation` and `projectbluefin/website`. |
+| `promote-stable.yml` | Tuesdays `09:00 UTC`, dispatch | Picks newest pre-release aged ≥48h (blocked by open `"Nightly build failing"`, `"Reproducibility check failing"`, or `promotion-hold` label; `force` bypasses this and requires single-line `reason`), verifies SLSA provenance and SPDX 2.3 SBOM attestation, runs 7 `e2e-opt-in.sh` scenarios via `workflow_call` + `dogfood-upgrade.sh` (bare, and with sysexts + rollback on `main`), checks GitHub/GHCR parity (`verify-parity`), promotes exact digest to `:stable`, `:latest`, GitHub Latest, signs a SLSA VSA, checks the live channels, then `post-release` dispatches `server-release` to `projectbluefin/documentation` and `projectbluefin/website`. |
 | `e2e-opt-in.yml` | `workflow_dispatch`, `workflow_call` | Run of the 7 `scripts/ci/e2e-opt-in.sh` scenarios (`mdns`, `kubeadm`, `k0s`, `nvidia`, `homelab-cluster`, `homelab-templates`, `homelab-installer`); `nvidia` also verifies `nvidia-container-toolkit`. |
 | `cache-warm.yml` | `push/main`, daily `03:30 UTC`, dispatch | `sdk-cache` (`seed shared`) then parallel `variant × kernel` (`release`/`dev` × `lts`/`mainline`) `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
 | `reproducibility.yml` | Mondays `09:00 UTC`, dispatch | Rebuilds project elements without remote caches and diffs outputs (except `*.gpg`). |

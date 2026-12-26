@@ -85,3 +85,11 @@ def test_promote_gates_on_provenance_e2e_and_upgrade() -> None:
         "needs.e2e-upgrade-sysexts.result == 'success'",
     ):
         assert part in cond
+
+
+def test_sysext_upgrade_checks_out_main_and_live_check_gates_on_latest() -> None:
+    checkout = next(s for s in JOBS["e2e-upgrade-sysexts"]["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "main"
+    live = next(s for s in JOBS["promote"]["steps"] if s.get("name") == "Post-promotion live verification")
+    assert live["if"] == "${{ steps.promote.outputs.latest == '--latest' }}"
+    assert 'grep -qF "bluefin-server_${VERSION}." "${tmp}/SHA256SUMS"' in live["run"]

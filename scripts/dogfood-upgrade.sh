@@ -14,13 +14,13 @@
 # Environment:
 #   DOGFOOD_PORT             HTTP port for the built-in server (default 8765)
 #   DOGFOOD_STATE            working directory for disk, vars and logs (default dist/dogfood-upgrade)
-#   DOGFOOD_UPGRADE_SYSEXTS  1 to enable zfs, shared nvidia-open-* (+ toolkit), podman and an operator /etc override
+#   DOGFOOD_UPGRADE_SYSEXTS  1 to enable zfs, the first shared nvidia-open-*, podman and an operator /etc override
 #   DOGFOOD_UPGRADE_ROLLBACK 1 to also corrupt the upgraded <testing> usr slot on a copy and assert rollback to <stable>
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 stable="$(realpath "${1:?usage: $0 <stable-dir> <testing-dir>}")"
-testing="$(realpath "${2:?usage: $0 <testing-dir>}")"
+testing="$(realpath "${2:?usage: $0 <stable-dir> <testing-dir>}")"
 state="$(realpath -m "${DOGFOOD_STATE:-dist/dogfood-upgrade}")"
 rm -rf "${state}"
 mkdir -p "${state}"
