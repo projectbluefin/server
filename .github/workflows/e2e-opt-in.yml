@@ -108,6 +108,7 @@ jobs:
         with:
           name: e2e-logs-${{ matrix.scenario }}
           path: |
+            dist/e2e-*.json
             dist/dogfood-*/*.log
             dist/dogfood-*/*.txt
             dist/dogfood-*/*-set/dogfood-serial.log

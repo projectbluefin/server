@@ -51,7 +51,7 @@ config_refusal="DOGFOOD_REFUSAL=bluefin-node.ign.gpg does not verify against /us
 bucket_diskless() {
     scenario "Diskless boot" \
         DOGFOOD_EXTRA_PROBE=tests/fixtures/nfs/netdb.probe \
-        "DOGFOOD_EXPECT=PROBE kernel=7\\.3\\..*-lts\$" \
+        "DOGFOOD_EXPECT=PROBE netdb kernel=7\\.3\\.[0-9]+-lts protocols=0 services=0 rpcinfo=0 nfs3-tcp=resolved " \
         -- scripts/dogfood-diskless.sh dist/diskless --check
     scenario "Diskless HTTP boot (mainline kernel)" \
         DOGFOOD_BOOT=http DOGFOOD_KERNEL=mainline \
