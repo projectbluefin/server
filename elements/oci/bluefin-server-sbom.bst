@@ -44,7 +44,6 @@ build-depends:
 - oci/zfs-sysext.bst
 - zfs/openzfs.bst
 - oci/amdgpu-sysext.bst
-- amdgpu/amdgpu-modules.bst
 - oci/nvidia-container-toolkit-sysext.bst
 - nvidia/nvidia-container-toolkit.bst
 - homebrew/seed.bst

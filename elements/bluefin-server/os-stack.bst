@@ -37,6 +37,7 @@ depends:
   # Wired DHCP configuration for the installed OS, with mDNS on
   - bluefin-server/os-networkd.bst
   - bluefin-server/os-resolved.bst
+  - bluefin-server/os-modprobe-amdgpu.bst
 
   # Runtime hardware watchdog (system.conf.d)
   - bluefin-server/os-system-conf.bst

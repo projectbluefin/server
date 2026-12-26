@@ -2944,9 +2944,12 @@ esac
 value_str LOCALVERSION "-lts"
 
 # Bluefin Server ships no /usr/lib/firmware. Wi-Fi (cfg80211, mac80211 and
-# every WLAN driver), Bluetooth, and the AMD, Radeon, Nouveau and Xe GPU
-# drivers need firmware for all or nearly all of the hardware they drive, so
-# they are not built. FSDK's lines above put them and their sub-options in
+# every WLAN driver), Bluetooth, and the Radeon, Nouveau and Xe GPU drivers
+# need firmware for all or nearly all of the hardware they drive, so they are
+# not built. DRM_AMDGPU stays built as a module (blacklisted from udev autoload
+# in /usr/lib/modprobe.d/50-bluefin-amdgpu.conf) so the opt-in amdgpu firmware
+# sysext can load it cleanly with all in-tree DRM helpers and PM_GENERIC_DOMAINS.
+# FSDK's lines above put the removed options and their sub-options in
 # expected-configs: drop from that check exactly the options this block turns
 # off (listed in the build log), so it still catches everything else.
 make -s olddefconfig
@@ -2956,7 +2959,6 @@ remove WLAN
 remove CFG80211
 remove MAC80211
 remove BT
-remove DRM_AMDGPU
 remove DRM_RADEON
 remove DRM_NOUVEAU
 remove DRM_XE

@@ -1,15 +1,16 @@
 [Unit]
-Description=Load the amdgpu kernel module
+Description=Load the in-tree amdgpu kernel module
 DefaultDependencies=no
 After=systemd-sysext.service systemd-udev-trigger.service
+ConditionPathIsDirectory=/usr/lib/firmware/amdgpu
 ConditionPathIsDirectory=!/sys/module/amdgpu
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# The sysext ships no module index; the base image's helper indexes the merged
-# module tree under /run and loads amdgpu from it.
-ExecStart=/usr/libexec/bluefin-sysext-modules amdgpu
+# amdgpu is blacklisted from udev autoload in base /usr/lib/modprobe.d so it
+# only probes once /usr/lib/firmware/amdgpu from this sysext is merged.
+ExecStart=/usr/bin/modprobe amdgpu
 
 [Install]
 WantedBy=multi-user.target

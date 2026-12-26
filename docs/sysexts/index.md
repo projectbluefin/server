@@ -77,7 +77,7 @@ See [k0s](k0s.md) and [NVIDIA](nvidia.md) for activation services.
 
 ## Kernel-Module Sysexts
 
-`zfs`, `amdgpu`, and `nvidia-open-*` ship signed kernel modules **without** `modules.*` indexes (an index inside an extension would shadow the base image's index). Their boot units load modules through `/usr/libexec/bluefin-sysext-modules`, which builds a combined index under `/run/bluefin/kmods`.
+`zfs` and `nvidia-open-*` ship signed kernel modules **without** `modules.*` indexes (an index inside an extension would shadow the base image's index). Their boot units load modules through `/usr/libexec/bluefin-sysext-modules`, which builds a combined index under `/run/bluefin/kmods`. `amdgpu` ships `/usr/lib/firmware/amdgpu/*` and explicitly loads the in-tree `amdgpu` module (blacklisted from udev autoload on the base image).
 
 A bare `modprobe zfs` or `modprobe nvidia` reads only the base index and may fail with "module not found". Use `sudo`:
 
