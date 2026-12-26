@@ -236,3 +236,18 @@ def test_the_token_header_reaches_the_push_through_the_environment_not_argv(
     argv = (Path(env["LOG"]) / "git-argv").read_text()
     assert "push" in argv
     assert header not in argv and "ghs_secret_value" not in argv
+
+
+def test_auto_merge_enables_on_new_pr_only(repo: Path, env: dict[str, str]) -> None:
+    (repo / "pin.txt").write_text("1.1\n")
+    result = propose(repo, env, "--auto-merge")
+    assert result.returncode == 0, result.stderr
+    assert "pr merge https://github.com/o/r/pull/99 --auto" in gh_calls(env)
+
+    # Updating an existing open PR must not re-enable auto-merge.
+    (Path(env["LOG"]) / "gh").unlink()
+    env["OPEN_PR"] = "42"
+    (repo / "pin.txt").write_text("1.2\n")
+    result = propose(repo, env, "--auto-merge")
+    assert result.returncode == 0, result.stderr
+    assert not any(c.startswith("pr merge ") for c in gh_calls(env))

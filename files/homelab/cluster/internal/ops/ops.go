@@ -50,6 +50,13 @@ var (
 // Root prefixes every host path; tests point it at a temporary directory.
 var Root = ""
 
+// K0sJoinTimeout and K0sJoinPoll bound the wait for k0sworker bootstrap after
+// starting k0s-first-boot.service; tests override them.
+var (
+	K0sJoinTimeout = 10 * time.Minute // within TokenTTL; the control plane mints at most 10 tokens an hour
+	K0sJoinPoll    = 500 * time.Millisecond
+)
+
 // Run executes host commands; tests replace it.
 var Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -362,12 +369,32 @@ func Join(ctx context.Context, g Grant) error {
 		if err := writeFileAtomic(path(K0sTokenFile), []byte(g.K0sToken+"\n"), 0o600); err != nil {
 			return err
 		}
+		// On a retry k0s-first-boot is already active and k0sworker holds the
+		// old token. Fails harmlessly before the sysext is first merged.
+		_, _ = Run(ctx, "systemctl", "try-restart", "k0sworker.service")
 		if _, err := Run(ctx, "systemctl", "enable", "--now", "k0s-first-boot.service"); err != nil {
 			return fmt.Errorf("starting k0s-first-boot.service: %w", err)
 		}
-		return nil
+		return waitForFile(ctx, path(K0sKubelet), K0sJoinTimeout, K0sJoinPoll)
 	}
 	return fmt.Errorf("unknown runtime %q", g.Runtime)
+}
+
+func waitForFile(ctx context.Context, file string, timeout, poll time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		if _, err := os.Stat(file); err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("k0s worker did not join within %s (%s not created)", timeout, K0sKubelet)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(poll):
+		}
+	}
 }
 
 func joinKubeadm(ctx context.Context, g Grant) error {

@@ -80,11 +80,13 @@ def env(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def run(checkout: Path, env: dict[str, str], variant: str = "release") -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["bash", str(checkout / "scripts" / "kernel-cache.sh"), "seed", variant],
-        env=env, capture_output=True, text=True,
-    )
+def run(
+    checkout: Path, env: dict[str, str], variant: str = "release", kernel: str | None = None
+) -> subprocess.CompletedProcess:
+    args = ["bash", str(checkout / "scripts" / "kernel-cache.sh"), "seed", variant]
+    if kernel is not None:
+        args.append(kernel)
+    return subprocess.run(args, env=env, capture_output=True, text=True)
 
 
 def staged(checkout: Path) -> dict[str, bytes]:
@@ -191,27 +193,79 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
 
 
 @pytest.mark.parametrize(
-    ("variant", "targets"),
+    ("variant", "kernel", "targets"),
     [
-        ("release", {
+        ("release", None, {
+            "kernel/linux-lts.bst",
             "freedesktop-sdk.bst:components/linux.bst",
             "zfs/openzfs.bst",
             "nvidia/nvidia-open-595.bst",
+            "nvidia/nvidia-open-620.bst",
         }),
-        ("shared", {
+        ("release", "lts", {
+            "kernel/linux-lts.bst",
+            "zfs/openzfs.bst",
+            "nvidia/nvidia-open-595.bst",
+            "nvidia/nvidia-open-620.bst",
+        }),
+        ("release", "mainline", {
+            "freedesktop-sdk.bst:components/linux.bst",
+        }),
+        ("dev", "lts", {
+            "kernel/linux-lts.bst",
+            "zfs/openzfs.bst",
+            "nvidia/nvidia-open-595.bst",
+            "nvidia/nvidia-open-620.bst",
+        }),
+        ("dev", "mainline", {
+            "freedesktop-sdk.bst:components/linux.bst",
+        }),
+        ("shared", None, {
+            "base/base-stack.bst",
             "freedesktop-sdk.bst:components/go.bst",
             "freedesktop-sdk.bst:bootstrap/build/gcc-stage2.bst",
             "freedesktop-sdk.bst:components/ruby.bst",
             "freedesktop-sdk.bst:components/_private/systemd-base.bst",
+            "freedesktop-sdk.bst:components/systemd.bst",
+            "freedesktop-sdk.bst:components/dbus.bst",
+            "freedesktop-sdk.bst:components/dbus-broker.bst",
+            "freedesktop-sdk.bst:components/openssh-systemd.bst",
+            "freedesktop-sdk.bst:components/cryptsetup.bst",
+            "freedesktop-sdk.bst:components/lvm2.bst",
+            "freedesktop-sdk.bst:components/tpm2-tss.bst",
+            "freedesktop-sdk.bst:components/open-iscsi.bst",
+            "freedesktop-sdk.bst:components/sudo.bst",
+            "freedesktop-sdk.bst:components/xfsprogs.bst",
+            "freedesktop-sdk.bst:components/e2fsprogs.bst",
+            "freedesktop-sdk.bst:components/dosfstools.bst",
+            "freedesktop-sdk.bst:components/erofs-utils.bst",
+            "freedesktop-sdk.bst:components/fakecap.bst",
+            "freedesktop-sdk.bst:components/gnupg.bst",
+            "freedesktop-sdk.bst:components/jq.bst",
+            "freedesktop-sdk.bst:components/git.bst",
+            "freedesktop-sdk.bst:components/util-linux-full.bst",
+            "freedesktop-sdk.bst:components/iproute2.bst",
+            "freedesktop-sdk.bst:components/curl.bst",
+            "freedesktop-sdk.bst:components/libarchive.bst",
+            "freedesktop-sdk.bst:components/mtools.bst",
+            "bluefin-server/nfs-utils.bst",
+            "bluefin-server/rpcbind.bst",
+            "bluefin-server/os-host.bst",
+            "homebrew/seed.bst",
+            "runtimes/podman-runtime.bst",
+            "runtimes/docker-bin.bst",
+            "kubeadm/kubeadm-bin.bst",
+            "oci/k0s-sysext.bst",
+            "oci/nvidia-container-toolkit-sysext.bst",
         }),
     ],
 )
 def test_seed_pushes_with_the_client_certificate(
-    checkout: Path, env: dict[str, str], variant: str, targets: set[str]
+    checkout: Path, env: dict[str, str], variant: str, kernel: str | None, targets: set[str]
 ) -> None:
     if variant == "shared":
         env["GRAPH"] = "freedesktop-sdk/components/go.bst"
-    result = run(checkout, env, variant)
+    result = run(checkout, env, variant, kernel)
     assert result.returncode == 0, result.stderr
     log = Path(env["LOG"])
     parser = argparse.ArgumentParser()
@@ -221,7 +275,7 @@ def test_seed_pushes_with_the_client_certificate(
     assert build.deps is None, "normal builds must reuse cached parents, not reconstruct bootstrap ancestors"
     assert set(build.elements) == targets
     push = parser.parse_args((log / "pushed").read_text().split()[3:])
-    assert push.deps == "none", "selected publication must not require absent build-only ancestors"
+    assert push.deps == "run", "runtime dependencies are mirrored without requiring absent build-only ancestors"
     assert set(push.elements) == targets
     if variant == "shared":
         assert not staged(checkout)
@@ -279,7 +333,18 @@ def test_seed_release_refuses_the_dev_certificate(checkout: Path, env: dict[str,
     assert not (Path(env["LOG"]) / "built").exists()
 
 
-@pytest.mark.parametrize("args", [["seed"], ["seed", "prod"], ["build", "dev"], []])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["seed"],
+        ["seed", "prod"],
+        ["seed", "shared", "lts"],
+        ["seed", "release", "unknown"],
+        ["seed", "dev", "lts", "extra"],
+        ["build", "dev"],
+        [],
+    ],
+)
 def test_seed_needs_a_known_variant(checkout: Path, env: dict[str, str], args: list[str]) -> None:
     result = subprocess.run(
         ["bash", str(checkout / "scripts" / "kernel-cache.sh"), *args], env=env, capture_output=True, text=True

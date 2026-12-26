@@ -38,7 +38,7 @@ jobs:
   #  - image: the full image build and boot test. Always for releases, the
   #    nightly schedule and dispatches; for a merge group whenever it can
   #    change the image set; on a pull request only with the full-build
-  #    label or when it changes the FSDK junction or its patches. Never when
+  #    label or when it changes the FSDK junction, its patches, or the LTS kernel. Never when
   #    the change cannot touch the image set (docs, unit tests; see
   #    .github/scripts/image-build-needed.py). Other pull requests run
   #    `validate` in minutes and get the full build in the merge queue
@@ -111,7 +111,7 @@ jobs:
                   --jq '.[] | .filename, (.previous_filename // empty)' > "${RUNNER_TEMP}/changed.txt"
                 if [ "$(build_needed)" = true ]; then
                   if jq -e 'index("full-build")' <<< "${PR_LABELS}" > /dev/null \
-                    || grep -qE '^(elements/freedesktop-sdk\.bst|patches/)' "${RUNNER_TEMP}/changed.txt"; then
+                    || grep -qE '^(elements/freedesktop-sdk\.bst|patches/|elements/kernel/|files/kernel-lts/|include/linux-lts\.yml)' "${RUNNER_TEMP}/changed.txt"; then
                     image=true
                   fi
                 fi
@@ -141,9 +141,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: just@1.59.0
+          tool: just@1.60.0
 
       - name: Generate throwaway keys
         run: just gen-dev-keys
@@ -158,7 +158,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.image == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    # Package downloads can be slow even when the runner is otherwise healthy.
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -181,10 +182,11 @@ jobs:
     # Cache warming is advisory, never a release startup dependency.
     # A failed boot-test preflight still stops the image build.
     if: ${{ !cancelled() && needs.changes.outputs.image == 'true' && needs.boot-test-preflight.result == 'success' }}
-    # The signing secrets live in the `release` environment, which only main
-    # may use. Every other build runs with no environment (an empty name):
-    # a pull request asking for `release` would be refused before any step.
-    environment: ${{ needs.changes.outputs.release == 'true' && 'release' || '' }}
+    # The signing secrets live in `release` (main only). Merge-group builds
+    # use `bst-cache` (main and gh-readonly-queue/main/*) so they can push
+    # key-free shared and dev-kernel outputs to the CAS. Pull requests and
+    # nightly runs get no environment.
+    environment: ${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 300
     permissions:
@@ -202,9 +204,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: just@1.59.0
+          tool: just@1.60.0
 
       # Releases from main are signed with the project keys: Secure Boot and
       # module keys come from BOOT_KEYS_TARBALL (a base64 tarball of
@@ -316,10 +318,12 @@ jobs:
             dist/diskless/
             !dist/diskless/bluefin-server_*.raw
             !dist/diskless/bluefin-server-netboot_*
+            !dist/diskless/bluefin-server-netboot-mainline_*
             !dist/diskless/bluefin-server-installer_*.raw
             !dist/diskless/*.usr.raw
             !dist/diskless/*.usr-verity.raw
             !dist/diskless/bluefin-server-[0-9]*.efi
+            !dist/diskless/bluefin-server_mainline-[0-9]*.efi
             !dist/diskless/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -332,6 +336,7 @@ jobs:
           path: |
             dist/diskless/bluefin-server_*.raw
             dist/diskless/bluefin-server-netboot_*
+            dist/diskless/bluefin-server-netboot-mainline_*
             !dist/diskless/*.usr.raw
             !dist/diskless/*.usr-verity.raw
           if-no-files-found: error
@@ -354,6 +359,7 @@ jobs:
             dist/diskless/*.usr.raw
             dist/diskless/*.usr-verity.raw
             dist/diskless/bluefin-server-[0-9]*.efi
+            dist/diskless/bluefin-server_mainline-[0-9]*.efi
           if-no-files-found: error
           retention-days: 1
 
@@ -401,6 +407,7 @@ jobs:
             !dist/diskless-next/*.usr.raw
             !dist/diskless-next/*.usr-verity.raw
             !dist/diskless-next/bluefin-server-[0-9]*.efi
+            !dist/diskless-next/bluefin-server_mainline-[0-9]*.efi
             !dist/diskless-next/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -414,6 +421,7 @@ jobs:
             dist/diskless-next/*.usr.raw
             dist/diskless-next/*.usr-verity.raw
             dist/diskless-next/bluefin-server-[0-9]*.efi
+            dist/diskless-next/bluefin-server_mainline-[0-9]*.efi
             dist/diskless-next/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -426,6 +434,9 @@ jobs:
           path: |
             dist/diskless-broken/
             !dist/diskless-broken/bluefin-server-installer_*.raw
+            !dist/diskless-broken/bluefin-server_1.${{ github.run_number }}.2.raw
+            !dist/diskless-broken/bluefin-server-netboot_*
+            !dist/diskless-broken/bluefin-server-netboot-mainline_*
           if-no-files-found: error
           retention-days: 1
 
@@ -437,6 +448,21 @@ jobs:
           path: dist/ignition-sigs/
           if-no-files-found: error
           retention-days: 1
+
+      - name: Push key-free SDK and dev-kernel outputs to CAS
+        if: github.event_name == 'merge_group' && needs.changes.outputs.release != 'true'
+        continue-on-error: true
+        env:
+          CASD_CLIENT_CERT: ${{ vars.CASD_CLIENT_CERT }}
+          CASD_CLIENT_KEY: ${{ github.event_name == 'merge_group' && needs.changes.outputs.release != 'true' && secrets.CASD_CLIENT_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CASD_CLIENT_KEY}" ]; then
+            echo "CASD_CLIENT_KEY is empty; skipping merge-queue cache push"
+            exit 0
+          fi
+          bash scripts/kernel-cache.sh seed shared
+          bash scripts/kernel-cache.sh seed dev
 
   # Secure Boot QEMU boots of the built images: diskless (network pull,
   # dm-verity /usr, tmpfs root), refusal of a tampered image or manifest,
@@ -454,11 +480,12 @@ jobs:
       # Every bucket reports, so one failure does not hide another.
       fail-fast: false
       matrix:
-        scenario: [diskless, install, installer, installer-disks]
+        scenario: [diskless, install, installer, installer-disks, sysexts]
         # What each bucket's scenarios read, so it downloads only that:
         # `image` the image-set parts for dist/diskless (dogfood-diskless.sh
         # and dogfood-install.sh boot netboot, dogfood-installer.sh the
-        # installer, or netboot with DOGFOOD_INSTALL=diskless-console);
+        # installer, or netboot with DOGFOOD_INSTALL=diskless-console, and
+        # dogfood-sysexts.sh netboot + sysexts);
         # outside releases `next` the image-next parts for
         # dist/diskless-next, `broken` dist/diskless-broken and `sigs`
         # dist/ignition-sigs.
@@ -480,6 +507,11 @@ jobs:
             sigs: false
           - scenario: installer-disks
             image: image-set-{core,installer}
+            next: ""
+            broken: false
+            sigs: false
+          - scenario: sysexts
+            image: image-set-{core,netboot,sysexts}
             next: ""
             broken: false
             sigs: false
@@ -537,6 +569,7 @@ jobs:
       - name: Boot test (${{ matrix.scenario }})
         env:
           RELEASE: ${{ needs.changes.outputs.release }}
+          NIGHTLY: ${{ github.event_name == 'schedule' }}
           SCENARIO: ${{ matrix.scenario }}
         run: bash scripts/ci/boot-test.sh "${SCENARIO}"
 
@@ -549,12 +582,25 @@ jobs:
           path: |
             dist/*/dogfood-*.log
             dist/dogfood-install/*.log
+            dist/dogfood-install-deadline/*.log
             dist/dogfood-installer/*.log
             dist/dogfood-installer-*/*.log
-            dist/dogfood-installer-console-failure/*.failure.screen.txt
+            dist/dogfood-sysexts/*.log
+            dist/dogfood-installer-console-*/*.failure.screen.txt
+            dist/dogfood-installer-console*/*.boot-menu-*.png
+            dist/dogfood-installer-*/*.screen-*.png
             dist/installer-artifact-identity.txt
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Upload the test summary
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: boot-test-summary-${{ matrix.scenario }}
+          path: dist/boot-test-*.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The one result of every boot-test bucket, for `release`, the nightly
   # report and branch protection. Skipped (which reports as passing) when
@@ -623,7 +669,7 @@ jobs:
       - name: Check image references
         run: |
           set -euo pipefail
-          args=(dist/diskless)
+          args=(dist/diskless --unpack-dir "${RUNNER_TEMP}/unpacked-image")
           base="$(find baseline -name '*.usr.raw' | head -n1)"
           [ -n "${base}" ] && args+=(--baseline-usr "${base}")
           python3 .github/scripts/check-image.py "${args[@]}"
@@ -644,6 +690,46 @@ jobs:
           mkdir -p size-report
           python3 scripts/ci/image-sizes.py "${args[@]}" > "size-report/bluefin-server_${VERSION}.size.json"
 
+      # Advisory vulnerability scan over the unpacked /usr, initrds and sysexts
+      # (reads Go BuildInfo directly; never blocks releases on upstream CVEs).
+      - name: Scan unpacked image (advisory)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          trivy_out="${RUNNER_TEMP}/trivy.txt"
+          trivy_sarif="${RUNNER_TEMP}/trivy-out/trivy.sarif"
+          mkdir -p "${RUNNER_TEMP}/trivy-out"
+          podman run --rm --security-opt label=disable \
+            -v "${RUNNER_TEMP}/unpacked-image:/scan:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            rootfs --scanners vuln --severity CRITICAL,HIGH --skip-dirs '**/baseline' --format table --quiet /scan \
+            > "${trivy_out}" 2>&1 || true
+          podman run --rm --security-opt label=disable \
+            -v "${RUNNER_TEMP}/unpacked-image:/scan:ro" \
+            -v "${RUNNER_TEMP}/trivy-out:/out" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            rootfs --scanners vuln --severity CRITICAL,HIGH --skip-dirs '**/baseline' --format sarif --output /out/trivy.sarif --quiet /scan \
+            || true
+          test -s "${trivy_sarif}" || rm -f "${trivy_sarif}"
+          {
+            echo ""
+            echo "<details><summary>Advisory Trivy scan (CRITICAL/HIGH)</summary>"
+            echo ""
+            echo '```text'
+            head -n 200 "${trivy_out}"
+            echo '```'
+            echo "</details>"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Trivy SARIF report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-sarif
+          path: ${{ runner.temp }}/trivy-out/trivy.sarif
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload the size report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -652,14 +738,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Publishes the signed image set as a new, immutable GitHub Release and as
-  # an ORAS OCI artifact (one layer per file, tags <version> and, unless a
-  # newer version is already published, latest), each
-  # with SLSA build provenance and SBOM attestations. Only runs for releases
-  # (pushes/dispatches to main, where the code is already reviewed), and is
-  # the only job in this workflow that holds write tokens. Every publish
-  # command is scripts/publish-release.sh, which release-dry-run rehearses on
-  # each pull request that builds.
+  # Publishes the signed image set to the `testing` channel as a new, immutable
+  # GitHub Pre-release and as an ORAS OCI artifact (one layer per file, tags
+  # <version> and, unless a newer version is already published, testing), each
+  # with SLSA build provenance and SBOM attestations. promote-stable.yml
+  # promotes soaked candidates to `stable`/`latest` on Tuesdays after E2E.
+  # Only runs for builds on main, and is the only job in this workflow that
+  # holds write tokens. Every publish command is scripts/publish-release.sh,
+  # which release-dry-run rehearses on each pull request that builds.
   release:
     # Publish only a built, boot-tested and image-checked set.
     if: ${{ !cancelled() && needs.changes.outputs.release == 'true' && needs.build.result == 'success' && needs.boot-test-result.result == 'success' && needs.image-check.result == 'success' }}
@@ -725,7 +811,7 @@ jobs:
       # the release the Justfile's oras_image names, by URL and checksum.
       - name: Set up oras
         if: steps.taggable.outputs.publish == 'true'
-        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
@@ -738,7 +824,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
+          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" --no-channel
 
       # push-to-registry stores the signed attestation next to the artifact
       # as an OCI referrer, verifiable with gh attestation or cosign.
@@ -759,18 +845,29 @@ jobs:
           sbom-path: dist/diskless/bluefin-server_${{ env.VERSION }}.spdx.json
           push-to-registry: true
 
-      # Last: a published release is never touched again, so everything that
-      # can fail runs before it. The script creates the release as a draft,
-      # uploads the assets (retrying), checks them against the verified set and
-      # only then publishes it, so a failed run leaves no tag and no partial
-      # release: a re-run re-pushes the same files to the registry and replaces
-      # the draft.
+      # Create the GitHub Release (and its git tag) before advancing the
+      # mutable :testing OCI tag, so consumers pulling :testing always find
+      # the matching v<version> tag and release assets already published.
       - name: Create GitHub Release
         if: steps.taggable.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}"
+        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease
+
+      - name: Move testing OCI channel tag
+        if: steps.taggable.outputs.publish == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Retried here: a re-run stops at the already published release.
+          for n in 1 2 3; do
+            bash scripts/publish-release.sh tag-channel "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server" testing && exit 0
+            sleep $((15 * n))
+          done
+          echo "::error::v${VERSION} is published but :testing did not move; run publish-release.sh tag-channel by hand"
+          exit 1
 
   # Rehearses `release` on every pull request and merge group that builds, with the same
   # scripts/publish-release.sh commands: verifies the release set against the
@@ -786,7 +883,7 @@ jobs:
       contents: read
     services:
       registry:
-        image: docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+        image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
         ports:
           - 5000:5000
     env:
@@ -822,20 +919,23 @@ jobs:
       # setup-oras v2.0.1's built-in release table stops at ORAS 1.3.3, so pin
       # the release the Justfile's oras_image names, by URL and checksum.
       - name: Set up oras
-        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
       - name: Push the OCI artifact to a local registry and pull it back
-        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --plain-http --pull-back
+        run: bash scripts/publish-release.sh oci dist/diskless "${VERSION}" localhost:5000/bluefin-server --no-channel --plain-http --pull-back
 
-      # Reads the published releases to decide --latest, like `release`.
+      # Pre-releases always pass --prerelease --latest=false, like `release`.
       - name: Render the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --dry-run
+        run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease --dry-run
+
+      - name: Move testing OCI channel tag on the local registry
+        run: bash scripts/publish-release.sh tag-channel "${VERSION}" localhost:5000/bluefin-server testing --plain-http
 
   # Nightly failures block nothing, so nobody sees them unless this says so:
   # one open "Nightly build failing" issue gets a comment per failed nightly

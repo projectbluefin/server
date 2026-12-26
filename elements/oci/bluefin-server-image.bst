@@ -11,9 +11,12 @@ description: |
     bluefin-server_<ver>_<uuid>.usr.raw         sysupdate source for the usr slot
     bluefin-server_<ver>_<uuid>.usr-verity.raw  sysupdate source for the verity slot
                                            (<uuid>: partition UUID derived from usrhash)
-    bluefin-server-<ver>.efi               disk UKI (sysupdate source for $BOOT); the
-                                           hyphen matches bootctl's "default bluefin-server-*"
-    bluefin-server-netboot_<ver>.efi       diskless UKI (UEFI HTTP boot target)
+    bluefin-server-<ver>.efi               disk UKI (LTS default, sysupdate source for $BOOT);
+                                           the hyphen matches bootctl's "default bluefin-server-*"
+    bluefin-server_mainline-<ver>.efi      opt-in mainline kernel disk UKI
+    bluefin-server-netboot_<ver>.efi       diskless UKI (LTS default, UEFI HTTP boot target)
+    bluefin-server-netboot-mainline_<ver>.efi
+                                           opt-in mainline kernel diskless UKI
     bluefin-server-netboot_<ver>.esp.raw   ESP image: signed systemd-boot + diskless
                                            UKI + key enrollment; write it to a USB
                                            stick to boot diskless without HTTP boot
@@ -33,7 +36,8 @@ description: |
     efi-keys/                              Secure Boot enrollment payloads
     zfs_<ver>.raw.zst, kubestellar_<ver>.raw.zst, kubeadm_<ver>.raw.zst,
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
-    nvidia-open-595_<ver>.raw.zst          opt-in sysexts locked to this image version
+    nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst
+                                           opt-in sysexts locked to this image version
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
                                            opt-in rootless host engine sysexts
     nspawn-org_<ver>.raw.zst, tailscale_<ver>.raw.zst, netbird_<ver>.raw.zst
@@ -102,12 +106,18 @@ build-depends:
 - filename: oci/nvidia-open-595-sysext.bst
   config:
     location: /sysext/nvidia-open-595
+- filename: oci/nvidia-open-620-sysext.bst
+  config:
+    location: /sysext/nvidia-open-620
 - filename: oci/nvidia-container-toolkit-sysext.bst
   config:
     location: /sysext/nvidia-container-toolkit
 - filename: oci/bluefin-server-sbom.bst
   config:
     location: /sbom
+- filename: oci/fsdk-junction.bst
+  config:
+    location: /fsdk-junction
 - filename: homelab/homelab-templates.bst
   config:
     location: /homelab-templates
@@ -133,7 +143,9 @@ build-depends:
 variables:
   image-name: bluefin-server_%{image-version}
   netboot-name: bluefin-server-netboot_%{image-version}
+  netboot-mainline-name: bluefin-server-netboot-mainline_%{image-version}
   disk-uki: bluefin-server-%{image-version}.efi
+  disk-uki-mainline: bluefin-server_mainline-%{image-version}.efi
   installer-uki: bluefin-server-installer_%{image-version}.efi
   efi-arch: x64
   (?):
@@ -184,7 +196,8 @@ config:
     out="%{install-root}"
     cp /usr-image/%{image-name}.usr.raw "${out}/bluefin-server_%{image-version}_$(cat /tmp/usr.uuid).usr.raw"
     cp /usr-image/%{image-name}.usr-verity.raw "${out}/bluefin-server_%{image-version}_$(cat /tmp/usr-verity.uuid).usr-verity.raw"
-    cp /boot-out/%{disk-uki} /boot-out/%{netboot-name}.efi "${out}/"
+    cp /boot-out/%{disk-uki} /boot-out/%{disk-uki-mainline} \
+      /boot-out/%{netboot-name}.efi /boot-out/%{netboot-mainline-name}.efi "${out}/"
     cp -r /boot-out/efi-keys "${out}/"
 
   - |
@@ -318,6 +331,7 @@ config:
        /sysext/argo-workflows/argo-workflows_%{image-version}.raw.zst \
        /sysext/mcp/mcp_%{image-version}.raw.zst \
        /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
+       /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst \
        /sysext/nvidia-container-toolkit/nvidia-container-toolkit-*.raw.zst "%{install-root}/"
     install -m644 -t "%{install-root}" /homelab-templates/*.bu /homelab-templates/*.ign
     cp /sysext/podman/podman_%{image-version}.raw.zst \
@@ -347,8 +361,29 @@ config:
     # so created is always 2011-11-11T11:11:11Z. That keeps the SBOM bit
     # identical across rebuilds; the real build time lives in the SLSA
     # provenance attestation, not here.
+    # The junction is not an element the plugin lists, so record the exact
+    # FSDK point release (e.g. 26.08.3) from its pinned ref. Fail if it is missing.
+    fsdk_ref="$(sed -n -E 's/^ *ref: *//p' /fsdk-junction/freedesktop-sdk.bst)"
+    fsdk_version="$(printf '%s\n' "${fsdk_ref}" \
+      | sed -n -E 's/^freedesktop-sdk-([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')"
+    if [ -z "${fsdk_version}" ]; then
+      echo "cannot parse the FSDK release from the junction ref '${fsdk_ref}'" >&2
+      exit 1
+    fi
     jq --arg created "$(date -u -d "@${SOURCE_DATE_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)" \
+       --arg fsdk_version "${fsdk_version}" \
       '.creationInfo.created = $created
+       | if $fsdk_version == "" then . else
+           .packages += [{SPDXID: "SPDXRef-freedesktop-sdk.bst-0",
+                          filesAnalyzed: false,
+                          name: "freedesktop-sdk",
+                          downloadLocation: "https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git",
+                          versionInfo: $fsdk_version,
+                          sourceInfo: "git_repo",
+                          externalRefs: [{referenceCategory: "OTHER",
+                                          referenceType: "bst-element",
+                                          referenceLocator: "freedesktop-sdk.bst"}]}]
+         end
        | .packages |= (group_by(.SPDXID)
                        | map(. as $grp
                              | ($grp | unique_by(.versionInfo)) as $distinct

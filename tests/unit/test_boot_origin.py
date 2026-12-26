@@ -1,6 +1,6 @@
 """Executed coverage for bluefin-boot-origin: the initrd's shell copy
 (files/boot-origin/usr/libexec/bluefin-boot-origin) and the booted OS's
-(bluefin-host, elements/bluefin-server/os-host.bst) run the same cases.
+(bluefinctl, elements/bluefin-server/os-host.bst) run the same cases.
 
 The helper prints the URL a network-booted node was booted from. Ignition in
 the initrd looks for bluefin-node.ign next to it, and the diskless update check
@@ -21,7 +21,7 @@ ORIGIN = ROOT / "files" / "boot-origin" / "usr" / "libexec" / "bluefin-boot-orig
 PULL = "raw,machine,verify=signature,blockdev:rootdisk:{url}"
 
 
-@pytest.fixture(params=["initrd", "bluefin-host"])
+@pytest.fixture(params=["initrd", "bluefinctl"])
 def helper(request: pytest.FixtureRequest) -> Path:
     if request.param == "initrd":
         return ORIGIN
@@ -89,7 +89,7 @@ def test_helper_ships_in_the_initrd_and_is_executable_bash() -> None:
     ign = yaml.safe_load((elements / "initrd" / "initrd-ignition-stack.bst").read_text(encoding="utf-8"))
     assert "bluefin-server/boot-origin.bst" in ign["depends"]
     stack = yaml.safe_load((elements / "os-stack.bst").read_text(encoding="utf-8"))
-    assert "bluefin-server/boot-origin.bst" not in stack["depends"], "bluefin-host links it in /usr"
+    assert "bluefin-server/boot-origin.bst" not in stack["depends"], "bluefinctl links it in /usr"
     assert ORIGIN.read_text(encoding="utf-8").startswith("#!/usr/bin/bash\n")
     assert ORIGIN.stat().st_mode & stat.S_IXUSR
     subprocess.run(["bash", "-n", str(ORIGIN)], check=True)

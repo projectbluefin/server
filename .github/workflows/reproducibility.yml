@@ -9,8 +9,9 @@ name: Reproducibility
 # share one checkout, one set of throwaway keys and one image-version, so any
 # difference comes from the elements themselves.
 #
-# Kept cached, so not compared: freedesktop-sdk's own elements (the kernel is
-# most of a cold build, and they are built and checked upstream), and
+# Kept cached, so not compared: freedesktop-sdk's own elements (the mainline
+# kernel and toolchain are built and checked upstream; our local
+# kernel/linux-lts.bst IS rebuilt and compared), and
 # bluefin-server/keys/efi-keys.bst, because sbvarsign stamps the current time
 # into each Secure Boot variable update it signs (PK/KEK/db.auth), the same
 # way gpg timestamps SHA256SUMS.gpg, and has no option to fix it.
@@ -32,7 +33,7 @@ concurrency:
 jobs:
   reproducibility:
     runs-on: ubuntu-26.04
-    timeout-minutes: 300
+    timeout-minutes: 360
     env:
       # The roots: everything oci/bluefin-server-image.bst stages into the
       # release set, and every oci/* target `just validate` resolves. The
@@ -43,6 +44,7 @@ jobs:
         oci/bluefin-server-boot.bst
         oci/bluefin-server-usr.bst
         oci/bluefin-server-sbom.bst
+        oci/fsdk-junction.bst
         oci/k0s-sysext.bst
         oci/kubestellar-sysext.bst
         oci/kubeadm-sysext.bst
@@ -51,6 +53,7 @@ jobs:
         oci/mcp-sysext.bst
         oci/zfs-sysext.bst
         oci/nvidia-open-595-sysext.bst
+        oci/nvidia-open-620-sysext.bst
         oci/nvidia-container-toolkit-sysext.bst
         bluefin-server/os-sd-boot-signed.bst
         homelab/homelab-templates.bst
@@ -68,9 +71,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up just
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: just@1.59.0
+          tool: just@1.60.0
 
       - name: Set up runner disk space
         run: bash scripts/ci-runner-disk.sh

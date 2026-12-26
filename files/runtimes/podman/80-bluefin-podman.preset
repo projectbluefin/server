@@ -1,2 +1,6 @@
 disable bluefin-podman.socket
 disable bluefin-podman.service
+disable podman-auto-update.timer
+disable podman-auto-update.service
+disable podman-clean-transient.service
+disable podman-restart.service

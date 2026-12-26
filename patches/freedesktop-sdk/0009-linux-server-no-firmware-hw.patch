@@ -35,7 +35,7 @@ Appended after 0007, whose last three lines are the hunk's context.
 diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
 --- a/files/linux/fdsdk-config.sh
 +++ b/files/linux/fdsdk-config.sh
-@@ -2840,3 +2840,34 @@ case "$arch" in
+@@ -2938,3 +2938,34 @@ case "$arch" in
          module W83627HF_WDT     # W83627HF + NCT6775/6776/6779/6791/6792 Super-I/O watchdog.
          ;;
  esac

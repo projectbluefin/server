@@ -160,8 +160,9 @@ def test_every_source_artifact_is_produced_by_an_element(path: Path):
     )
 
 
-def test_uki_transfer_installs_into_boot_efi_linux_with_boot_counting():
-    target = load_transfer(SYSUPDATE_DIR / "20-uki.transfer")["Target"]
+@pytest.mark.parametrize("name", ["20-uki.transfer", "21-uki-mainline.transfer"])
+def test_uki_transfer_installs_into_boot_efi_linux_with_boot_counting(name: str):
+    target = load_transfer(SYSUPDATE_DIR / name)["Target"]
     assert target.get("Type") == "regular-file"
     assert target.get("Path") == "/EFI/Linux"
     assert target.get("PathRelativeTo") == "boot", (
@@ -175,15 +176,18 @@ def test_uki_transfer_installs_into_boot_efi_linux_with_boot_counting():
     )
 
 
-def test_uki_source_name_is_one_of_the_target_names():
-    parser = load_transfer(SYSUPDATE_DIR / "20-uki.transfer")
+@pytest.mark.parametrize(
+    ("name", "prefix"),
+    [("20-uki.transfer", "bluefin-server-"), ("21-uki-mainline.transfer", "bluefin-server_mainline-")],
+)
+def test_uki_source_name_is_one_of_the_target_names(name: str, prefix: str):
+    parser = load_transfer(SYSUPDATE_DIR / name)
     source = parser["Source"]["MatchPattern"]
     assert source in parser["Target"]["MatchPattern"].split(), (
         "sysupdate correlates installed and available UKIs by name"
     )
-    assert source.startswith("bluefin-server-"), (
-        "bootctl writes 'default bluefin-server-*' to loader.conf; an updated UKI "
-        "outside that glob would never become the default entry"
+    assert source.startswith(prefix), (
+        f"{name} must start with {prefix!r} so UKI transfer patterns never collide"
     )
 
 

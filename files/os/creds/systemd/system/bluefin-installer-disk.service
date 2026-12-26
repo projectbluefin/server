@@ -9,6 +9,7 @@ Documentation=https://github.com/projectbluefin/server/blob/main/docs/skills/usb
 # check and the Homelab entries' prompt; ExecCondition= below skips it when
 # the check did not pass (sysinstall Requires= that too), so a cancelled
 # install asks nothing more.
+Requires=bluefin-homelab-install.service
 After=bluefin-installer-secure-boot.service bluefin-homelab-install.service
 # Condition-skipped on minimal/Homelab; failed on a cancelled Home question.
 # Requires + After prevents the disk question after that cancellation.

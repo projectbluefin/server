@@ -74,6 +74,12 @@ ELEMENT = ("elements/bluefin-server/nfs-utils.bst",)
          ("true", "false", "true")),
         ({"event": "pull_request", "action": "opened", "changed": ("patches/freedesktop-sdk/0009-x.patch",)},
          ("true", "false", "true")),
+        ({"event": "pull_request", "action": "opened", "changed": ("include/linux-lts.yml",)},
+         ("true", "false", "true")),
+        ({"event": "pull_request", "action": "opened", "changed": ("elements/kernel/linux-lts.bst",)},
+         ("true", "false", "true")),
+        ({"event": "pull_request", "action": "opened", "changed": ("files/kernel-lts/fdsdk-config.sh",)},
+         ("true", "false", "true")),
         ({"event": "pull_request", "action": "opened", "changed": ("docs/skills/index.md",),
           "labels": ("full-build",)}, ("false", "false", "true")),
         ({"event": "pull_request", "action": "labeled", "label": "hold", "changed": ELEMENT,
@@ -98,5 +104,10 @@ def test_signing_secrets_and_publishing_are_release_only() -> None:
             for key, value in (step.get("env") or {}).items():
                 if "secrets." in str(value) and "GITHUB_TOKEN" not in str(value):
                     assert name == "build", (name, key)
-                    assert str(value).startswith("${{ needs.changes.outputs.release == 'true' && secrets."), key
+                    if key == "CASD_CLIENT_KEY":
+                        assert str(value).startswith(
+                            "${{ github.event_name == 'merge_group' && needs.changes.outputs.release != 'true' && secrets."
+                        ), key
+                    else:
+                        assert str(value).startswith("${{ needs.changes.outputs.release == 'true' && secrets."), key
     assert "needs.changes.outputs.release == 'true'" in JOBS["release"]["if"]

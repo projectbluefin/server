@@ -21,3 +21,7 @@ variables:
   # nvidia-open-595: production branch 595
   nvidia-open-595-version: "595.112.13"
   nvidia-open-595-sha256: "786bdedcb2fee53dcac627cdbdee9a25fcac50c7ac7c660b2398334c25cc833f"
+
+  # nvidia-open-620: long term support branch 620 (LTSB, EOL Sept 2029)
+  nvidia-open-620-version: "620.85.02"
+  nvidia-open-620-sha256: "7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534"

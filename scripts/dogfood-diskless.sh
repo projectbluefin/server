@@ -17,6 +17,13 @@
 #   DOGFOOD_MEM=<MiB>          guest memory (default 4096)
 #   DOGFOOD_TIMEOUT=<seconds>  --check deadline (default 600)
 #   DOGFOOD_EXPECT=<ERE>       --check also requires the probe output to match
+#   DOGFOOD_RETRY_OK=<ERE>     --check ignores [FAILED] console lines matching <ERE>: a
+#                              unit that retries (Restart=on-failure) may fail once while
+#                              the node comes up. The probe's own failed=0 still has to
+#                              hold at the end, so a unit that never recovers fails the run.
+#   DOGFOOD_MAX_BOOT_FAILURES=<n>  --check stops early after <n> "BOOT FAILED"
+#                                  summaries (default 2; 0 disables, e.g. for
+#                                  boot-counted rollback tests that allow 3 tries)
 #   DOGFOOD_IGNITION=<file>    pass an Ignition config as the ignition.config credential
 #   DOGFOOD_CREDS=<dir>        pass every file in <dir> as a system credential named after it
 #   DOGFOOD_STATE_DISK=<file>  attach a persistent second disk (/dev/vdb), created if missing
@@ -27,6 +34,7 @@
 #   DOGFOOD_BOOT=disk          boot DOGFOOD_STATE_DISK instead of the netboot ESP
 #   DOGFOOD_BOOT=http          UEFI HTTP boot the netboot UKI (the initrd derives the
 #                              /usr image URL from the boot URL); enrolls keys first
+#   DOGFOOD_KERNEL=lts|mainline  kernel UKI for DOGFOOD_BOOT=http (default: lts)
 #   DOGFOOD_BOOT_URL=<url>     HTTP boot from another server (e.g. Booty) instead
 #   DOGFOOD_NODE_IGN=<file>    serve it as bluefin-node.ign next to the UKI (HTTP boot);
 #                              unsigned (the .gpg is a 404) unless DOGFOOD_NODE_IGN_SIG is
@@ -60,11 +68,32 @@ port="${DOGFOOD_PORT:-8765}"
 mem="${DOGFOOD_MEM:-4096}"
 timeout_s="${DOGFOOD_TIMEOUT:-600}"
 
-# shellcheck disable=SC2012 # release file names have no odd characters
-esp="$(ls "${dir}"/bluefin-server-netboot_*.esp.raw | tail -n1)"
-ver="${esp##*/bluefin-server-netboot_}"; ver="${ver%.esp.raw}"
-image="bluefin-server_${ver}.raw"
-[ -f "${dir}/${image}" ] || { echo "ERROR: ${dir}/${image} missing" >&2; exit 1; }
+boot="${DOGFOOD_BOOT:-netboot}"
+kernel="${DOGFOOD_KERNEL:-lts}"
+case "${kernel}" in
+    lts) ;;
+    mainline)
+        [ "${boot}" = http ] || { echo "ERROR: DOGFOOD_KERNEL=mainline requires DOGFOOD_BOOT=http" >&2; exit 1; } ;;
+    *) echo "ERROR: DOGFOOD_KERNEL must be lts or mainline (got ${kernel})" >&2; exit 1 ;;
+esac
+esp=""
+if [ "${boot}" = disk ]; then
+    # Disk boots never read the netboot ESP or OS DDI, so derive the version
+    # from the disk UKI or fall back to the netboot ESP name (trimmed
+    # image-broken sets omit the netboot files; CI install/sysexts buckets
+    # omit image-set-sysupdate).
+    # shellcheck disable=SC2012 # release file names have no odd characters
+    uki="$(ls "${dir}"/bluefin-server-[0-9]*.efi "${dir}"/bluefin-server-netboot_*.esp.raw 2>/dev/null | tail -n1 || true)"
+    [ -f "${uki}" ] || { echo "ERROR: no bluefin-server-<ver>.efi or netboot ESP in ${dir}" >&2; exit 1; }
+    ver="${uki##*/bluefin-server-}"; ver="${ver#netboot_}"; ver="${ver%.efi}"; ver="${ver%.esp.raw}"
+    image="bluefin-server_${ver}.raw"
+else
+    # shellcheck disable=SC2012 # release file names have no odd characters
+    esp="$(ls "${dir}"/bluefin-server-netboot_*.esp.raw | tail -n1)"
+    ver="${esp##*/bluefin-server-netboot_}"; ver="${ver%.esp.raw}"
+    image="bluefin-server_${ver}.raw"
+    [ -f "${dir}/${image}" ] || { echo "ERROR: ${dir}/${image} missing" >&2; exit 1; }
+fi
 
 # shellcheck source=scripts/dogfood-firmware.sh
 . "$(dirname "${BASH_SOURCE[0]}")/dogfood-firmware.sh"
@@ -96,8 +125,7 @@ cleanup() {
 trap cleanup EXIT
 vars="${DOGFOOD_VARS:-${work}/vars.fd}"
 [ -f "${vars}" ] || cp "${vars_tmpl}" "${vars}"
-cp "${esp}" "${work}/esp.raw"
-boot="${DOGFOOD_BOOT:-netboot}"
+[ -z "${esp}" ] || cp "${esp}" "${work}/esp.raw"
 
 # Serve a symlink farm so per-run extras never land in the artifact directory.
 srv="${work}/srv"
@@ -178,8 +206,13 @@ if [ "${boot}" = http ] && [ ! -s "${vars}.enrolled" ]; then
     echo enrolled > "${vars}.enrolled"
 fi
 if [ "${boot}" = http ]; then
+    netboot_uki="bluefin-server-netboot_${ver}.efi"
+    if [ "${kernel}" = mainline ]; then
+        netboot_uki="bluefin-server-netboot-mainline_${ver}.efi"
+    fi
+    [ -f "${dir}/${netboot_uki}" ] || { echo "ERROR: ${dir}/${netboot_uki} missing" >&2; exit 1; }
     # shellcheck disable=SC2054 # commas belong to the QEMU options
-    qemu+=(-netdev "user,id=n0,bootfile=${DOGFOOD_BOOT_URL:-http://10.0.2.2:${port}/bluefin-server-netboot_${ver}.efi}"
+    qemu+=(-netdev "user,id=n0,bootfile=${DOGFOOD_BOOT_URL:-http://10.0.2.2:${port}/${netboot_uki}}"
            -device virtio-net-pci,netdev=n0,bootindex=1)
 elif [ -n "${DOGFOOD_NET:-}" ]; then
     read -r -d "" -a net_args <<<"${DOGFOOD_NET}" || true
@@ -235,6 +268,7 @@ echo "PROBE usr=$(findmnt -no SOURCE,FSTYPE,OPTIONS /usr)"
 echo "PROBE root=$(findmnt -no FSTYPE /)"
 echo "PROBE verity=$(veritysetup status usr | sed -n 's/^ *status: *//p')"
 echo "PROBE os=$(. /usr/lib/os-release; echo "${IMAGE_ID} ${IMAGE_VERSION}")"
+echo "PROBE kernel=$(uname -r)"
 echo "PROBE var=$(findmnt -no SOURCE,FSTYPE /var)"
 echo "PROBE root-passwd=$(passwd -S root 2>&1 | cut -d' ' -f2)"
 # Appliance identity: a static hostname that is not localhost, mDNS (and no
@@ -304,6 +338,18 @@ UNIT
     </dev/null >/dev/null 2>&1 &
 qemu_pid=$!
 probe_done() { grep -aq 'PROBE failed=' "${probe_log}" 2>/dev/null; }
+# A node whose boot fails prints the initrd's failure summary and reboots
+# (initrd emergency.service.d/10-reboot.conf), then tries again. A failure
+# that does not depend on timing, such as a refused download, fails every
+# attempt the same way, so waiting out --check's deadline only delays the
+# failure by minutes to hours. Two summaries mean the retry failed too.
+max_boot_failures="${DOGFOOD_MAX_BOOT_FAILURES:-2}"
+boot_failed() {
+    [ "${max_boot_failures}" -gt 0 ] || return 1
+    local n
+    n="$(grep -ac 'BOOT FAILED' "${work}/serial.log" 2>/dev/null || true)"
+    [ "${n:-0}" -ge "${max_boot_failures}" ]
+}
 # Console output interleaves CSI, OSC and DCS escape sequences, sometimes in the
 # middle of a line (the initrd's failure summary writes to the console while
 # systemd-importd logs), so strip all three before matching.
@@ -315,7 +361,7 @@ if [ -n "${refusal}" ]; then
     stop() { probe_done || refused; }
 else
     # shellcheck disable=SC2329 # wait_for runs it by name
-    stop() { probe_done; }
+    stop() { probe_done || boot_failed; }
 fi
 wait_for "${timeout_s}" "${qemu_pid}" stop && status=0
 kill "${qemu_pid}" 2>/dev/null || true
@@ -361,7 +407,20 @@ if [ -n "${refusal}" ]; then
     exit "${status}"
 fi
 
+if ! probe_done && boot_failed; then
+    if [ "${max_boot_failures}" = 2 ]; then
+        echo "FAIL: the boot failed twice, so the node is retrying a failure that does not go away (serial log: ${dir}/dogfood-serial.log)" >&2
+    else
+        echo "FAIL: the boot failed ${max_boot_failures} times, so the node is retrying a failure that does not go away (serial log: ${dir}/dogfood-serial.log)" >&2
+    fi
+    tail -n 40 "${dir}/dogfood-serial.log" >&2
+    exit 1
+fi
+
 failed="$(grep -a '\[FAILED\]' "${dir}/dogfood-serial.log" || true)"
+if [ -n "${DOGFOOD_RETRY_OK:-}" ]; then
+    failed="$(printf '%s\n' "${failed}" | grep -avE -- "${DOGFOOD_RETRY_OK}" || true)"
+fi
 if [ "${status}" = 0 ] && [ -n "${DOGFOOD_EXPECT:-}" ] && ! grep -aqE -- "${DOGFOOD_EXPECT}" "${dir}/dogfood-serial.log"; then
     echo "FAIL: booted, but the probe output does not match DOGFOOD_EXPECT=${DOGFOOD_EXPECT}" >&2
     status=1

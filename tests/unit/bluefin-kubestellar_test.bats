@@ -172,7 +172,29 @@ run_isolated() {
   stub_kc_agent_foreground
   run_isolated -f --origin http://console.test:8080
   [ "$status" -eq 0 ]
-  grep -q -- "kc-agent -allowed-origins http://console.test:8080" "$STUB_LOG"
+  grep -q -- "kc-agent -allowed-origins http://console.test:8080 -port 8585" "$STUB_LOG"
+}
+
+@test "foreground start forwards --port to kc-agent" {
+  stub_kc_agent_foreground
+  run_isolated -f --port 9000 --origin http://console.test:9000
+  [ "$status" -eq 0 ]
+  grep -q -- "kc-agent -allowed-origins http://console.test:9000 -port 9000" "$STUB_LOG"
+}
+
+@test "background start kills kc-agent and removes pidfile on health timeout" {
+  stub_kc_agent_running
+  # Record the agent's PID: the launcher removes its own PID file.
+  sed -i '2i echo "$$" > "$STUB_LOG.pid"' "$STUB_BIN/kc-agent"
+  stub_curl_unhealthy
+  BLUEFIN_KUBESTELLAR_START_TIMEOUT=1 run_isolated --port 9000 start
+  [ "$status" -ne 0 ]
+  [[ "$output" =~ "Timed out waiting for kc-agent" ]]
+  [ ! -e "$PID_FILE" ]
+  agent_pid="$(<"$STUB_LOG.pid")"
+  for _ in {1..20}; do kill -0 "$agent_pid" 2>/dev/null || break; sleep 0.1; done
+  run kill -0 "$agent_pid"
+  [ "$status" -ne 0 ]
 }
 
 @test "foreground start disables in-cluster Kagenti DNS by default" {

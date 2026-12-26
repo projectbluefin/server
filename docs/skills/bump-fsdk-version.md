@@ -68,6 +68,8 @@ Before merging a bump:
 - [ ] `just build-image` completes without error
 - [ ] The built image's `/usr/lib/os-release` carries the new `image-version`
 
+## Notes and Pitfalls
+
 - Bumping across a minor line (for example, 25.08 → 26.08) may rename/relocate components or restructure runtime stacks:
   - In FSDK 26.08, `public-stacks/runtime-minimal.bst` drops bash and coreutils, which moved to `public-stacks/runtime-gnu.bst`. Stacks whose components carry shell integration commands (like `elements/base/base-stack.bst` for `ldconfig` and `ca-certificates`) need `public-stacks/runtime-gnu.bst` in `depends:`.
   - `components/systemd-base.bst` was dropped in FSDK 26.08, and FSDK now ships its own systemd directly.
@@ -86,6 +88,9 @@ Before merging a bump:
   k0s sysexts lose their datapath. If a release changed a patched file,
   refresh the patches in place, `0006` before `0007` before `0009`; never delete `0006` because "it looks small". Why each patch exists and when it can be dropped is in
   [`patches/README.md`](../../patches/README.md).
+  These kernel patches reach only the opt-in mainline kernel; the default LTS
+  kernel carries the same settings in `files/kernel-lts/fdsdk-config.sh`, so
+  update both when changing kernel options.
 - Junction overrides are only meaningful for components your local elements
   reference directly. The 25 GNOME sdk/* overrides (cairo, gtk3, pango, glib,
   gdk-pixbuf…) were dead weight — none of our `base-stack`, `brew-deps` etc. ever
@@ -96,8 +101,9 @@ Before merging a bump:
 
 Point releases are delivered by the scheduled `track-junctions.yml` workflow.
 - **Trigger:** `track-junctions.yml` runs daily and resolves the junction's own `track: freedesktop-sdk-26.08*` glob; it does not wait on a Renovate PR.
-- **Mechanism:** `track-junctions.yml` runs `just bst source track freedesktop-sdk.bst`, syncs `project.conf`'s `installer-version` to the tracked point release (`check-release-version.py --fix`), and opens or updates its own PR on `auto/track-junctions` through `.github/scripts/propose-pr.sh`, which leaves an open PR alone when it already proposes the same refs. It never runs on `pull_request`, so a junction bump can never be injected into an unrelated dependency PR.
-- **Build Loop:** When the PR is merged to `main`, GitHub Actions compiles the image set (OS DDI, UKIs, netboot ESP) and sysexts, and publishes them to a new GitHub Release tagged `v<image-version>`.
+- **Mechanism:** `track-junctions.yml` runs `just bst source track freedesktop-sdk.bst`, restores the committed ref when the tracked one is older (`keep-newer-junction-ref.sh`: a pin ahead of the latest tag stays until the next point release), syncs `project.conf`'s `installer-version` to the tracked point release (`check-release-version.py --fix`), and opens or updates its own PR on `auto/track-junctions` through `.github/scripts/propose-pr.sh`, which leaves an open PR alone when it already proposes the same refs. It never runs on `pull_request`, so a junction bump can never be injected into an unrelated dependency PR.
+- **Build Loop:** When the PR is merged to `main`, GitHub Actions compiles the image set (OS DDI, UKIs, netboot ESP) and sysexts, and publishes them to the `testing` channel (immutable GitHub Pre-release `v<image-version>` + GHCR `:testing`). `promote-stable.yml` promotes soaked candidates (≥48h) to `stable` every Tuesday.
+- **Cadence Alignment:** Bluefin Server tracks FSDK's annual major series (`26.08` → `27.08`, 2-year lifecycle), while `stable` ships on a predictable weekly Tuesday cadence rather than FSDK's irregular 2–5 week point releases. Check upstream tag age before merging FSDK point releases, as they occasionally receive 2–5 day regression follow-ups.
 
 ## See also
 

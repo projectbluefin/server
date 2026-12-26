@@ -362,11 +362,11 @@ ADDON_COMPONENTS = [
     ),
     Component(
         "30-kubestellar-console", "kubestellar-console",
-        Chart("oci://ghcr.io/kubestellar/charts", "kubestellar-console", "0.3.42",
-              "a6360659ba8e9c02380b34046f97af09d045a64e0e35d57168817d027b6a5609"),
+        Chart("oci://ghcr.io/kubestellar/charts", "kubestellar-console", "0.4.0",
+              "aca82a91079847ec4ceadb8375e23f8625c785c4f8364be7249d779d39077946"),
         release="kubestellar-console",
         values={
-            "image": {"tag": "v0.3.42"},
+            "image": {"tag": "v0.4.0"},
             # The Console is a Next.js app the chart caps at 1 GiB, which
             # OOM-kills it (issue #376). Raise the limit; the request stays.
             "resources": {"limits": {"cpu": "500m", "memory": "2Gi"},

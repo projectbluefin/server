@@ -94,6 +94,43 @@ func TestRetryAfterIsHonoured(t *testing.T) {
 	}
 }
 
+func TestRetryAfterIsCappedAndOverflowSafe(t *testing.T) {
+	farFuture := time.Now().Add(24 * time.Hour).UTC().Format(http.TimeFormat)
+	for _, tc := range []struct {
+		name    string
+		header  string
+		maxTime time.Duration
+		want    time.Duration
+	}{
+		{"small honored", "2", 0, 2 * time.Second},
+		{"large capped at default", "3600", 0, defaultMaxRetryAfter},
+		{"large capped at MaxTime", "3600", 15 * time.Second, 15 * time.Second},
+		{"overflow capped", "99999999999999", 10 * time.Second, 10 * time.Second},
+		{"http-date capped", farFuture, 20 * time.Second, 20 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request, n int) {
+				if n == 1 {
+					w.Header().Set("Retry-After", tc.header)
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				io.WriteString(w, "ok")
+			})
+			var slept []time.Duration
+			c := client(&slept)
+			c.MaxTime = tc.maxTime
+			resp, err := c.Do(Request{URL: srv.URL})
+			if err != nil || resp.Code != 200 {
+				t.Fatalf("resp=%+v err=%v", resp, err)
+			}
+			if len(slept) != 1 || slept[0] != tc.want {
+				t.Errorf("slept %v, want [%v]", slept, tc.want)
+			}
+		})
+	}
+}
+
 func TestPermanentAnswersAndRedirectsAreNotRetriedOrFollowed(t *testing.T) {
 	for _, status := range []int{404, 409, 302} {
 		srv, rec := serve(t, func(w http.ResponseWriter, r *http.Request, _ int) {

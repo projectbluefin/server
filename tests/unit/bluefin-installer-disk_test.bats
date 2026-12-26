@@ -108,14 +108,16 @@ virtio='{"node":"/dev/vda","symlinks":["/dev/disk/by-id/virtio-bluefin-target","
     [ "$(cat "${ENV_FILE}")" = "BLUEFIN_INSTALL_TARGET=/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNX0R123456" ]
 }
 
-@test "q cancels: no disk for sysinstall, which then does not start" {
+@test "q, Q, quit and cancel cancel: no disk for sysinstall, which then does not start" {
     reply "${nvme}"
     reply "${sata}"
-    run bash "${SCRIPT}" <<< "q"
-    [ "${status}" -eq 1 ]
-    [[ "${output}" == *"Installation cancelled: no disk was chosen."* ]]
-    [[ "${output}" == *"No disk was changed."* ]]
-    [ ! -s "${ENV_FILE}" ]
+    for answer in q Q quit cancel; do
+        run bash "${SCRIPT}" <<< "${answer}"
+        [ "${status}" -eq 1 ]
+        [[ "${output}" == *"Installation cancelled: no disk was chosen."* ]]
+        [[ "${output}" == *"No disk was changed."* ]]
+        [ ! -s "${ENV_FILE}" ]
+    done
 }
 
 @test "end of input cancels" {

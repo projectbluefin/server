@@ -219,7 +219,7 @@ def test_draft_marker_is_reported_in_normal_docs(docs_checks, tmp_path):
 
 @pytest.mark.parametrize(
     "name",
-    ["MVP_1_0_READINESS.md", "skill-improvement.md"],
+    ["skill-improvement.md"],
 )
 def test_draft_marker_allowed_in_exempt_files(docs_checks, tmp_path, name):
     path = write(tmp_path / name, "This plan is still a draft.\n")
@@ -228,7 +228,7 @@ def test_draft_marker_allowed_in_exempt_files(docs_checks, tmp_path, name):
 
 
 def test_exempt_files_still_reject_todo_markers(docs_checks, tmp_path):
-    path = write(tmp_path / "MVP_1_0_READINESS.md", "TODO: finish this\n")
+    path = write(tmp_path / "skill-improvement.md", "TODO: finish this\n")
     docs_checks.check_stale_flags(path)
     assert any("TODO/FIXME/XXX/HACK" in e for e in docs_checks.errors)
 

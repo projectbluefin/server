@@ -72,7 +72,7 @@ config:
     grep -q '^root:' /sysroot/etc/passwd
     chmod 0400 /sysroot/etc/shadow /sysroot/etc/gshadow
 
-    mkdir -p /sysroot/etc/systemd/system /sysroot/etc/systemd/journald.conf.d /sysroot/etc/sysctl.d
+    mkdir -p /sysroot/etc/systemd/system
     # Headless: homed-firstboot would block the console asking for a user.
     ln -sf /dev/null /sysroot/etc/systemd/system/systemd-homed-firstboot.service
     # The initrd's import.pull credential (local name "rootdisk") stays in
@@ -80,8 +80,14 @@ config:
     # /etc is the only unit directory that outranks generator output.
     ln -sf /dev/null /sysroot/etc/systemd/system/systemd-import@var-lib-machines-rootdisk.raw.service
     ln -sf /dev/null /sysroot/etc/systemd/system/systemd-loop@var-lib-machines-rootdisk.raw.service
-    printf '[Journal]\nForwardToConsole=no\nMaxLevelConsole=warning\n' > /sysroot/etc/systemd/journald.conf.d/10-console.conf
-    printf 'kernel.printk = 3 4 1 3\n' > /sysroot/etc/sysctl.d/10-console.conf
+    # Vendor drop-ins go to /usr/lib, not the factory /etc: tmpfiles' C
+    # never overwrites, so a copy in /etc would stay at the version an
+    # installed node first booted. An /etc file of the same name overrides.
+    # bluefin-migrate-etc-vendor removes the sysctl/journald copies older
+    # images left and refreshes the sshd one in place, every boot.
+    mkdir -p /sysroot/usr/lib/systemd/journald.conf.d /sysroot/usr/lib/sysctl.d
+    printf '[Journal]\nForwardToConsole=no\nMaxLevelConsole=warning\n' > /sysroot/usr/lib/systemd/journald.conf.d/10-console.conf
+    printf 'kernel.printk = 3 4 1 3\n' > /sysroot/usr/lib/sysctl.d/10-console.conf
     printf 'LANG=C.UTF-8\n' > /sysroot/etc/locale.conf
     ln -sf ../usr/share/zoneinfo/UTC /sysroot/etc/localtime
     rm -f /sysroot/etc/machine-id
@@ -134,7 +140,7 @@ config:
     # A z line would do it too, but z asserts the factory mode on *every*
     # boot and would undo an operator's own tightening of, say, a
     # sshd_config.d drop-in; chmod go-w only ever removes access.
-    # /usr/libexec/bluefin-repair-etc-modes (bluefin-host, os-host.bst)
+    # /usr/libexec/bluefin-repair-etc-modes (bluefinctl, os-host.bst)
     # reads the list.
     mkdir -p /sysroot/usr/lib/bluefin
     list=/sysroot/usr/lib/bluefin/etc-mode-repair.list
@@ -160,6 +166,12 @@ config:
     [Install]
     WantedBy=multi-user.target
     EOF
+    # Enabled in /usr, not by preset, so nodes that updated into it run it.
+    # The unit itself orders after systemd-tmpfiles-setup (factory /etc in
+    # place) and before sshd.service (which reads the drop-in it refreshes).
+    mkdir -p /sysroot/usr/lib/systemd/system/sysinit.target.wants
+    ln -sf ../bluefin-migrate-etc-vendor.service \
+      /sysroot/usr/lib/systemd/system/sysinit.target.wants/bluefin-migrate-etc-vendor.service
     mkdir -p /sysroot/usr/lib/systemd/system/multi-user.target.wants
     ln -sf ../bluefin-repair-etc-modes.service \
       /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-repair-etc-modes.service
@@ -168,6 +180,13 @@ config:
     # does, once per installed node (projectbluefin/server#367).
     ln -sf ../bluefin-update-status-migrate.service \
       /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-update-status-migrate.service
+    # The same for 80-bluefin-unused.preset (isnsd, systemd-homed).
+    ln -sf ../bluefin-disable-unused-migrate.service \
+      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-disable-unused-migrate.service
+    # Presets apply on first boot only; enable the sysupdate feature prune in
+    # /usr so nodes updating into this image run it too (#688).
+    ln -sf ../bluefin-sysupdate-migrate.service \
+      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-sysupdate-migrate.service
     # Enabled in /usr, not by preset: a node that updated into this image
     # must still give its FleetLock slot back once an operator configures a
     # server, or its group stops rebooting. Inert without a server.

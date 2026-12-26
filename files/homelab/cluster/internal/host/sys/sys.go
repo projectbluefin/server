@@ -1,4 +1,4 @@
-// Package sys is what the bluefin-host helpers share: running host commands
+// Package sys is what the bluefinctl helpers share: running host commands
 // through a replaceable Runner, the environment, and the few shell idioms the
 // helpers they replace relied on (`$(...)`, `read`, globs, `printf %q`), kept
 // to the shell's behaviour so log lines and files stay byte-identical.

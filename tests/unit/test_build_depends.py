@@ -83,6 +83,7 @@ def test_os_stack_uses_fsdk_base():
     assert "bluefin-server/os-base.bst" in depends
     assert "freedesktop-sdk.bst:components/systemd.bst" in base_depends
     assert "bluefin-server/kernel-modules.bst" in base_depends
+    assert "bluefin-server/kernel-modules-mainline.bst" in base_depends
     for dep in depends + base_depends:
         assert not dep.startswith("flatcar/"), (
             f"OS payload must not import Flatcar binaries ({dep})"
@@ -118,7 +119,7 @@ def test_os_countme_depends_on_curl_and_jq():
     Regression test for projectbluefin/server#96: the curl dependency was
     inferred rather than verified, so a wrong path would fail to resolve and
     the minimal image (which ships neither curl nor jq) would not build.
-    Confirmed that the pinned freedesktop-sdk ref (freedesktop-sdk-26.08.0,
+    Confirmed that the pinned freedesktop-sdk ref (freedesktop-sdk-26.08.6,
     elements/freedesktop-sdk.bst) ships both elements/components/curl.bst and
     elements/components/jq.bst, so the dependency must stay on this exact path.
     """
@@ -173,10 +174,12 @@ def test_sbom_lists_every_published_sysext_and_its_payload():
     assert sysexts
     assert sysexts <= sbom, f"SBOM misses {sorted(sysexts - sbom)}"
     assert {
+        "kernel/linux-lts.bst",
         "k0s/k0s-bin.bst",
         "kubeadm/kubeadm-bin.bst",
         "zfs/openzfs.bst",
         "nvidia/nvidia-open-595.bst",
+        "nvidia/nvidia-open-620.bst",
         "nvidia/nvidia-container-toolkit.bst",
     } <= sbom
 

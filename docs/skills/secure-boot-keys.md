@@ -65,10 +65,11 @@ certificate, so the kernel still compiles; `just gen-dev-keys` says so, and
   release` runs it too. The release kernel trusts only
   `files/release-keys/linux-module-cert.crt`, so dev-signed modules do not
   load on it.
-- **Never in an artifact.** FSDK's kernel reads only
+- **Never in an artifact.** Both `kernel/linux-lts.bst` and FSDK's mainline kernel read only
   `/keys/linux-module-cert.crt` (`SYSTEM_TRUSTED_KEYS`, `MODULE_SIG_KEY ""`,
   no `MODULE_SIG_ALL`): the private key is used only by
-  `bluefin-server/kernel-modules.bst` and the other signing elements through
+  `bluefin-server/kernel-modules.bst`, `bluefin-server/kernel-modules-mainline.bst`,
+  and the other signing elements through
   the key elements in `elements/bluefin-server/keys/` (`module-signing-key`,
   `secure-boot-keys`, `image-signing-keys`: one per kind of key, so a signer's
   cache key moves only with its own key), which are never pushed. No element

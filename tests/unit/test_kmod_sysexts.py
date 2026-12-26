@@ -3,7 +3,7 @@
 A modules.* index inside a sysext shadows the base image's and every other
 module sysext's through the overlay. Each module sysext ships only its own
 modules under /usr/lib/modules/<kver>/extra/<name>/, and its load unit runs
-/usr/libexec/bluefin-sysext-modules (bluefin-host), which indexes the
+/usr/libexec/bluefin-sysext-modules (bluefinctl), which indexes the
 merged tree under /run and loads through `modprobe -d`.
 
 Every base-image unit that runs `systemd-sysext refresh` at boot is ordered
@@ -49,7 +49,7 @@ def module_sysexts() -> dict[str, str]:
 
 
 def test_the_module_sysexts_are_known() -> None:
-    assert sorted(module_sysexts()) == ["nvidia-open-595-sysext.bst", "zfs-sysext.bst"]
+    assert sorted(module_sysexts()) == ["nvidia-open-595-sysext.bst", "nvidia-open-620-sysext.bst", "zfs-sysext.bst"]
 
 
 @pytest.mark.parametrize("element", sorted(module_sysexts()))
@@ -172,6 +172,19 @@ def test_the_load_units_and_boot_refreshers_are_known() -> None:
         sorted(p.name for p in ZFS_SRC.glob("zfs-load-module.service")) == list(LOAD_UNITS)
     assert boot_refreshers() == ["bluefin-sysext-fetch.service", "k0s-first-boot.service",
                                  "nvidia-container-toolkit-activate.service"]
+
+
+def ordered(first: str, then: str) -> bool:
+    return then in SystemdFile(OS_UNITS / first).words("Unit", "Before") or \
+        first in SystemdFile(OS_UNITS / then).words("Unit", "After")
+
+
+def test_boot_refreshers_never_overlap() -> None:
+    # Two refreshes at once race on the /usr overlay; each pair is ordered.
+    refreshers = boot_refreshers()
+    for i, a in enumerate(refreshers):
+        for b in refreshers[i + 1:]:
+            assert ordered(a, b) or ordered(b, a), f"{a} and {b} must be ordered"
 
 
 @pytest.mark.parametrize("refresher", boot_refreshers())

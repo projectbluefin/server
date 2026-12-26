@@ -52,6 +52,13 @@ def test_emergency_prints_the_summary_then_reboots() -> None:
     assert u["Service"]["Type"] == ["idle"]
 
 
+def test_first_boot_repart_skips_discard() -> None:
+    # Discarding a disk-sized root on a slow-discard disk outlasts the root
+    # device timeout and the failure handler reboots mid-repart (#786).
+    u = unit(UNITS / "systemd-repart.service.d" / "10-bluefin-no-discard.conf")
+    assert u["Service"]["ExecStart"] == ["", "systemd-repart --dry-run=no --discard=no"]
+
+
 def test_every_download_is_preceded_by_the_ram_check() -> None:
     u = unit(UNITS / "systemd-import@.service.d" / "10-bluefin-pull-check.conf")
     # Only the check's own OnFailure= may stop the boot; its failure never fails the download.
@@ -382,6 +389,15 @@ def test_failure_summary_explains_each_failed_unit(env: Env) -> None:
     assert "docs/skills/diskless-troubleshooting.md\n" in text
     assert "Rebooting in 60 s" in text
     assert env.sleeps() == ["60"]
+
+
+def test_failure_summary_for_ignition_credentials_names_every_source(env: Env) -> None:
+    env.run("failure-summary", FAKE_FAILED="bluefin-ignition-credentials.service")
+    text = env.console("tty0")
+    assert "FAILED: bluefin-ignition-credentials.service" in text
+    assert "a refused bluefin-node.ign" in text
+    assert "an invalid ignition.config.url" in text
+    assert "failed Metadata user data" in text, "an opted-in Linode fails this unit for Metadata errors too"
 
 
 def test_failure_summary_blames_ram_for_a_failed_check(env: Env) -> None:

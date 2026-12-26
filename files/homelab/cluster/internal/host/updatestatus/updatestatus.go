@@ -15,11 +15,11 @@ package updatestatus
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/channel"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
@@ -91,7 +91,8 @@ func failure(h *sys.Host, journalctl, invocation, result string) string {
 // Main is bluefin-update-status. Test overrides: BLUEFIN_SYSTEMCTL,
 // BLUEFIN_JOURNALCTL, BLUEFIN_OS_RELEASE, BLUEFIN_BOOT_PATH,
 // BLUEFIN_UPDATE_STATE_DIR, BLUEFIN_ISSUE_FILE, BLUEFIN_MOTD_FILE,
-// BLUEFIN_AGETTY.
+// BLUEFIN_AGETTY, BLUEFIN_SYSUPDATE_ETC_DIR, BLUEFIN_SYSUPDATE_LIB_DIRS,
+// BLUEFIN_SYSUPDATE_BLOCKED_FILE.
 func Main(h *sys.Host, _ []string) int {
 	systemctl := h.Env("BLUEFIN_SYSTEMCTL", "systemctl")
 	journalctl := h.Env("BLUEFIN_JOURNALCTL", "journalctl")
@@ -100,6 +101,9 @@ func Main(h *sys.Host, _ []string) int {
 	issue := h.Env("BLUEFIN_ISSUE_FILE", "/run/issue.d/40-bluefin-update.issue")
 	motd := h.Env("BLUEFIN_MOTD_FILE", "/run/motd")
 	agetty := h.Env("BLUEFIN_AGETTY", "agetty")
+	etcDir := h.Env("BLUEFIN_SYSUPDATE_ETC_DIR", "/etc/sysupdate.d")
+	libDirs := strings.Split(h.Env("BLUEFIN_SYSUPDATE_LIB_DIRS", "/etc/sysupdate.d:/run/sysupdate.d:/usr/local/lib/sysupdate.d:/usr/lib/sysupdate.d"), ":")
+	blockedFile := h.Env("BLUEFIN_SYSUPDATE_BLOCKED_FILE", "/run/bluefin-sysupdate-migrate/blocked")
 
 	s := readState(stateDir + "/state")
 
@@ -130,21 +134,21 @@ func Main(h *sys.Host, _ []string) int {
 	booted := sys.ImageVersion(osRelease)
 
 	// A UKI newer than the booted one is staged; one with no tries left
-	// (bluefin-server-<ver>+0[-<done>].efi) already failed its boot tries.
+	// (bluefin-server-<ver>+0[-<done>].efi or bluefin-server_mainline-<ver>+0[-<done>].efi)
+	// already failed its boot tries.
 	staged, rejected := "", ""
-	for _, uki := range sys.Glob(filepath.Join(h.BootPath(), "EFI", "Linux"), "bluefin-server-*.efi") {
-		if !sys.Exists(uki) || booted == "" {
+	for _, u := range sys.ScanUKIs(h.BootPath()) {
+		if booted == "" || !h.VersionGT(u.Version, booted, true) {
 			continue
 		}
-		name := strings.TrimPrefix(filepath.Base(uki), "bluefin-server-")
-		version, _, _ := strings.Cut(strings.TrimSuffix(name, ".efi"), "+")
-		if !h.VersionGT(version, booted, true) {
-			continue
-		}
-		if noTriesLeft(name) {
-			rejected = version
+		if u.NoTriesLeft {
+			if rejected == "" || h.VersionGT(u.Version, rejected, true) {
+				rejected = u.Version
+			}
 		} else {
-			staged = version
+			if staged == "" || h.VersionGT(u.Version, staged, true) {
+				staged = u.Version
+			}
 		}
 	}
 
@@ -173,10 +177,10 @@ func Main(h *sys.Host, _ []string) int {
 		check = when(s.lastSuccess)
 	}
 	switch {
+	case rejected != "" && (staged == "" || !h.VersionGT(staged, rejected, true)):
+		check += "; " + rejected + " failed its boot tries, staying on " + booted
 	case staged != "":
 		check += "; " + staged + " staged, it boots at the next reboot"
-	case rejected != "":
-		check += "; " + rejected + " failed its boot tries, staying on " + booted
 	case s.lastSuccess != "" && !failing:
 		check += ", up to date"
 	}
@@ -184,9 +188,21 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		booted = "unknown"
 	}
-	lines := []string{"Bluefin Server " + booted + ", " + updates, "Last update check: " + check}
+	ch, chErr := channel.Read(h)
+	header := "Bluefin Server " + booted
+	if chErr == nil && ch == channel.Testing {
+		header += " (testing)"
+	}
+	lines := []string{header + ", " + updates, "Last update check: " + check}
+	if chErr != nil {
+		lines = append(lines, "Updates misconfigured: "+chErr.Error())
+	}
 	if failing {
 		lines = append(lines, "Last update check FAILED "+when(s.lastError)+": "+s.error, "  journalctl -u "+unit)
+	}
+	if orphans := orphanFeatures(etcDir, libDirs, blockedFile); len(orphans) > 0 {
+		lines = append(lines, "Updates blocked: enabled feature "+strings.Join(orphans, ", ")+" is not in this release's manifest",
+			"  move /etc/sysupdate.d/"+strings.Join(orphans, ".feature.d, /etc/sysupdate.d/")+".feature.d aside, then run: systemctl start systemd-sysupdate.service")
 	}
 	text := strings.TrimRight(strings.Join(lines, "\n"), "\n")
 	// agetty expands backslash escapes in issue files.
@@ -194,12 +210,6 @@ func Main(h *sys.Host, _ []string) int {
 	write(h, motd, text+"\n")
 	h.Test(true, agetty, "--reload")
 	return 0
-}
-
-func noTriesLeft(name string) bool {
-	plain, _ := filepath.Match("*+0.efi", name)
-	done, _ := filepath.Match("*+0-*.efi", name)
-	return plain || done
 }
 
 // when is `date -d @<ts> '+%Y-%m-%d %H:%M %Z'`, or @<ts> when ts is no time.

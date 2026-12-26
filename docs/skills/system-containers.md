@@ -4,7 +4,7 @@ description: Add or document system containers that should behave like first-cla
 metadata:
   type: how-to
   status: stable
-  last_updated: "2026-10-24"
+  last_updated: "2026-12-24"
   context7-sources:
     - /systemd/systemd
 ---
@@ -23,7 +23,6 @@ container; see [homebrew-seed.md](homebrew-seed.md).
 
 - Shipping a development or debugging toolbox as a `systemd-nspawn` rootfs.
 - Documenting how operators import, start, enter, and reset a machine image.
-- Changing `files/bin/system-container`.
 
 ## When NOT to Use
 
@@ -32,13 +31,10 @@ container; see [homebrew-seed.md](homebrew-seed.md).
 
 ## Operator guide
 
-User-facing setup, host/guest checks and the Ubuntu
-toolbox example live in [System Containers](https://docs.projectbluefin.io/server/system-containers).
-Keep operator procedures there and implementation contracts below.
+User-facing setup, `machinectl`, `importctl`, and base-image Homebrew live in [`docs/system-containers.md`](../system-containers.md). The optional `nspawn.org` CLI ships as `elements/oci/nspawn-org-sysext.bst` (`43-nspawn-org.transfer`, enabled by default in `home-server.bu`).
 
 ## Verification
 
-- [ ] `files/bin/system-container` exists and maps to valid `machinectl` commands.
 - [ ] Image imports use `importctl` with a verified local rootfs archive.
 - [ ] Host/guest boundaries and toolbox procedures stay in the linked operator guide.
 

@@ -17,6 +17,10 @@ that tag vendors, under one `.linuxbrew` directory. Pins (tag, commit, ruby vers
 per-arch sha256) live only in `include/homebrew.yml`; move them together. Brew 5.0.1
 is used because newer tags need a ruby published only on ghcr.io.
 
+The build restores the Git file objects omitted by the source plugin and sets
+`origin/main` to the pinned commit. The resulting shallow repository has the
+objects Git needs to fetch an update from Homebrew.
+
 ## First boot
 
 `bluefin-homebrew-seed.service` (also triggered by `bluefin-homebrew-seed.path` when
@@ -38,6 +42,4 @@ The base carries git, curl, file, zstd, tar, xz and gzip, and no compiler.
 
 ## Home Server profile
 
-`home-server.bu` only selects the Podman/Docker host engines
-(`bluefin.homebrew.{podman,docker,cluster}` credentials); `bluefin-oci-owner-prepare`
-prepares the first regular user for them.
+`files/homebrew/templates/home-server.bu` enables `bluefin-sysext-fetch.service`, selects Podman by default (with optional Docker and Homelab/KubeStellar toggles via `bluefin.homebrew.{podman,docker,cluster}` credentials), and enables the `nspawn-org` sysupdate feature (`50-home-server.conf`). `bluefin-oci-owner-prepare` prepares the first regular user for them; Homebrew itself comes from the base image. First boot prompts on `tty1` for the root password just like minimal and Homelab installs.

@@ -4,7 +4,7 @@
 # (track-junctions.yml, track-binaries.yml).
 #
 #   propose-pr.sh --branch B --title T --body-file F [--base main]
-#                 [--remote origin] [--skip-closed-title] -- PATH...
+#                 [--remote origin] [--skip-closed-title] [--auto-merge] -- PATH...
 #
 # Does nothing when:
 #  - PATHs do not differ from the checked-out commit (nothing to propose);
@@ -26,7 +26,7 @@ set -euo pipefail
 
 die() { echo "propose-pr: $*" >&2; exit 1; }
 
-branch="" title="" body="" base=main remote=origin skip_closed=0
+branch="" title="" body="" base=main remote=origin skip_closed=0 auto_merge=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --branch) branch="$2"; shift 2 ;;
@@ -35,6 +35,7 @@ while [ $# -gt 0 ]; do
         --base) base="$2"; shift 2 ;;
         --remote) remote="$2"; shift 2 ;;
         --skip-closed-title) skip_closed=1; shift ;;
+        --auto-merge) auto_merge=1; shift ;;
         --) shift; break ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -95,5 +96,11 @@ if [ -n "${open}" ]; then
     gh pr edit "${open}" --title "${title}" --body-file "${body}"
     echo "Updated PR: $(gh pr view "${open}" --json url --jq '.url')"
 else
-    echo "Created PR: $(gh pr create --base "${base}" --head "${branch}" --title "${title}" --body-file "${body}")"
+    url="$(gh pr create --base "${base}" --head "${branch}" --title "${title}" --body-file "${body}")"
+    echo "Created PR: ${url}"
+    if [ "${auto_merge}" = 1 ]; then
+        # No --squash: main's merge queue ruleset controls the merge method.
+        # Non-fatal if already clean or auto-merge cannot be toggled.
+        gh pr merge "${url}" --auto || echo "::warning::could not enable auto-merge on ${url}" >&2
+    fi
 fi

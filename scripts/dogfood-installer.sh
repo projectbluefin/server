@@ -35,20 +35,31 @@
 #   instead installs the way a person at the monitor does (#311): no
 #   unattended credential; the test types on the guest keyboard (QEMU
 #   monitor sendkey) and reads the monitor (tty1, mirrored to a virtio port):
-#   2. pick the target among two disks by its number in the installer's disk
-#      list (size, model, by-id name), type "yes" at sysinstall's
+#   2. stop the stock stick's systemd-boot countdown and pick the profile's
+#      entry with the arrow keys (screendumps of each step; #450), then
+#      pick the target among two disks by its number in the installer's disk
+#      list (size, model, by-id name; a number not in the list, a word and
+#      an empty answer are asked again), type "yes" at sysinstall's
 #      confirmation, and see "installed ... remove the USB stick" before the
-#      restart; the other disk stays untouched
+#      restart; the other disk stays untouched. Each of these screens is
+#      also a screendump while it waits for its answer (#876):
+#      <name>.screen-{disk-question,install-summary,install-done}.png
+#      (plus home-server-options for DOGFOOD_PROFILE=home-server)
 #   3. the first boot asks for a root password on tty1: an empty answer is
-#      refused and asked again, then a password typed twice; the tty1 login
+#      refused and asked again, twice in a row, and so are two different
+#      passwords, then a password typed twice; the tty1 login
 #      banner shows the hostname and IP address, a wrong password is refused,
-#      and root logs in at tty1 with the password typed
+#      and root logs in at tty1 with the password typed; screendumps
+#      <name>.screen-{root-password,login-prompt,first-login}.png (#876)
 #   DOGFOOD_CONSOLE_NOISE=1 adds bounded concurrent kernel/userspace errors
 #   during the disk, summary and done prompts. DOGFOOD_CONSOLE_FAILURE=kernel
 #   instead selects a nonexistent guest disk UKI: the real sysinstall fails
 #   before its summary and any disk write; step 2 proves the error stays
 #   visible and the machine stays up, then retains the logs and disposable
-#   target without trying to boot it.
+#   target without trying to boot it. DOGFOOD_CONSOLE_FAILURE=declined
+#   answers "no" at the summary instead and proves the same;
+#   DOGFOOD_CONSOLE_FAILURE=cancelled answers "q" at the disk question, so
+#   sysinstall must never start.
 #   Every install also checks the "installed" screen, and every first boot
 #   the serial console's login banner (hostname and IP address).
 #   DOGFOOD_INSTALL=diskless-console (no <next>, blank target, Secure Boot on,
@@ -64,7 +75,8 @@
 #      and answer systemd-sysinstall's questions: the target by its number
 #      in the disk list, erase, register in the firmware, and "yes" after
 #      the summary; then power off. The target must hold exactly the ESP and
-#      usr slot A (+ verity), and the other disk stay blank
+#      usr slot A (+ verity), and the other disk stay blank; screendumps
+#      <name>.screen-{diskless-install,diskless-summary}.png (#876)
 #   3. boot the target on its own, as step 3 above
 #   <next> is an image set with a higher version signed by the same key (dev
 #   keys locally, as in CI), or "release": the transfers stay on the image's
@@ -112,8 +124,10 @@
 #                              console (typed at the monitor, see above) or
 #                              diskless-console (from a diskless boot, see above)
 #   DOGFOOD_CONSOLE_NOISE=0|1  concurrent error noise (default 0; console only)
-#   DOGFOOD_CONSOLE_FAILURE=.. none (default) or kernel (console only): a wrong
-#                              guest kernel payload path, before any disk write
+#   DOGFOOD_CONSOLE_FAILURE=.. none (default), kernel (a wrong guest kernel
+#                              payload path), declined ("no" at the summary)
+#                              or cancelled ("q" at the disk question);
+#                              console only, all before any disk write
 #   DOGFOOD_CONSOLE_HOLD=<s>   hold each installer prompt (default 3; 2-8)
 #   DOGFOOD_PROFILE=<id>      minimal (existing root scenarios) or home-server
 #   DOGFOOD_MEM=<MiB>          guest memory (default 4096)
@@ -165,8 +179,8 @@ case "${console_noise}" in
     *) echo "ERROR: DOGFOOD_CONSOLE_NOISE must be 0 or 1" >&2; exit 1 ;;
 esac
 case "${console_failure}" in
-    none|kernel) ;;
-    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none or kernel" >&2; exit 1 ;;
+    none|kernel|declined|cancelled) ;;
+    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined or cancelled" >&2; exit 1 ;;
 esac
 case "${console_hold}" in
     [2-8]) ;;
@@ -235,10 +249,10 @@ truncate -s 16G "${target}"
 vars="${state}/vars.fd"
 cp "${vars_tmpl}" "${vars}"
 
-# Reuse the Homelab harness's stock default selection. Real boot-menu
-# navigation remains separate work under #450, inside this script.
-# Only the scratch stick changes; signed UKIs and release artifacts stay intact.
-if [ "${install_mode}" != diskless-console ]; then
+# Unattended runs reuse the Homelab harness's default selection on a scratch
+# copy of the stick; signed UKIs and release artifacts stay intact. Console
+# runs boot the stock stick and pick the profile in its menu (boot_menu).
+if [ "${install_mode}" = unattended ]; then
     cp --reflink=auto "${installer}" "${state}/installer.raw"
     installer="${state}/installer.raw"
     esp_offset="$(sfdisk --json "${installer}" | python3 -c 'import json,sys; print(next(p["start"] for p in json.load(sys.stdin)["partitiontable"]["partitions"] if p.get("name") == "bluefin-installer") * 512)')"
@@ -550,6 +564,122 @@ with socket.socket(socket.AF_UNIX) as s:
 PY
 }
 
+# monitor_send <name> <command>...: run QEMU monitor commands, one at a time.
+monitor_send() {
+    python3 - "${monitor_path:-${state}/$1.mon}" "${@:2}" <<'PY'
+import socket, sys, time
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(5)
+    s.connect(sys.argv[1])
+    for command in sys.argv[2:]:
+        s.sendall(command.encode() + b"\n")
+        time.sleep(0.3)
+    time.sleep(0.5)
+PY
+}
+
+# framebuffer_capture <name> <file> <what>: the machine's screen (QEMU keeps
+# a framebuffer without a display), dumped as PPM by the monitor and saved as
+# a PNG in <file> (the temporary PPM is removed); no file is a failure.
+framebuffer_capture() {
+    local f="$2" raw="${2%.png}.ppm" n
+    rm -f "${f}" "${raw}"
+    monitor_send "$1" "screendump ${raw}"
+    for (( n=0; n<20; n++ )); do
+        [ -s "${raw}" ] && break
+        sleep 0.5
+    done
+    [ -s "${raw}" ] || fail "$1: no screendump of $3"
+    python3 - "${raw}" "${f}" <<'PY'
+import struct, sys, zlib
+
+data = open(sys.argv[1], "rb").read()
+i, n, tokens = 0, len(data), []
+while len(tokens) < 4:
+    while i < n and data[i] in b" \t\r\n":
+        i += 1
+    if i < n and data[i] == ord("#"):
+        while i < n and data[i] != ord("\n"):
+            i += 1
+        continue
+    j = i
+    while j < n and data[j] not in b" \t\r\n#":
+        j += 1
+    tokens.append(data[i:j])
+    i = j
+magic, w, h, maxval = tokens[0], int(tokens[1]), int(tokens[2]), int(tokens[3])
+i += 1 if i < n and data[i] in b" \t\r\n" else 0
+if magic == b"P6":
+    rgb = data[i:i + w * h * 3]
+elif magic == b"P3":
+    rgb = bytes(int(v) for v in data[i:].split()[:w * h * 3])
+else:
+    raise SystemExit(f"unsupported PPM format: {magic!r}")
+if maxval != 255:
+    rgb = bytes((b * 255) // maxval for b in rgb)
+stride = w * 3
+if len(rgb) != stride * h:
+    raise SystemExit(f"truncated PPM: {len(rgb)} of {stride * h} bytes")
+raw_rows = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride] for y in range(h))
+
+def chunk(tag: bytes, payload: bytes) -> bytes:
+    return struct.pack("!I", len(payload)) + tag + payload + struct.pack("!I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+ihdr = struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw_rows, 9)) + chunk(b"IEND", b"")
+open(sys.argv[2], "wb").write(png)
+PY
+    rm -f "${raw}"
+    [ -s "${f}" ] || fail "$1: no screendump of $3"
+}
+
+# menu_capture <name> <step>: the firmware's boot menu in
+# <name>.boot-menu-<step>.png.
+menu_capture() {
+    framebuffer_capture "$1" "${state}/$1.boot-menu-$2.png" "the boot menu ($2)"
+}
+
+# screen_capture <name> <step>: the screen while it waits for an answer, in
+# <name>.screen-<step>.png, a picture of each installer step for the guide.
+screen_capture() {
+    framebuffer_capture "$1" "${state}/$1.screen-$2.png" "the screen ($2)"
+}
+
+# boot_menu <name> <entry>: pick entry <entry> (from 0) of the stick's stock
+# systemd-boot menu the way a person does, within loader.conf's three-second
+# timeout (#450). OVMF mirrors the menu to the firmware console (ttyS0), so
+# its countdown says when the menu is up. End stops the countdown, pressed
+# twice in case the key that stops it is used up. The menu must then hold
+# still past the timeout, offer the installer's other profiles, and move
+# with Home and Down; Enter boots the highlighted entry. The pre-Linux menu
+# has no /dev/vcs, so each step is a screendump: <name>.boot-menu-*.png.
+boot_menu() {
+    local name="$1" entry="$2" raw="${state}/$1.ttyS0" deadline=$(( $(date +%s) + 120 )) keys=(home) n title
+    until grep -aq 'Boot in [0-9]' "${raw}" 2>/dev/null; do
+        kill -0 "${qemu_pid}" 2>/dev/null || fail "${name}: the machine exited before the boot menu"
+        [ "$(date +%s)" -lt "${deadline}" ] || fail "${name}: systemd-boot never counted down on the firmware console"
+        sleep 0.1
+    done
+    monitor_send "${name}" "sendkey end" "sendkey end"
+    menu_capture "${name}" stopped
+    # Past the timeout: a countdown still running would have booted by now.
+    sleep 4
+    menu_capture "${name}" held
+    cmp -s "${state}/${name}.boot-menu-stopped.png" "${state}/${name}.boot-menu-held.png" \
+        || fail "${name}: the boot menu did not stop its countdown"
+    for title in 'Bluefin Home Server' 'Homelab: control plane' 'Homelab: node'; do
+        grep -aqF "${title}" "${raw}" || fail "${name}: the boot menu does not offer '${title}'"
+    done
+    for (( n=0; n<entry; n++ )); do keys+=(down); done
+    monitor_send "${name}" "${keys[@]/#/sendkey }"
+    menu_capture "${name}" selected
+    ! cmp -s "${state}/${name}.boot-menu-held.png" "${state}/${name}.boot-menu-selected.png" \
+        || fail "${name}: the boot menu highlight did not move"
+    monitor_send "${name}" "sendkey ret"
+    printf 'PROBE boot-menu entry=%s keys=end,end,%s,ret\n' "${entry}" "$(IFS=,; echo "${keys[*]}")" \
+        | tee -a "${state}/${name}.console-proof.log"
+}
+
 # The monitor (the foreground VT: the installer's /dev/console, the installed
 # disk's tty1) as text on the dogfood.screen virtio port, whenever it changes.
 # Started early (sysinit.target), so it sees the first-boot prompt.
@@ -586,6 +716,23 @@ $(tr '\000-\037\177-\377' '?' < /dev/vcs | fold -w "${cols:-80}" | sed 's/ *$//'
                         udevadm settle -t 10 || true
                         echo "PROBE failure-parts=$(lsblk -rno TYPE "${target}" | grep -cx part) decoy-parts=$(lsblk -rno TYPE /dev/disk/by-id/virtio-bluefin-decoy | grep -cx part)"
                         sed 's/^/PROBE-LOG failure-disk-choice /' /run/bluefin-installer-disk/sysinstall.env
+                    } > /dev/ttyS1 2>&1
+                fi
+                # Cancelled at the disk question: sysinstall never starts, so it
+                # never fails. The failed unit's runtime directory is gone and
+                # names no target: look at both disks by name, and count them,
+                # since a missing disk has no partitions either.
+                if [ "${failed_probe}" = 0 ] && [ "$(systemctl show -P ActiveState bluefin-installer-disk.service)" = failed ]; then
+                    failed_probe=1
+                    target=/dev/disk/by-id/virtio-bluefin-target decoy=/dev/disk/by-id/virtio-bluefin-decoy
+                    {
+                        echo "PROBE cancel-result=$(systemctl show -P Result bluefin-installer-disk.service) status=$(systemctl show -P ExecMainStatus bluefin-installer-disk.service) action=$(systemctl show -P FailureAction bluefin-installer-disk.service)"
+                        echo "PROBE cancel-sysinstall-state=$(systemctl show -P ActiveState systemd-sysinstall.service) invocation=$(systemctl show -P InvocationID systemd-sysinstall.service)"
+                        echo "PROBE cancel-disk-choice=$(grep -s '^BLUEFIN_INSTALL_TARGET=' /run/bluefin-installer-disk/sysinstall.env)"
+                        echo "PROBE failure-done-invocation=$(systemctl show -P InvocationID bluefin-installer-done.service)"
+                        udevadm settle -t 10 || true
+                        echo "PROBE cancel-disks=$(lsblk -dnro TYPE "${target}" "${decoy}" | grep -cx disk)"
+                        echo "PROBE failure-parts=$(lsblk -rno TYPE "${target}" | grep -cx part) decoy-parts=$(lsblk -rno TYPE "${decoy}" | grep -cx part)"
                     } > /dev/ttyS1 2>&1
                 fi
             fi
@@ -663,10 +810,17 @@ journal_creds=(-smbios "$(cred systemd.extra-unit.dogfood-journal.service "${sta
 install_creds=("${journal_creds[@]}")
 # systemd-firstboot prompts on the installer console first; answer it the
 # unattended way. sysinstall copies locale, keymap and timezone to the target.
-for kv in firstboot.locale=C.UTF-8 firstboot.keymap=us firstboot.timezone=UTC 'passwd.hashed-password.root=!*'; do
+# Do not pass passwd.hashed-password.root into console installs: Home Server
+# forwards passwd.hashed-password.* to the target disk, which would lock root
+# and suppress the first-boot root-password prompt on tty1.
+printf '%s' '!*' > "${state}/passwd.hashed-password.root"
+for kv in firstboot.locale=C.UTF-8 firstboot.keymap=us firstboot.timezone=UTC; do
     printf '%s' "${kv#*=}" > "${state}/${kv%%=*}"
     install_creds+=(-smbios "$(cred "${kv%%=*}" "${state}/${kv%%=*}")")
 done
+if [ "${install_mode}" != console ]; then
+    install_creds+=(-smbios "$(cred passwd.hashed-password.root "${state}/passwd.hashed-password.root")")
+fi
 install_creds+=("${screen_creds[@]}")
 if [ "${install_mode}" = console ]; then
     printf 1 > "${state}/console"
@@ -744,11 +898,134 @@ check_console_install() {
     check_done_screen "${name}"
 }
 
+# disk_questions <name>: how often the newest snapshot of the monitor shows the
+# installer's disk question, answered or not.
+disk_questions() { last_screen "$1" | grep -cE '^Disk number \(1-2\), or q to cancel:' || true; }
+
+# wait_disk_question <name> <count> [<seconds>]: wait until the monitor shows
+# the disk question <count> times and the last one still waits for its answer.
+wait_disk_question() {
+    local deadline=$(( $(date +%s) + ${3:-60} )) left
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        if [ "$(disk_questions "$1")" -ge "$2" ]; then
+            left=$(( deadline - $(date +%s) ))
+            [ "${left}" -gt 0 ] || left=1
+            wait_prompt "$1" 'Disk number \(1-2\), or q to cancel:$' "${left}" console
+            return 0
+        fi
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the installer did not ask for the disk again after an empty answer"
+}
+
+# confirm_asked_again <name> <answer>: whether the newest snapshot of the monitor
+# shows <answer> refused and, below that, the summary's question once more. The
+# question answered before stays on screen above the refusal, so it does not
+# count. Whitespace is ignored: the question can wrap.
+confirm_asked_again() {
+    last_screen "$1" | sed -n "/Invalid input '$2'/,\$p" | tr -d '[:space:]' \
+        | grep -qF "type'yes'toconfirmthechoicesabove"
+}
+
+# wait_confirm_again <name> <answer> [<seconds>]: wait until the summary's
+# question is asked again after a wrong <answer>.
+wait_confirm_again() {
+    local deadline=$(( $(date +%s) + ${3:-60} ))
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        confirm_asked_again "$1" "$2" && return 0
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the installer did not ask for the confirmation again after '$2'"
+}
+
+# check_disk_cancelled <name>: the disk question failed without naming a disk
+# and systemd-sysinstall.service never started: no invocation when the probe
+# looked, and no start in the journal until the machine was powered off.
+# systemd logs the unit's description ("Starting System Install Tool...") or,
+# with another status format, its name first: match both.
+check_disk_cancelled() {
+    local name="$1" log="${state}/$1"
+    grep -aq 'PROBE cancel-result=exit-code status=1 action=none$' "${log}.ttyS1.log" \
+        || fail "${name}: the disk question did not fail with FailureAction=none"
+    grep -aq '^PROBE cancel-sysinstall-state=inactive invocation=$' "${log}.ttyS1.log" \
+        || fail "${name}: systemd-sysinstall ran after the cancel"
+    grep -aq '^PROBE cancel-disk-choice=$' "${log}.ttyS1.log" \
+        || fail "${name}: the cancelled disk question still names a disk"
+    grep -aq '^PROBE cancel-disks=2$' "${log}.ttyS1.log" \
+        || fail "${name}: the target and the other disk were not both checked"
+    grep -aqF 'bluefin-installer-disk: installation cancelled: no disk was chosen' "${log}.ttyS2.log" \
+        || fail "${name}: no cancellation reason in the serial journal"
+    ! grep -aqF 'bluefin-installer-disk: chose ' "${log}.ttyS2.log" \
+        || fail "${name}: the disk question chose a disk before the cancel"
+    grep -aqE 'Dependency failed for (systemd-sysinstall\.service|System Install Tool)|systemd-sysinstall\.service: Job .* failed with result .dependency.' "${log}.ttyS2.log" \
+        || fail "${name}: the cancel did not stop systemd-sysinstall from starting"
+    ! grep -aqE 'Start(ing|ed) (systemd-sysinstall\.service|System Install Tool)' "${log}.ttyS2.log" \
+        || fail "${name}: systemd-sysinstall started after the cancel"
+    last_screen "${name}" | grep -qF 'No disk was changed.' \
+        || fail "${name}: the monitor does not say that no disk was changed"
+}
+
+# check_console_failure <name> <message> [disk]: sysinstall (or, with "disk",
+# the disk question before it) ended with <message> before any disk write. The
+# message stays on the monitor, the machine stays up, both disks stay empty
+# and the done unit never runs.
+check_console_failure() {
+    local name="$1" message="$2" ended="${3:-sysinstall}" log="${state}/$1" n
+    wait_screen "${name}" "${message}" "${timeout_s}"
+    hold_console "${name}" failure "${message}"
+    # Keep the guest alive longer than the done screen's normal reboot
+    # countdown, and require fresh /dev/vcs snapshots throughout.
+    for (( n=0; n<16; n++ )); do
+        kill -0 "${qemu_pid}" 2>/dev/null || fail "${name}: failed install rebooted or halted"
+        last_screen "${name}" | grep -q "${message}" \
+            || fail "${name}: failed install error left the foreground VT"
+        ! last_screen "${name}" | grep -qF 'DOGFOOD-CONSOLE-NOISE' \
+            || fail "${name}: concurrent errors obscured the failed install"
+        sleep 1
+    done
+    hold_console "${name}" failure "${message}"
+    kill -0 "${qemu_pid}" 2>/dev/null || fail "${name}: failed install rebooted or halted"
+    printf 'PROBE failure-alive=no-reboot-or-halt\n' | tee -a "${log}.console-proof.log"
+    # This is the host intentionally powering off an observed live guest,
+    # not the installer's FailureAction. boot_wait preserves all mirrors.
+    kill "${qemu_pid}" 2>/dev/null || true
+    boot_wait "${name}" ''
+    if [ "${ended}" = disk ]; then
+        check_disk_cancelled "${name}"
+    else
+        grep -aqE 'PROBE failure-result=exit-code status=[1-9][0-9]* action=none' "${log}.ttyS1.log" \
+            || fail "${name}: real systemd-sysinstall did not fail with FailureAction=none"
+        grep -aq 'PROBE failure-journal=retained' "${log}.ttyS1.log" \
+            || fail "${name}: the failed sysinstall journal was not retained in the guest"
+        grep -aqF "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=${target_dev}" "${log}.ttyS1.log" \
+            || fail "${name}: failed install did not use the interactively chosen disk"
+        grep -aqE 'systemd-sysinstall.service: (Main process exited.*status=[1-9]|Failed with result .exit-code.)' "${log}.ttyS2.log" \
+            || fail "${name}: no real sysinstall service failure in the serial journal"
+    fi
+    grep -aq 'PROBE failure-parts=0 decoy-parts=0' "${log}.ttyS1.log" \
+        || fail "${name}: prewrite failure left partitions on the target or other disk"
+    grep -aq '^PROBE failure-done-invocation=$' "${log}.ttyS1.log" \
+        || fail "${name}: the done unit ran after failure"
+    ! grep -aq 'bluefin-installer-done: installed, restarting' "${log}.ttyS2.log" \
+        || fail "${name}: the done unit restarted a failed install"
+    ! grep -aq 'is installed\.' "${log}.screen.log" \
+        || fail "${name}: a failed install showed the success screen"
+    last_screen "${name}" > "${log}.failure.screen.txt"
+    last_screen "${name}" | grep -q "${message}" \
+        || fail "${name}: the sysinstall error did not remain on the foreground VT"
+}
+
 # console_install <name>: install the way a person at the monitor does: pick
-# the target by its number among two disks, confirm with "yes", see the
-# "installed" screen, press Enter to restart (or retain a genuine failure).
+# the target by its number among two disks, confirm with "yes" after a wrong
+# answer, see the "installed" screen, press Enter to restart (or retain a
+# genuine failure, cancel the disk question with "q", or decline the summary
+# with "no").
 console_install() {
-    local name="$1" log="${state}/$1" decoy="${state}/decoy.raw" list n
+    local name="$1" decoy="${state}/decoy.raw" list n asked
     rm -f "${decoy}"
     truncate -s 8G "${decoy}"
     cat > "${state}/done-probe.conf" <<EOF
@@ -769,14 +1046,18 @@ FAILURE
     boot_start "${name}" "${stick[@]}" "${disk[@]}" \
         -drive "if=none,id=decoy,format=raw,file=${decoy}" -device virtio-blk-pci,drive=decoy,serial=bluefin-decoy \
         -nic none "${install_creds[@]}" "${console_creds[@]}"
+    # The installer UKI's profiles, in menu order: minimal, Home Server, Homelab.
+    if [ "${profile}" = home-server ]; then boot_menu "${name}" 1; else boot_menu "${name}" 0; fi
     if [ "${profile}" = home-server ]; then
         for option in 'Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster'; do
             wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"
+            screen_capture "${name}" home-server-options
             type_keys "${name}" $'\n'
         done
     fi
     wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
     hold_console "${name}" disk 'Disk number \(1-2\), or q to cancel:'
+    screen_capture "${name}" disk-question
     list="$(last_screen "${name}" | grep -E '^  [0-9]\) ')"
     printf '%s\n' "${list}" | sed 's/^/    screen| /'
     n="$(printf '%s\n' "${list}" | sed -n 's/^  \([0-9]\)) .* virtio-bluefin-target$/\1/p')"
@@ -787,56 +1068,41 @@ FAILURE
     type_keys "${name}" $'9\n'
     wait_screen "${name}" 'There is no disk 9\.'
     wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
+    type_keys "${name}" $'disk\n'
+    wait_screen "${name}" 'Not a disk number: disk$'
+    wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
+    # Two disks have no default: Enter alone asks again, without a message.
+    asked="$(disk_questions "${name}")"
+    type_keys "${name}" $'\n'
+    wait_disk_question "${name}" "$(( asked + 1 ))"
+    if [ "${console_failure}" = cancelled ]; then
+        type_keys "${name}" $'q\n'
+        check_console_failure "${name}" 'Installation cancelled: no disk was chosen\.' disk
+        return 0
+    fi
     type_keys "${name}" "${n}"$'\n'
     if [ "${console_failure}" = kernel ]; then
-        wait_screen "${name}" 'Failed to open kernel image' "${timeout_s}"
-        hold_console "${name}" failure 'Failed to open kernel image'
-        # Keep the guest alive longer than the done screen's normal reboot
-        # countdown, and require fresh /dev/vcs snapshots throughout.
-        for (( n=0; n<16; n++ )); do
-            kill -0 "${qemu_pid}" 2>/dev/null || fail "${name}: failed install rebooted or halted"
-            last_screen "${name}" | grep -q 'Failed to open kernel image' \
-                || fail "${name}: failed install error left the foreground VT"
-            ! last_screen "${name}" | grep -qF 'DOGFOOD-CONSOLE-NOISE' \
-                || fail "${name}: concurrent errors obscured the failed install"
-            sleep 1
-        done
-        hold_console "${name}" failure 'Failed to open kernel image'
-        kill -0 "${qemu_pid}" 2>/dev/null || fail "${name}: failed install rebooted or halted"
-        printf 'PROBE failure-alive=no-reboot-or-halt\n' | tee -a "${log}.console-proof.log"
-        # This is the host intentionally powering off an observed live guest,
-        # not the installer's FailureAction. boot_wait preserves all mirrors.
-        kill "${qemu_pid}" 2>/dev/null || true
-        boot_wait "${name}" ''
-        grep -aqE 'PROBE failure-result=exit-code status=[1-9][0-9]* action=none' "${log}.ttyS1.log" \
-            || fail "${name}: real systemd-sysinstall did not fail with FailureAction=none"
-        grep -aq 'PROBE failure-journal=retained' "${log}.ttyS1.log" \
-            || fail "${name}: the failed sysinstall journal was not retained in the guest"
-        grep -aq 'PROBE failure-parts=0 decoy-parts=0' "${log}.ttyS1.log" \
-            || fail "${name}: prewrite failure left partitions on the target or other disk"
-        grep -aqF "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=${target_dev}" "${log}.ttyS1.log" \
-            || fail "${name}: failed install did not use the interactively chosen disk"
-        grep -aq '^PROBE failure-done-invocation=$' "${log}.ttyS1.log" \
-            || fail "${name}: the done unit ran after failure"
-        ! grep -aq 'bluefin-installer-done: installed, restarting' "${log}.ttyS2.log" \
-            || fail "${name}: the done unit restarted a failed install"
-        ! grep -aq 'is installed\.' "${log}.screen.log" \
-            || fail "${name}: a failed install showed the success screen"
-        grep -aqE 'systemd-sysinstall.service: (Main process exited.*status=[1-9]|Failed with result .exit-code.)' "${log}.ttyS2.log" \
-            || fail "${name}: no real sysinstall service failure in the serial journal"
-        last_screen "${name}" > "${log}.failure.screen.txt"
-        last_screen "${name}" | grep -q 'Failed to open kernel image' \
-            || fail "${name}: the sysinstall error did not remain on the foreground VT"
+        check_console_failure "${name}" 'Failed to open kernel image'
         return 0
     fi
     wait_screen "${name}" "type 'yes' to confirm"
     wait_prompt "${name}" "type 'yes' to confirm" 300 console
     hold_console "${name}" summary "type 'yes' to confirm"
+    screen_capture "${name}" install-summary
     last_screen "${name}" | grep -qF "${target_dev}" || fail "${name}: sysinstall's summary does not show ${target_dev}"
     last_screen "${name}" | sed '/^$/d' | sed 's/^/    screen| /'
+    # Neither "yes" nor "no": asked again, nothing is written.
+    type_keys "${name}" $'maybe\n'
+    wait_confirm_again "${name}" maybe
+    if [ "${console_failure}" = declined ]; then
+        type_keys "${name}" $'no\n'
+        check_console_failure "${name}" 'Installation not confirmed, cancelling'
+        return 0
+    fi
     type_keys "${name}" $'yes\n'
     wait_screen "${name}" 'is installed\.' "${timeout_s}"
     hold_console "${name}" "done" 'is installed\.'
+    screen_capture "${name}" install-done
     # Enter restarts at once, without the countdown.
     type_keys "${name}" $'\n'
     boot_wait "${name}" ''
@@ -897,6 +1163,7 @@ diskless_console_install() {
     type_keys "${name}" "${commands}"$'\n'
     # Each question preselects an answer; Ctrl-U clears it before typing.
     wait_prompt "${name}" 'Please enter target disk device:( .*)?$' "${timeout_s}"
+    screen_capture "${name}" diskless-install
     list="$(last_screen "${name}" | grep -E '^ *[0-9]+\) ')" || true
     printf '%s\n' "${list}" | sed 's/^/    screen| /'
     n="$(printf '%s\n' "${list}" | sed -n "s|^ *\([0-9][0-9]*\)) ${target_dev}\$|\1|p")"
@@ -909,6 +1176,7 @@ diskless_console_install() {
     wait_question "${name}" "Type 'yes' to register OS installation in firmware variables of the local system, 'no' otherwise"
     type_keys "${name}" $'\x15yes\n'
     wait_question "${name}" "Please type 'yes' to confirm the choices above and begin the installation"
+    screen_capture "${name}" diskless-summary
     summary="$(last_screen "${name}" | tr -d '[:space:]')"
     for want in "SelectedDisk:${target_dev}" EraseDisk:yes RegisterinFirmware:yes; do
         [[ "${summary}" == *"${want}"* ]] || fail "${name}: systemd-sysinstall's summary lacks '${want}'"
@@ -958,7 +1226,7 @@ elif [ "${install_mode}" = console ]; then
     echo "==> 2/${steps} offline install onto a ${target_kind} disk, typed at the monitor"
     console_install 2-install
     if [ "${console_failure}" != none ]; then
-        echo "PASS: attended sysinstall failed before disk writes; error visible, service journal retained, no reboot/halt or done unit (artifacts: ${state})"
+        echo "PASS: attended install ended before disk writes (${console_failure}); error visible, service journal retained, no reboot/halt or done unit (artifacts: ${state})"
         exit 0
     fi
 elif [ "${install_mode}" = diskless-console ]; then
@@ -1070,7 +1338,7 @@ ssh-keygen -q -t ed25519 -N '' -f /run/dogfood-ssh
 install -d -m 0700 /root/.ssh
 cat /run/dogfood-ssh.pub >> /root/.ssh/authorized_keys
 out="$(printf 'exit\n' | timeout 60 ssh -tt -i /run/dogfood-ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@.host 2>&1 | tr -d '\r')"
-echo "PROBE ssh-motd=$(printf '%s\n' "${out}" | grep -m1 '^Bluefin Server')"
+echo "PROBE ssh-motd=$(printf '%s\n' "${out}" | sed -n 's/.*\(Bluefin Server.*\)/\1/p' | head -n1)"
 printf '%s\n' "${out}" | head -n 8 | sed 's/^/PROBE-LOG ssh: /'
 SSH
 source=""
@@ -1168,6 +1436,20 @@ banner_lacks() {
     ! grep -aF "PROBE banner-$2=" "${log}" | grep -aqF -- "$3" || fail "$1: console banner after '$2' still shows '$3'"
 }
 
+# wait_second_refusal <name> [<seconds>]: wait until one snapshot of the monitor
+# shows two empty root passwords refused. The first refusal stays on screen and
+# each new snapshot repeats it, so its text alone does not prove a second one.
+wait_second_refusal() {
+    local deadline=$(( $(date +%s) + ${2:-60} ))
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        [ "$(last_screen "$1" | grep -c 'not accepted here' || true)" -lt 2 ] || return 0
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the second empty root password was not refused"
+}
+
 # console_first_boot <name>: set the root password at tty1, refuse invalid
 # input and a wrong login password, then log in with the typed password.
 console_first_boot() {
@@ -1175,9 +1457,22 @@ console_first_boot() {
     pw="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
     boot_start "${name}" "${disk[@]}" -nic user,model=virtio-net-pci "${creds[@]}"
     wait_prompt "${name}" 'new root password' "${timeout_s}"
+    screen_capture "${name}" root-password
     type_keys "${name}" $'\n'
     wait_screen "${name}" 'not accepted here' 60
-    wait_prompt "${name}" 'new root password' 60
+    # Asked again with other options (--force): a second empty answer is refused too.
+    wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
+    type_keys "${name}" $'\n'
+    wait_second_refusal "${name}"
+    # Two different passwords (neither equal to ${pw}, so a bug keeping either
+    # fails the later tty1 login) are refused and asked again from the start.
+    # The second question is "... root password again", so do not match that one.
+    wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
+    type_keys "${name}" "${pw}a"$'\n'
+    wait_prompt "${name}" 'root password again' 60
+    type_keys "${name}" "${pw}b"$'\n'
+    wait_screen "${name}" 'Entered passwords did not match, please try again\.' 60
+    wait_prompt "${name}" 'new root password( [^a]|:|$)' 60
     type_keys "${name}" "${pw}"$'\n'
     wait_prompt "${name}" 'root password again' 60
     type_keys "${name}" "${pw}"$'\n'
@@ -1185,6 +1480,7 @@ console_first_boot() {
     wait_screen "${name}" 'ssh root@[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+'
     wait_prompt "${name}" ' login:$'
     last_screen "${name}" > "${log}.login-screen.log"
+    screen_capture "${name}" login-prompt
     sed '/^$/d; s/^/    screen| /' "${log}.login-screen.log"
     type_keys "${name}" "${user}"$'\n'
     wait_prompt "${name}" 'Password:$' 60
@@ -1197,6 +1493,7 @@ console_first_boot() {
     wait_prompt "${name}" '[#$]$' 60
     type_keys "${name}" $'id\n'
     wait_screen "${name}" "uid=[0-9]+\\(${user}\\) gid=[0-9]+\\(${user}\\)" 60
+    screen_capture "${name}" first-login
     last_screen "${name}" | sed '/^$/d' | tail -n 6 | sed 's/^/    screen| /'
     boot_wait "${name}" 'PROBE failed='
     grep -aqF 'Please enter the new root password' "${log}.screen.log" || fail "${name}: no root password prompt on tty1"
@@ -1247,7 +1544,7 @@ if [ "${target_kind}" = prior-install ]; then
 fi
 
 if [ "${install_mode}" = console ]; then
-    login_proof="the first boot refused an empty root password, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
+    login_proof="the first boot refused an empty root password twice in a row and two that differ, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
     [ "${profile}" != home-server ] || login_proof="${login_proof}; the Homebrew seed archive and its first-boot unit were in place"
     echo "PASS: offline installer installed ${ver} at the console: the target picked by number from a list with size and model, confirmed, 'installed, remove the USB stick' shown before the restart; ${login_proof}"
     exit 0

@@ -15,7 +15,7 @@ description: |
 build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
-- freedesktop-sdk.bst:components/linux.bst
+- kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/elfutils.bst
 - freedesktop-sdk.bst:components/kmod.bst
 - freedesktop-sdk.bst:components/tar.bst

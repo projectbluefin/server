@@ -9,6 +9,6 @@
 # them together.
 variables:
   # NVIDIA/nvidia-container-toolkit release tag, without the leading "v".
-  nvidia-container-toolkit-version: "1.20.2"
+  nvidia-container-toolkit-version: "1.20.3"
   # The commit that tag points to.
-  nvidia-container-toolkit-commit: "adbd28c39b60f8eb7e03115b5ac61e58703f0ce7"
+  nvidia-container-toolkit-commit: "1f7f78de3121d9ac306e3edb700245b2b4fd717b"

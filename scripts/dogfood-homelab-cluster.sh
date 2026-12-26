@@ -8,7 +8,8 @@
 # configures them; only the homelab sysext's drop-in turns mDNS on.
 #
 # Every guest boots diskless with the kubeadm and homelab sysexts from
-# Ignition and a homelab.conf; nothing else is configured:
+# Ignition and a homelab.conf; cp and node also get a blank XFS disk for
+# /var, so container images do not fill RAM. Nothing else is configured:
 #   cp    HOMELAB_ROLE=control-plane, kubeadm-init.service; homelab set
 #         reduced to Cilium (the CNI both nodes need) to save time
 #   node  HOMELAB_ROLE=node + the passphrase: discovers the control plane
@@ -131,6 +132,14 @@ echo "PROBE cp-nodes-ready=$(ready) nodes=$(kubectl get nodes --no-headers | wc 
 journalctl -b -o cat -u bluefin-cluster-serve.service | sed 's/^/PROBE-LOG serve: /' | tail -n 20
 echo "PROBE cp-issued=$(journalctl -b -o cat -u bluefin-cluster-serve.service | grep -c 'issued a join token') denied=$(journalctl -b -o cat -u bluefin-cluster-serve.service | grep -c 'did not prove the passphrase') leaked=$(journalctl -b -o cat --no-pager | grep -c -e orbit-maple -e 'riverbank')"
 echo "PROBE cp-tokens=$(kubectl -n kube-system get secrets --field-selector type=bootstrap.kubernetes.io/token -o jsonpath='{range .items[*]}{.data.description}{"\n"}{end}' | base64 -d 2>/dev/null | grep -c 'bluefin-cluster join')"
+for _ in $(seq 120); do [ "$(systemctl show -P ActiveState bluefin-homelab-apply.service)" = active ] && break; sleep 5; done
+cp_apply="$(systemctl show -P ActiveState bluefin-homelab-apply.service)/$(systemctl show -P Result bluefin-homelab-apply.service)"
+echo "PROBE cp-apply=${cp_apply}"
+if [ "${cp_apply}" != active/success ]; then
+    journalctl -b -o cat --no-pager -u bluefin-homelab-apply.service | tail -n 80 | sed 's/^/PROBE-LOG apply-fail: /'
+    kubectl describe nodes 2>&1 | grep -E 'Pressure|Taints' | sed 's/^/PROBE-LOG apply-fail-node: /'
+    kubectl -n kube-system get events --sort-by=.lastTimestamp --no-headers 2>&1 | tail -n 20 | cut -c1-600 | sed 's/^/PROBE-LOG apply-fail-event: /'
+fi
 # Release the node (it stays up, Ready, until the count above is taken), and
 # keep the API server up until it has seen that and reported Ready itself.
 kubectl label nodes --all --overwrite dogfood-done=true >/dev/null
@@ -195,17 +204,28 @@ bad_net="$(nic 03)"
 
 # boot <role> <port> <mem> <timeout> <net> <conf>
 boot() {
-    local role=$1 port=$2
+    local role=$1 port=$2 disk_env=()
     mkdir -p "${state}/${role}-set"
     for f in "${dir}"/*; do ln -sf "${f}" "${state}/${role}-set/"; done
     ignition "${role}" "$6" "${port}" > "${state}/${role}.ign"
     # Copy what the units under test log to the serial console.
     mkdir -p "${state}/${role}-creds"
     if [ -n "${DOGFOOD_DNS:-}" ]; then printf '%s\n' "${DOGFOOD_DNS}" > "${state}/${role}-creds/network.dns"; fi
+    # Give cp and node a persistent XFS /var so container images (Cilium +
+    # hubble-relay) do not trigger DiskPressure on tmpfs /var.
+    if [ "${role}" = cp ] || [ "${role}" = node ]; then
+        truncate -s 20G "${state}/${role}-var.raw"
+        mkfs.xfs -q -L bluefin-var "${state}/${role}-var.raw"
+        printf '[Mount]\nWhat=/dev/disk/by-label/bluefin-var\nWhere=/var\nType=xfs\n' > "${state}/${role}-creds/systemd.extra-unit.var.mount"
+        printf '[Unit]\nWants=var.mount\n' > "${state}/${role}-creds/systemd.unit-dropin.local-fs.target~var"
+        disk_env=("DOGFOOD_STATE_DISK=${state}/${role}-var.raw")
+    fi
     for u in kubeadm-init.service bluefin-cluster-prepare.service bluefin-cluster-serve.service bluefin-cluster-join.service; do
         printf '[Service]\nStandardOutput=journal+console\nStandardError=journal+console\n' \
             > "${state}/${role}-creds/systemd.unit-dropin.${u}"
     done
+    env "${disk_env[@]}" \
+    DOGFOOD_RETRY_OK='Apply the Bluefin' \
     DOGFOOD_PORT="${port}" DOGFOOD_MEM="$3" DOGFOOD_TIMEOUT="$4" DOGFOOD_NET="$5" \
     DOGFOOD_IGNITION="${state}/${role}.ign" DOGFOOD_SERVE_EXTRA="${state}/serve" \
     DOGFOOD_EXTRA_PROBE="${state}/${role}.probe" DOGFOOD_CREDS="${state}/${role}-creds" \
@@ -224,6 +244,9 @@ wait "${bad_pid}" || rc=1
 wait "${node_pid}" || rc=1
 wait "${cp_pid}" || rc=1
 for role in cp node bad; do grep -aoE 'PROBE[ -].*' "${state}/${role}.log" | sed "s/^/${role}: /" || true; done
+# A guest's own failure message is only in its log: repeat it, to the end of the
+# log, in the job log.
+for role in cp node bad; do sed -nE '/^(FAIL|ERROR):/,$p' "${state}/${role}.log" | sed "s/^/${role}: /" >&2 || true; done
 
 check() { grep -aqE "$2" "${state}/$1.log" || { echo "FAIL: $1: no match for: $2" >&2; rc=1; }; }
 check cp 'PROBE cp-init=active hostname=bluefin-[0-9a-f]{8} endpoint=bluefin-[0-9a-f]{8}\.local:6443 server=https://bluefin-[0-9a-f]{8}\.local:6443'
@@ -233,6 +256,7 @@ check cp 'PROBE cp-passphrase-mode=600 issue-mode=600 '
 check cp 'PROBE cp-nodes-ready=2 nodes=2'
 check cp 'PROBE cp-issued=1 denied=[1-9][0-9]* leaked=0'
 check cp 'PROBE cp-tokens=1'
+check cp 'PROBE cp-apply=active/success'
 check node 'PROBE node-joined=yes hostname=bluefin-[0-9a-f]{8} kubelet=active enabled=enabled,enabled,'
 check node 'PROBE node-passphrase-left=0 server=https://bluefin-[0-9a-f]{8}\.local:6443'
 check node 'PROBE node-resolves-cp=10\.0\.2\.[0-9]+ pinned=10\.0\.2\.[0-9]+ cluster=dogfood'

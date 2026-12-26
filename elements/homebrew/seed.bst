@@ -60,12 +60,15 @@ config:
     mkdir -p "$vendor"
     mv ruby "$vendor/%{homebrew-portable-ruby-version}"
     ln -s "%{homebrew-portable-ruby-version}" "$vendor/current"
-    # The git_repo source stages a real checkout at the release commit, so
-    # `brew update` can fetch and reset: only point it at the upstream
-    # remote on a named branch.
+    # git_repo stages the pinned commit and trees but omits regular file
+    # blobs. Restore those from the tracked files so a fetch can use the
+    # pinned commit as a base for deltas.
+    git -C "$repo" add --renormalize .
     git -C "$repo" checkout -q -B main
     git -C "$repo" remote remove origin 2>/dev/null || true
     git -C "$repo" remote add origin https://github.com/Homebrew/brew
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    git -C "$repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
     git -C "$repo" tag -f "%{homebrew-version}" HEAD
     # The index caches each file's inode, ctime and mtime, and the reflogs
     # stamp the checkout above with the build time, so neither is the same
@@ -73,6 +76,7 @@ config:
     # files and refreshes it on first use) and drop the reflogs.
     git -C "$repo" read-tree HEAD
     rm -rf "$repo/.git/logs"
+    git -C "$repo" fsck --full --no-dangling
     mkdir -p "%{install-root}%{datadir}/homebrew"
     tar --sort=name --mtime=@1767225600 --owner=0 --group=0 --numeric-owner \
       --format=posix --pax-option=delete=atime,delete=ctime \

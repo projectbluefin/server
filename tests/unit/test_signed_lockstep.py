@@ -98,9 +98,15 @@ def test_version_locked_sysexts_are_optional_features(name: str, transfer: str |
     t = ini(SYSUPDATE / transfer)
     assert name in t["Transfer"]["Features"].split()
     assert t["Transfer"]["ProtectVersion"] == "%A"
-    assert t["Target"]["Path"] == "/var/lib/extensions"
-    assert t["Target"]["MatchPattern"] == f"{name}_@v.raw"
-    assert t["Source"]["MatchPattern"] == f"{name}_@v.raw.zst"
+    if name == "kernel-mainline":
+        assert t["Target"]["PathRelativeTo"] == "boot"
+        assert t["Target"]["Path"] == "/EFI/Linux"
+        assert t["Source"]["MatchPattern"] == "bluefin-server_mainline-@v.efi"
+        assert "+@l-@d" in t["Target"]["MatchPattern"]
+    else:
+        assert t["Target"]["Path"] == "/var/lib/extensions"
+        assert t["Target"]["MatchPattern"] == f"{name}_@v.raw"
+        assert t["Source"]["MatchPattern"] == f"{name}_@v.raw.zst"
 
 
 @pytest.mark.parametrize("name", _feature_names())

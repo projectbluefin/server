@@ -1,4 +1,4 @@
-"""Executed coverage for bluefin-sysext-modules (bluefin-host).
+"""Executed coverage for bluefin-sysext-modules (bluefinctl).
 
 The helper runs against a fake /usr/lib/modules/<kver> tree. depmod and
 modprobe are logging stubs on PATH: the depmod stub writes a modules.dep

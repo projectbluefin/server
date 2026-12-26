@@ -2,10 +2,38 @@
 set -eu
 export PATH="/usr/lib/bluefin/podman/bin:/usr/lib/bluefin/podman/libexec/podman:/usr/bin:/usr/sbin"
 export LD_LIBRARY_PATH="/usr/lib/bluefin/podman/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cfg_home="${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}"
 if [ -z "${CONTAINERS_STORAGE_CONF:-}" ] && \
-   [ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/containers/storage.conf" ] && \
+   { [ -z "$cfg_home" ] || [ ! -f "$cfg_home/containers/storage.conf" ]; } && \
    [ ! -f /etc/containers/storage.conf ]; then
     export CONTAINERS_STORAGE_CONF=/usr/lib/bluefin/podman/storage.conf
 fi
+# Mirror podman's IsRemote(): these variables count even when empty, an endpoint
+# flag always implies remote, and unknown flags may take a separate value.
+remote=0
+endpoint=0
+skip=0
+[ -z "${CONTAINER_HOST+x}${CONTAINER_CONNECTION+x}" ] || remote=1
+for arg in "$@"; do
+    if [ "$skip" = 1 ]; then
+        skip=0
+        case "$arg" in -*) ;; *) continue ;; esac
+    fi
+    case "$arg" in
+        -r|--remote|--remote=true|--remote=1) remote=1 ;;
+        --remote=false|--remote=0) remote=0 ;;
+        -c|-H|--connection|--url|--host|--context) endpoint=1; skip=1 ;;
+        -c?*|-H?*|--connection=*|--url=*|--host=*|--context=*) endpoint=1 ;;
+        --) break ;;
+        --*=*) ;;
+        -*) skip=1 ;;
+        *) break ;;
+    esac
+done
+[ "$endpoint" = 0 ] || remote=1
+podman_bin="${BLUEFIN_PODMAN_BIN:-/usr/lib/bluefin/podman/bin/podman}"
+if [ "$remote" = 1 ]; then
+    exec "$podman_bin" "$@"
+fi
 # A module augments defaults without replacing the user's containers.conf.
-exec /usr/lib/bluefin/podman/bin/podman --module /usr/lib/bluefin/podman/containers.conf "$@"
+exec "$podman_bin" --module /usr/lib/bluefin/podman/containers.conf "$@"

@@ -16,8 +16,9 @@
 # which artifacts each bucket downloads.
 set -euo pipefail
 
-buckets=(diskless install installer installer-disks)
+buckets=(diskless install installer installer-disks sysexts)
 release="${RELEASE:-false}"
+nightly="${NIGHTLY:-false}"
 list=false
 
 # scenario <name> [VAR=value ...] -- <script> [<arg> ...]
@@ -50,7 +51,11 @@ config_refusal="DOGFOOD_REFUSAL=bluefin-node.ign.gpg does not verify against /us
 bucket_diskless() {
     scenario "Diskless boot" \
         DOGFOOD_EXTRA_PROBE=tests/fixtures/nfs/netdb.probe \
-        "DOGFOOD_EXPECT=PROBE netdb protocols=0 services=0 rpcinfo=0 nfs3-tcp=resolved " \
+        "DOGFOOD_EXPECT=PROBE netdb kernel=7\\.3\\.[0-9]+-lts protocols=0 services=0 rpcinfo=0 nfs3-tcp=resolved " \
+        -- scripts/dogfood-diskless.sh dist/diskless --check
+    scenario "Diskless HTTP boot (mainline kernel)" \
+        DOGFOOD_BOOT=http DOGFOOD_KERNEL=mainline \
+        "DOGFOOD_EXPECT=PROBE kernel=[0-9]+\\.[0-9]+\\.[0-9]+$" \
         -- scripts/dogfood-diskless.sh dist/diskless --check
     scenario "Refuse a tampered image" DOGFOOD_TAMPER=raw \
         -- scripts/dogfood-diskless.sh dist/diskless --check
@@ -98,14 +103,20 @@ bucket_install() {
     else
         scenario "Install, A/B update and boot-counted rollback" DOGFOOD_SYSEXT=zfs,nvidia \
             -- scripts/dogfood-install.sh dist/diskless dist/diskless-next dist/diskless-broken
+        if [ "${nightly}" = true ]; then
+            scenario "Boot-deadline rollback on a failed unit" DOGFOOD_BROKEN=unit DOGFOOD_SYSEXT=zfs \
+                DOGFOOD_STATE=dist/dogfood-install-deadline \
+                -- scripts/dogfood-install.sh dist/diskless dist/diskless-next dist/diskless-broken
+        fi
     fi
 }
 
 # The offline USB installer onto a blank disk: outside releases also the
 # out-of-the-box update contract of a stick install (#310); the supervised
 # console path under concurrent noise, including a real prewrite failure
-# (#454); the refusal without Secure Boot (#309); and the documented
-# install from a diskless node, typed at its console (#450).
+# (#454), a "no" at the summary and a "q" at the disk question; the
+# refusal without Secure Boot (#309); and the documented install from a
+# diskless node, typed at its console (#450).
 bucket_installer() {
     if [ "${release}" = true ]; then
         scenario "Install from the offline USB installer and boot it" \
@@ -121,6 +132,14 @@ bucket_installer() {
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=kernel \
         DOGFOOD_STATE=dist/dogfood-installer-console-failure \
         -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Leave both disks alone when the USB console install is declined" \
+        DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=declined \
+        DOGFOOD_STATE=dist/dogfood-installer-console-declined \
+        -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Leave both disks alone when the USB console install is cancelled at the disk question" \
+        DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=cancelled \
+        DOGFOOD_STATE=dist/dogfood-installer-console-cancelled \
+        -- scripts/dogfood-installer.sh dist/diskless
     scenario "Refuse to install from the USB installer without Secure Boot" \
         DOGFOOD_SECURE_BOOT=off DOGFOOD_STATE=dist/dogfood-installer-secure-boot-off \
         -- scripts/dogfood-installer.sh dist/diskless
@@ -130,7 +149,8 @@ bucket_installer() {
 }
 
 # The offline USB installer onto disks that are not empty (#359): over a
-# Bluefin install, and over another OS's GPT disk (ESP, ext4, swap).
+# Bluefin install, over another OS's GPT disk (ESP, ext4, swap), and with
+# the Home Server profile.
 bucket_installer-disks() {
     scenario "Install from the offline USB installer, boot it, reinstall over it" \
         DOGFOOD_TARGET=prior-install DOGFOOD_STATE=dist/dogfood-installer-prior-install \
@@ -138,6 +158,15 @@ bucket_installer-disks() {
     scenario "Install from the offline USB installer over another OS's disk" \
         DOGFOOD_TARGET=foreign-gpt DOGFOOD_STATE=dist/dogfood-installer-foreign-gpt \
         -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Install from the offline USB installer with the Home Server profile" \
+        DOGFOOD_PROFILE=home-server DOGFOOD_STATE=dist/dogfood-installer-home-server \
+        -- scripts/dogfood-installer.sh dist/diskless
+}
+
+# Offline smoke check of the runtime, CLI and VPN sysexts plus Homebrew seed.
+bucket_sysexts() {
+    scenario "Opt-in runtime, CLI and VPN sysexts" \
+        -- scripts/dogfood-sysexts.sh dist/diskless
 }
 
 usage() { echo "usage: $0 <bucket> | --list [<bucket>] | --buckets (buckets: ${buckets[*]})" >&2; exit 2; }
@@ -152,6 +181,10 @@ report_time() {
         printf '| Bucket | Result | Wall time |\n| --- | --- | ---: |\n| %s | %s | %dm %02ds |\n' \
             "${bucket}" "${result}" $((took / 60)) $((took % 60)) >> "${GITHUB_STEP_SUMMARY}"
     fi
+    local summary_dir="${JSON_SUMMARY_DIR:-dist}"
+    mkdir -p "${summary_dir}"
+    printf '{"suite":"boot-test","name":"%s","result":"%s","duration_s":%d}\n' \
+        "${bucket}" "${result}" "${took}" > "${summary_dir}/boot-test-${bucket}.json"
 }
 
 case "${1:-}" in

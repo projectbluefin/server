@@ -97,6 +97,8 @@ func TestCheck(t *testing.T) {
 			"<5>Bluefin Server 26.09.10 is available from URL/rel/ (running 26.09.2); flagged SENTINEL, reboot to update\n"},
 		{"pinned", signed(sums("26.09.10")), "URL/rel/bluefin-server_26.09.2.raw", true, false,
 			"<5>Bluefin Server 26.09.10 is available from URL/rel/ (running 26.09.2), but this node is pinned to bluefin-server_26.09.2.raw; not flagging SENTINEL, point its boot origin at the new release to update\n"},
+		{"pinned mainline netboot", signed(sums("26.09.10")), "URL/rel/bluefin-server-netboot-mainline_26.09.2.efi", true, false,
+			"<5>Bluefin Server 26.09.10 is available from URL/rel/ (running 26.09.2), but this node is pinned to bluefin-server-netboot-mainline_26.09.2.efi; not flagging SENTINEL, point its boot origin at the new release to update\n"},
 		{"up to date", signed(sums("26.09.1")), "URL/rel/x.efi", true, false, "<6>up to date: URL/rel/ offers 26.09.1, running 26.09.2\n"},
 		{"does not verify", signed(sums("26.09.10")), "URL/rel/x.efi", false, false, "<4>SHA256SUMS from URL/rel/ does not verify against /keyring.pgp; not flagging an update\n"},
 		{"unsigned", map[string]string{"SHA256SUMS": sums("26.09.10")}, "URL/rel/x.efi", true, false, "<4>cannot fetch SHA256SUMS and SHA256SUMS.gpg from URL/rel/; not flagging an update\n"},
@@ -135,9 +137,11 @@ func TestMaskUKITransfer(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, h.Err)
 			}
 		}
-		target, err := os.Readlink(filepath.Join(root, "run", "sysupdate.d", "20-uki.transfer"))
-		if diskless != (err == nil && target == "/dev/null") {
-			t.Errorf("diskless=%v: %q %v", diskless, target, err)
+		for _, transfer := range []string{"20-uki.transfer", "21-uki-mainline.transfer"} {
+			target, err := os.Readlink(filepath.Join(root, "run", "sysupdate.d", transfer))
+			if diskless != (err == nil && target == "/dev/null") {
+				t.Errorf("diskless=%v %s: %q %v", diskless, transfer, target, err)
+			}
 		}
 	}
 	if code := MaskUKITransfer(hosttest.New(nil, nil).Host, []string{"--bogus"}); code != 2 {

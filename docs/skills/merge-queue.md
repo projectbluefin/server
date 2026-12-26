@@ -52,7 +52,7 @@ The queue runs every check on the merge group's commit, which is what
 compare API, at most 300; more always builds) with the base revision's
 classifier and builds whenever the image set can change, label or not, so
 no image change merges unbuilt. A pull request still builds before the
-queue only with `full-build` or an FSDK change.
+queue only with `full-build`, an FSDK change, or an LTS kernel change.
 
 ### Who enqueues
 

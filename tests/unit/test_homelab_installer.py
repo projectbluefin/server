@@ -128,8 +128,13 @@ def test_sysinstall_appends_independent_profile_arguments_before_the_target() ->
     assert argv[-1] == "--set-credential=bluefin.prompt-root-password:1"
     assert "BLUEFIN_INSTALL_ARGS=" in dropin.words("Service", "Environment")
     assert f"-{ENV_FILE}" in dropin.values("Service", "EnvironmentFile")
-    assert "bluefin-homelab-install.service" in dropin.words("Unit", "Wants")
+    assert "bluefin-homelab-install.service" in dropin.words("Unit", "Requires")
     assert "bluefin-homelab-install.service" in dropin.words("Unit", "After")
+    disk_unit = SystemdFile(
+        ROOT / "files" / "os" / "creds" / "systemd" / "system" / "bluefin-installer-disk.service"
+    )
+    assert "bluefin-homelab-install.service" in disk_unit.words("Unit", "Requires")
+    assert "bluefin-homelab-install.service" in disk_unit.words("Unit", "After")
     assert "RuntimeDirectory=bluefin-homelab-install" in UNIT.read_text(encoding="utf-8")
     assert ENV_FILE.endswith("/sysinstall.env")
 

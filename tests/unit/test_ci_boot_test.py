@@ -62,7 +62,11 @@ def test_the_matrix_runs_every_bucket() -> None:
     assert JOB["strategy"]["matrix"]["scenario"] == buckets()
     run = next(s for s in JOB["steps"] if "scripts/ci/boot-test.sh" in s.get("run", ""))
     assert run["run"] == 'bash scripts/ci/boot-test.sh "${SCENARIO}"'
-    assert run["env"] == {"RELEASE": "${{ needs.changes.outputs.release }}", "SCENARIO": "${{ matrix.scenario }}"}
+    assert run["env"] == {
+        "RELEASE": "${{ needs.changes.outputs.release }}",
+        "NIGHTLY": "${{ github.event_name == 'schedule' }}",
+        "SCENARIO": "${{ matrix.scenario }}",
+    }
 
 
 def test_qemu_and_ovmf_come_from_the_one_install_script() -> None:
@@ -85,22 +89,39 @@ def test_each_scenario_runs_once_and_its_fixtures_exist(release: bool) -> None:
                 for path in re.findall(r"\btests/fixtures/\S+", word):
                     assert (ROOT / path).is_file(), f"{name}: {path}"
     assert len(names) == len(set(names))
-    assert len(names) == (14 if release else 18)
+    assert len(names) == (19 if release else 23)
+
+
+def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
+    pr = [n for n, _ in scenarios("install", release=False)]
+    rel = [n for n, _ in scenarios("install", release=True)]
+    out = script("--list", "install", release=False, env={"NIGHTLY": "true"})
+    assert out.returncode == 0, out.stderr
+    nightly = [line.split(": ", 1) for line in out.stdout.splitlines()]
+    assert len(pr) == 1
+    assert len(rel) == 1
+    assert len(nightly) == 2
+    assert "DOGFOOD_BROKEN=unit" in nightly[1][1]
+    out_rel = script("--list", "install", release=True, env={"NIGHTLY": "true"})
+    assert "DOGFOOD_BROKEN=unit" not in out_rel.stdout
 
 
 @pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
 def test_console_noise_and_real_failure_use_the_matching_installer(release: bool) -> None:
     console = [words for _, words in scenarios("installer", release) if "DOGFOOD_INSTALL=console" in words]
-    assert len(console) == 2
+    assert len(console) == 4
     states = []
     for words in console:
         env = dict(word.split("=", 1) for word in words[:words.index("bash")])
         assert env["DOGFOOD_CONSOLE_NOISE"] == "1"
         assert words[words.index("bash"):] == ["bash", "scripts/dogfood-installer.sh", "dist/diskless"]
         states.append(env["DOGFOOD_STATE"])
-    assert "DOGFOOD_CONSOLE_FAILURE=kernel" not in console[0]
+    assert not any(word.startswith("DOGFOOD_CONSOLE_FAILURE=") for word in console[0])
     assert "DOGFOOD_CONSOLE_FAILURE=kernel" in console[1]
-    assert states == ["dist/dogfood-installer-console", "dist/dogfood-installer-console-failure"]
+    assert "DOGFOOD_CONSOLE_FAILURE=declined" in console[2]
+    assert "DOGFOOD_CONSOLE_FAILURE=cancelled" in console[3]
+    assert states == ["dist/dogfood-installer-console", "dist/dogfood-installer-console-failure",
+                      "dist/dogfood-installer-console-declined", "dist/dogfood-installer-console-cancelled"]
 
 
 def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> None:
@@ -108,16 +129,25 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
     assert upload["if"] == "${{ always() && (matrix.scenario == 'installer' || failure()) }}"
     assert upload["with"]["name"] == "boot-test-logs-${{ matrix.scenario }}"
     evidence = {"dist/installer-artifact-identity.txt"}
-    for state in ("dist/dogfood-installer-console", "dist/dogfood-installer-console-failure"):
+    failed = ("dist/dogfood-installer-console-failure", "dist/dogfood-installer-console-declined",
+              "dist/dogfood-installer-console-cancelled")
+    for state in ("dist/dogfood-installer-console", *failed):
         evidence.update(f"{state}/2-install.{suffix}" for suffix in (
             "console-proof.log", "screen.log", "ttyS1.log", "ttyS2.log",
         ))
-    evidence.add("dist/dogfood-installer-console-failure/2-install.failure.screen.txt")
+    evidence.update(f"{state}/2-install.failure.screen.txt" for state in failed)
+    evidence.update(f"{state}/2-install.boot-menu-{step}.png"
+                    for state in ("dist/dogfood-installer-console", *failed)
+                    for step in ("stopped", "held", "selected"))
+    evidence.update((
+        "dist/dogfood-installer-console/2-install.screen-disk-question.png",
+        "dist/dogfood-installer-console/3-first-boot.screen-login-prompt.png",
+    ))
     evidence.add("dist/dogfood-installer-console/3-disk.login-screen.log")
     evidence.update(f"dist/dogfood-installer-diskless-console/{name}" for name in (
         "2-install.screen.log", "2-install.ttyS2.log", "3-first-boot.ttyS1.log",
     ))
-    private = {f"dist/dogfood-installer-console-failure/{name}" for name in (
+    private = {f"{state}/{name}" for state in failed for name in (
         "target.raw", "decoy.raw", "OVMF_VARS.fd", "password", "screen.sh",
     )}
     # The diskless console run's root password hash and the credentials it boots with.
@@ -191,8 +221,9 @@ def test_a_bucket_runs_its_scenarios_in_order(tmp_path: Path) -> None:
     assert (tmp_path / "calls").read_text().splitlines() == [
         "scripts/dogfood-installer.sh dist/diskless target=prior-install",
         "scripts/dogfood-installer.sh dist/diskless target=foreign-gpt",
+        "scripts/dogfood-installer.sh dist/diskless target=",
     ]
-    assert out.stdout.count("::group::") == out.stdout.count("::endgroup::") == 2
+    assert out.stdout.count("::group::") == out.stdout.count("::endgroup::") == 3
 
 
 def test_a_bucket_stops_at_the_first_failure(tmp_path: Path) -> None:

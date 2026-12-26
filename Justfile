@@ -4,13 +4,13 @@ default:
     @just --list
 
 # Tooling for `just check-image` (erofs-utils, binutils, cpio, zstd, python3) -- pinned by digest.
-export check_image_base := env("CHECK_IMAGE_BASE", "registry.fedoraproject.org/fedora:44@sha256:2009bed0eea039875805c29710f9cdfb89bbd1bc68c2d7970ef12ffb0e85d0a4")
+export check_image_base := env("CHECK_IMAGE_BASE", "registry.fedoraproject.org/fedora:44@sha256:b8670ec4ae7a81d1494fc7e40e1aa8a4fc6b26646441ec48a162857456b90d86")
 # oras for `just publish-oci` -- pinned by digest; track-binaries.py moves it with CI's setup-oras pins.
 export oras_image := env("ORAS_IMAGE", "ghcr.io/oras-project/oras:v1.3.6@sha256:9cfb578be975b762fd898b9d004243d8003aeb807a3e15b2ed212cdd1326c9eb")
 # Same bst2 container image FSDK/dakota CI uses. Its tag names the
 # freedesktop-sdk-docker-images commit it was built from; it is a mutable tag,
 # not a digest pin.
-export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:8871b4ebe0e3aa9cd9c6e2158af42a525c93c399")
+export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:14262ba9ef1ede5e7bbce88ddb16bddb4d9c8979")
 # bats for `just test-unit` when none is installed -- pinned by digest.
 export bats_image := env("BATS_IMAGE", "docker.io/bats/bats:1.14.0@sha256:5322b877351fda0cc435de8c6116de7d0a2ec79d7c680132a0ef329a633bc66f")
 # butane (built from the Ignition tree) for `just homelab-templates` -- pinned by digest.
@@ -89,7 +89,7 @@ validate: gen-dev-keys
     python3 .github/scripts/check-release-version.py
     python3 .github/scripts/check-k0s-version.py
     python3 .github/scripts/check-renovate-series.py
-    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
+    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
 
 # Run the unit test suite (pytest in parallel with coverage + bats; bats from
 # a container if not installed). `pytest -m "not slow"` skips the slow tests
@@ -296,17 +296,17 @@ homelab-templates CHECK="":
 
 # Build an NVIDIA driver sysext (open kernel modules; locked to one image version).
 [group('sysext')]
-build-nvidia-sysext FLAVOUR="nvidia-open-595": gen-dev-keys
+build-nvidia-sysext FLAVOUR="nvidia-open-620": gen-dev-keys
     just bst build oci/{{FLAVOUR}}-sysext.bst
 
 # Export an NVIDIA driver sysext + SHA256SUMS to dist/sysext/.
 [group('sysext')]
-export-nvidia-sysext FLAVOUR="nvidia-open-595": (build-nvidia-sysext FLAVOUR)
+export-nvidia-sysext FLAVOUR="nvidia-open-620": (build-nvidia-sysext FLAVOUR)
     just _export-sysext-element {{FLAVOUR}}-sysext {{FLAVOUR}}_
 
 # Install dist/diskless/ in QEMU, merge its NVIDIA sysext and probe it (no GPU).
 [group('sysext')]
-dogfood-nvidia FLAVOUR="nvidia-open-595":
+dogfood-nvidia FLAVOUR="nvidia-open-620":
     bash scripts/dogfood-nvidia.sh dist/diskless "dist/diskless/{{FLAVOUR}}_$(sed -n 's/^  image-version: "\(.*\)"$/\1/p' include/image.yml).raw.zst"
 
 # Boot dist/diskless/ in QEMU as a single-node kubeadm control plane (needs helm
@@ -314,6 +314,18 @@ dogfood-nvidia FLAVOUR="nvidia-open-595":
 [group('sysext')]
 dogfood-kubeadm:
     bash scripts/dogfood-kubeadm.sh dist/diskless
+
+# Boot dist/diskless/ in QEMU as a single-node k0s controller+worker (needs
+# guest internet for k0s's control-plane and CoreDNS images).
+[group('sysext')]
+dogfood-k0s:
+    bash scripts/dogfood-k0s.sh dist/diskless
+
+# Install dist/diskless/ in QEMU and verify the Homebrew seed plus the podman,
+# docker, nspawn-org, tailscale and netbird sysexts offline.
+[group('sysext')]
+dogfood-sysexts:
+    bash scripts/dogfood-sysexts.sh dist/diskless
 
 # Boot dist/diskless/ in QEMU as a two-node homelab (control plane + a node that
 # joins with the passphrase over mDNS) plus a wrong-passphrase node (guest internet).
@@ -366,16 +378,4 @@ export-netbird-sysext: build-netbird-sysext
 # Set up KubeStellar kc-agent for the user in ONE command.
 [group('test')]
 setup-kubestellar ORIGIN="http://localhost:8080,http://127.0.0.1:8080":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -x "files/bin/bluefin-kubestellar" ]; then
-      exec ./files/bin/bluefin-kubestellar start --origin "{{ORIGIN}}"
-    else
-      if ! command -v kc-agent >/dev/null 2>&1; then
-        echo "==> Installing kc-agent from kubestellar/tap..."
-        brew tap kubestellar/tap
-        brew install kc-agent
-      fi
-      export KAGENTI_CONTROLLER_URL="none"
-      kc-agent -kubeconfig "${KUBECONFIG:-$HOME/.kube/config}" -allowed-origins "{{ORIGIN}}" &
-    fi
+    exec ./files/bin/bluefin-kubestellar start --origin "{{ORIGIN}}"

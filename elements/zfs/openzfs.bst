@@ -24,7 +24,7 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst
 # Kernel build tree (/usr/src/linux-<release>) and the kbuild host tools
 # it needs: objtool links libelf, modules_install may zstd-compress.
-- freedesktop-sdk.bst:components/linux.bst
+- kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/elfutils.bst
 - freedesktop-sdk.bst:components/kmod.bst
 - freedesktop-sdk.bst:components/zstd.bst
@@ -40,7 +40,7 @@ build-depends:
 sources:
 - kind: tar
   url: github:openzfs/zfs/releases/download/zfs-%{zfs-version}/zfs-%{zfs-version}.tar.gz
-  ref: 2a3c70d55a37cc71618a95a60e81ad66530201eb118d37741dc92efcf848c8b1
+  ref: d67b9492c4457e0825fe9265e5a5fd4d7563b0d0a75ca91e5bcf9674f1d3dfec
 
 config:
   configure-commands:

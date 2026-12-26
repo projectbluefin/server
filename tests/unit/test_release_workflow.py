@@ -13,6 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))
 CACHE_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "cache-warm.yml").read_text(encoding="utf-8"))["jobs"]
+PROMOTE_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))["jobs"]
 JOBS = WORKFLOW["jobs"]
 RELEASE = JOBS["release"]
 DRY_RUN = JOBS["release-dry-run"]
@@ -40,8 +41,8 @@ def publish_commands(job: dict) -> list[str]:
 
 
 def test_both_jobs_publish_through_the_script_only() -> None:
-    assert publish_commands(RELEASE) == ["verify", "taggable", "oci", "release"]
-    assert publish_commands(DRY_RUN) == ["verify", "oci", "release"]
+    assert publish_commands(RELEASE) == ["verify", "taggable", "oci", "release", "tag-channel"]
+    assert publish_commands(DRY_RUN) == ["verify", "oci", "release", "tag-channel"]
     for job in (RELEASE, DRY_RUN):
         runs = "\n".join(s.get("run", "") for s in job["steps"])
         assert "oras push" not in runs
@@ -49,10 +50,28 @@ def test_both_jobs_publish_through_the_script_only() -> None:
 
 
 def test_oras_is_pinned_identically_in_both_jobs() -> None:
-    pins = [json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True) for job in (RELEASE, DRY_RUN) for s in steps(job, "oras-project/setup-oras@")]
-    assert len(pins) == 2
-    assert pins[0] == pins[1]
+    promote = PROMOTE_JOBS["promote"]
+    pins = [
+        json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True)
+        for job in (RELEASE, DRY_RUN, promote)
+        for s in steps(job, "oras-project/setup-oras@")
+    ]
+    assert len(pins) == 3
+    assert len(set(pins)) == 1
     assert "checksum" in json.loads(pins[0])["with"]
+
+
+def test_build_and_dry_run_publish_to_testing_channel() -> None:
+    for job in (RELEASE, DRY_RUN):
+        run_steps = [s.get("run", "") for s in job["steps"]]
+        oci_idx = next(i for i, r in enumerate(run_steps) if "publish-release.sh oci" in r)
+        rel_idx = next(i for i, r in enumerate(run_steps) if "publish-release.sh release" in r)
+        tag_idx = next(i for i, r in enumerate(run_steps) if "publish-release.sh tag-channel" in r)
+        assert "--no-channel" in run_steps[oci_idx]
+        assert "--prerelease" in run_steps[rel_idx]
+        assert "testing" in run_steps[tag_idx]
+        # GitHub Release (and its git tag) must be published before the mutable :testing tag moves.
+        assert oci_idx < rel_idx < tag_idx
 
 
 def test_build_boot_test_and_dry_run_check_out_the_triggering_commit() -> None:
@@ -73,19 +92,29 @@ def test_no_checkout_persists_credentials() -> None:
 
 
 def test_signing_secrets_only_reach_main_only_environments() -> None:
-    # `release` and `bst-cache` accept only main; any other run asking for
-    # them is refused before its first step. Non-release builds get no
-    # environment at all, and the secrets stay gated inside the job too.
+    # `release` accepts only main; `bst-cache` accepts main and
+    # `gh-readonly-queue/main/*` (merge_group). Pull requests and nightly runs
+    # get no environment at all, and signing secrets stay gated on release==true.
     build = JOBS["build"]
-    assert build["environment"] == "${{ needs.changes.outputs.release == 'true' && 'release' || '' }}"
+    assert build["environment"] == (
+        "${{ needs.changes.outputs.release == 'true' && 'release' "
+        "|| (github.event_name == 'merge_group' && 'bst-cache' || '') }}"
+    )
     install = next(s for s in build["steps"] if s.get("name") == "Install signing keys")
     for secret in ("BOOT_KEYS_TARBALL", "SYSUPDATE_SIGNING_KEY"):
         assert install["env"][secret] == f"${{{{ needs.changes.outputs.release == 'true' && secrets.{secret} || '' }}}}"
     for seeder in ("sdk-cache", "kernel-cache"):
         assert CACHE_JOBS[seeder]["environment"] == "bst-cache"
-    for jobs in (JOBS, CACHE_JOBS):
+    assert "post-release" not in JOBS
+    post_release = PROMOTE_JOBS["post-release"]
+    assert post_release["environment"] == "release"
+    assert post_release["needs"] == ["promote"]
+    assert post_release["if"] == "${{ !cancelled() && needs.promote.result == 'success' }}"
+    assert "BOOT_KEYS_TARBALL" not in json.dumps(post_release)
+    assert "SYSUPDATE_SIGNING_KEY" not in json.dumps(post_release)
+    for jobs in (JOBS, CACHE_JOBS, PROMOTE_JOBS):
         for name, job in jobs.items():
-            if name not in ("build", "sdk-cache", "kernel-cache"):
+            if name not in ("build", "post-release", "sdk-cache", "kernel-cache"):
                 assert "secrets." not in json.dumps(job), name
                 assert "environment" not in job, name
 
@@ -103,7 +132,11 @@ def test_tracker_app_key_only_reaches_the_trackers_environment() -> None:
                 assert mint[0]["with"]["permission-pull-requests"] == "write"
                 # Minted after every step that runs repository code.
                 names = [s.get("name") for s in job["steps"]]
-                assert names.index(mint[0]["name"]) == len(names) - 2, workflow
+                # The PR step follows it; track-binaries may add a trailing
+                # failure-report step that never sees the token.
+                trailing = {"Fail if any component could not be applied"}
+                tail = [n for n in names[names.index(mint[0]["name"]) + 1 :] if n not in trailing]
+                assert len(tail) == 1, workflow
             else:
                 assert "secrets." not in json.dumps(job), f"{workflow}:{name}"
 
@@ -245,11 +278,11 @@ def test_release_and_dry_run_publish_the_size_report() -> None:
     assert DRY_RUN["needs"] == ["build", "image-check"]
 
 
-def test_release_creates_the_github_release_last() -> None:
-    # A published release is never touched again, so every step that can fail
-    # (OCI push and its attestations) runs before the script publishes it; a
-    # retry re-pushes the same files to the registry and the script replaces
-    # the draft an earlier attempt left.
+def test_release_moves_the_testing_tag_last() -> None:
+    # A published release is never touched again, so OCI push and its
+    # attestations run before the script publishes it; the mutable :testing
+    # OCI channel tag moves only after the GitHub Release (and its git tag)
+    # exists so consumers never race a missing v<version> tag.
     order = step_names(RELEASE)
-    assert order[-1] == "Create GitHub Release"
+    assert order[-2:] == ["Create GitHub Release", "Move testing OCI channel tag"]
     assert order.index("Push OCI artifact") < order.index("Create GitHub Release")

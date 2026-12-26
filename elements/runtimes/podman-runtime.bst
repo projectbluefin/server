@@ -35,7 +35,7 @@ config:
       install -m0755 "/podman%{bindir}/$b" "$root/bin/$b"
     done
     install -m0755 "/podman%{bindir}/conmon" "$root/libexec/podman/conmon"
-    for b in netavark aardvark-dns rootlessport; do
+    for b in netavark aardvark-dns quadlet rootlessport; do
       install -m0755 "/podman%{libexecdir}/podman/$b" "$root/libexec/podman/$b"
     done
     # Dereference soname links into this private library directory. Host ABI is
@@ -49,8 +49,16 @@ config:
       patchelf --set-rpath '$ORIGIN' "$library"
     done
     cp -a "/podman%{datadir}/containers/." "$root/share/containers/"
-    install -d "$root/etc/containers"
-    cp -a /podman/etc/containers/. "$root/etc/containers/"
+    # FSDK's containers-common installs default policy and registry configs under
+    # share/containers (leaving /etc/containers with empty skeleton directories).
+    # Verify every source path referenced by tmpfiles.conf exists and is populated.
+    for f in policy.json registries.conf; do
+      test -f "$root/share/containers/$f"
+    done
+    for d in registries.d registries.conf.d; do
+      test -d "$root/share/containers/$d"
+      test -n "$(ls -A "$root/share/containers/$d")"
+    done
     install -m0644 runtime-src/containers.conf "$root/containers.conf"
     install -m0644 runtime-src/storage.conf "$root/storage.conf"
     install -m0644 runtime-src/tmpfiles.conf "$root/tmpfiles.conf"

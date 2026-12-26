@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import socket
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,9 @@ TEXT = (ROOT / "scripts/dogfood-installer.sh").read_text()
 
 
 def function(name: str) -> str:
+    match = re.search(rf"^{name}\(\) \{{.*?\n", TEXT, re.M)
+    if match and match[0].rstrip().endswith("}"):
+        return match[0]
     match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", TEXT, re.M | re.S)
     assert match, name
     return match[0]
@@ -97,3 +102,420 @@ def test_console_frames_expose_geometry_without_changing_cursor_field() -> None:
     assert 'read -r rows cols x y < <(od -An -tu1 -N4 /dev/vcsa)' in TEXT
     assert 'screen="rows ${rows} cols ${cols} x ${x} cursor ${y}' in TEXT
     assert 'printf \'=== console %s printk=%s mute=%s noise=%s\\n\'' in TEXT
+
+
+class _MenuMonitor:
+    """A stand-in QEMU monitor in front of a four-entry systemd-boot menu:
+    sendkey moves the highlight, screendump writes the screen. With
+    <countdown>, the keys never stop the timeout, so every screen differs.
+    Without <dump>, screendump writes nothing."""
+
+    def __init__(self, path: Path, countdown: bool = False, dump: bool = True, truncate: bool = False) -> None:
+        self.commands: list[str] = []
+        self.dump = dump
+        self.truncate = truncate
+        self.highlight = 0
+        self.dumps = 0
+        self.countdown = countdown
+        self._srv = socket.socket(socket.AF_UNIX)
+        self._srv.bind(str(path))
+        self._srv.listen(4)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            with conn, conn.makefile("r") as lines:
+                for line in lines:
+                    self._run(line.strip())
+
+    def _run(self, command: str) -> None:
+        self.commands.append(command)
+        verb, _, arg = command.partition(" ")
+        if verb == "sendkey":
+            moves = {"home": 0, "end": 3, "down": min(self.highlight + 1, 3), "up": max(self.highlight - 1, 0)}
+            self.highlight = moves.get(arg, self.highlight)
+        elif verb == "screendump" and self.dump:
+            self.dumps += 1
+            tick = self.dumps if self.countdown else 0
+            payload = bytes([self.highlight, tick, 0, 0, 0, 0])
+            Path(arg).write_bytes(b"P6\n2 1\n255\n" + (payload[:3] if self.truncate else payload))
+
+    def close(self) -> None:
+        self._srv.close()
+
+
+def run_boot_menu(tmp_path: Path, entry: int, countdown: bool = False,
+                  menu: str = "Boot in 3 s.\nBluefin Server 0.1\nBluefin Home Server\n"
+                              "Homelab: control plane\nHomelab: node\n") -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
+    (tmp_path / "2-install.ttyS0").write_text(menu)
+    monitor = _MenuMonitor(tmp_path / "m.mon", countdown)
+    script = (
+        'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("monitor_send") + function("framebuffer_capture") + function("menu_capture")
+        + function("boot_menu")
+        + 'sleep 60 & qemu_pid=$!; trap \'kill "${qemu_pid}"\' EXIT\n'
+        + f'boot_menu 2-install {entry}\n'
+    )
+    try:
+        result = subprocess.run(["bash", "-c", script, "menu", str(tmp_path), str(tmp_path / "m.mon")],
+                                capture_output=True, text=True, timeout=60)
+    finally:
+        monitor.close()
+    return result, monitor
+
+
+def test_boot_menu_stops_the_countdown_and_picks_the_entry(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 1)
+    assert result.returncode == 0, result.stderr
+    keys = [c.removeprefix("sendkey ") for c in monitor.commands if c.startswith("sendkey ")]
+    assert keys == ["end", "end", "home", "down", "ret"]
+    assert monitor.highlight == 1
+    assert [c.split("/")[-1] for c in monitor.commands if c.startswith("screendump ")] == [
+        f"2-install.boot-menu-{step}.ppm" for step in ("stopped", "held", "selected")]
+    for step in ("stopped", "held", "selected"):
+        png = tmp_path / f"2-install.boot-menu-{step}.png"
+        assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert not (tmp_path / f"2-install.boot-menu-{step}.ppm").exists()
+    assert "PROBE boot-menu entry=1 keys=end,end,home,down,ret" in result.stdout
+    # Console runs boot the stock stick; only unattended runs edit a copy.
+    assert 'if [ "${install_mode}" = unattended ]; then\n    cp --reflink=auto' in TEXT
+
+
+def test_boot_menu_fails_when_the_countdown_keeps_running(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 0, countdown=True)
+    assert result.returncode != 0
+    assert "did not stop its countdown" in result.stderr
+    assert "sendkey ret" not in monitor.commands
+
+
+def test_boot_menu_fails_without_the_installer_profiles(tmp_path: Path) -> None:
+    result, monitor = run_boot_menu(tmp_path, 0, menu="Boot in 3 s.\nBluefin Server 0.1\n")
+    assert result.returncode != 0
+    assert "does not offer 'Bluefin Home Server'" in result.stderr
+    assert "sendkey ret" not in monitor.commands
+
+
+# Each installer screen a person answers, the call that holds it on screen,
+# and the picture taken before the answer is typed (#876).
+SCREENS = {
+    "console_install": [
+        ('wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"',
+         "home-server-options", "type_keys \"${name}\" $'\\n'"),
+        ("hold_console \"${name}\" disk ", "disk-question", "type_keys \"${name}\" $'9\\n'"),
+        ("hold_console \"${name}\" summary ", "install-summary", "type_keys \"${name}\" $'maybe\\n'"),
+        ("hold_console \"${name}\" \"done\" ", "install-done", "boot_wait \"${name}\" ''"),
+    ],
+    "diskless_console_install": [
+        ("'Please enter target disk device:", "diskless-install", "type_keys \"${name}\" $'\\x15'\"${n}\""),
+        ("'yes' to confirm the choices above", "diskless-summary", "type_keys \"${name}\" $'\\x15yes\\n'"),
+    ],
+    "console_first_boot": [
+        ("'new root password' \"${timeout_s}\"", "root-password", "type_keys \"${name}\" $'\\n'"),
+        ('> "${log}.login-screen.log"', "login-prompt", 'type_keys "${name}" "${user}"'),
+        ("uid=[0-9]+", "first-login", "boot_wait \"${name}\""),
+    ],
+}
+
+
+@pytest.mark.parametrize("func", sorted(SCREENS))
+def test_each_installer_screen_is_pictured_while_it_waits(func: str) -> None:
+    body = function(func)
+    for held, step, answer in SCREENS[func]:
+        call = f'screen_capture "${{name}}" {step}\n'
+        assert body.count(call) == 1, f"{func}: no picture of {step}"
+        at = body.index(call)
+        assert body.index(held) < at < body.index(answer, body.index(held)), f"{func}: {step} pictured off its screen"
+
+
+def run_screen_capture(
+    tmp_path: Path, step: str, dump: bool = True, truncate: bool = False
+) -> tuple[subprocess.CompletedProcess, _MenuMonitor]:
+    monitor = _MenuMonitor(tmp_path / "m.mon", dump=dump, truncate=truncate)
+    script = (
+        'set -euo pipefail\nstate="$1"; monitor_path="$2"\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("monitor_send") + function("framebuffer_capture") + function("screen_capture")
+        + f'screen_capture 2-install {step}\n'
+    )
+    try:
+        result = subprocess.run(["bash", "-c", script, "screen", str(tmp_path), str(tmp_path / "m.mon")],
+                                capture_output=True, text=True, timeout=60)
+    finally:
+        monitor.close()
+    return result, monitor
+
+
+def test_screen_capture_writes_a_stable_file_name(tmp_path: Path) -> None:
+    result, monitor = run_screen_capture(tmp_path, "disk-question")
+    assert result.returncode == 0, result.stderr
+    assert monitor.commands == [f"screendump {tmp_path}/2-install.screen-disk-question.ppm"]
+    png = tmp_path / "2-install.screen-disk-question.png"
+    assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert not (tmp_path / "2-install.screen-disk-question.ppm").exists()
+
+
+def test_screen_capture_fails_without_a_screendump(tmp_path: Path) -> None:
+    result, monitor = run_screen_capture(tmp_path, "install-done", dump=False)
+    assert result.returncode != 0
+    assert "no screendump of the screen (install-done)" in result.stderr
+    assert not (tmp_path / "2-install.screen-install-done.png").exists()
+    assert not (tmp_path / "2-install.screen-install-done.ppm").exists()
+
+
+def test_screen_capture_fails_on_truncated_ppm(tmp_path: Path) -> None:
+    result, _ = run_screen_capture(tmp_path, "disk-question", truncate=True)
+    assert result.returncode != 0
+    assert "truncated PPM: 3 of 6 bytes" in result.stderr
+    assert not (tmp_path / "2-install.screen-disk-question.png").exists()
+
+
+def test_console_install_omits_locked_root_password_credential() -> None:
+    assert 'if [ "${install_mode}" != console ]; then\n    install_creds+=(-smbios "$(cred passwd.hashed-password.root "${state}/passwd.hashed-password.root")")\nfi' in TEXT
+
+
+def test_console_install_types_every_wrong_disk_answer_before_the_right_one() -> None:
+    body = function("console_install")
+    steps = ["type_keys \"${name}\" $'9\\n'", "There is no disk 9",
+             "type_keys \"${name}\" $'disk\\n'", "Not a disk number: disk",
+             "type_keys \"${name}\" $'\\n'\n    wait_disk_question \"${name}\"",
+             "type_keys \"${name}\" \"${n}\"$'\\n'"]
+    at = [body.index(step) for step in steps]
+    assert at == sorted(at)
+
+
+def wait_disk_question(tmp_path: Path, screen: str, count: int) -> subprocess.CompletedProcess:
+    (tmp_path / "t.screen.log").write_text(screen)
+    script = (
+        'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+        "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + function("last_screen")
+        + function("disk_questions")
+        + function("wait_prompt") + function("wait_disk_question")
+        + f"wait_disk_question t {count} 2\n"
+    )
+    return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_wait_disk_question_needs_a_new_question_after_an_empty_answer(tmp_path: Path) -> None:
+    question = "Disk number (1-2), or q to cancel:"
+
+    def screen(lines: list[str], cursor: int | None = None) -> str:
+        cur = len(lines) - 1 if cursor is None else cursor
+        return ("=== screen 0 " + str(cur) + "\n" + "\n".join(lines)
+                + "\n=== console 1 printk=0 mute=active noise=0\n")
+
+    before = [question + " disk", "Not a disk number: disk", question]
+    unanswered = wait_disk_question(tmp_path, screen(before), 3)
+    assert unanswered.returncode != 0
+    assert "did not ask for the disk again" in unanswered.stderr
+    asked_again = wait_disk_question(tmp_path, screen([*before, question]), 3)
+    assert asked_again.returncode == 0, asked_again.stderr
+    # Count met, but cursor is not on the unanswered prompt: must honor the 2s deadline.
+    off_prompt = wait_disk_question(tmp_path, screen([*before, question, "still busy"]), 3)
+    assert off_prompt.returncode != 0
+    assert "the monitor never asked" in off_prompt.stderr
+
+
+def test_first_boot_types_a_second_empty_password_at_the_new_question() -> None:
+    body = function("console_first_boot")
+    steps = ["type_keys \"${name}\" $'\\n'", "wait_screen \"${name}\" 'not accepted here' 60",
+             "wait_prompt \"${name}\" 'new root password( [^a]|:|$)' 60",
+             "type_keys \"${name}\" $'\\n'", 'wait_second_refusal "${name}"',
+             "wait_prompt \"${name}\" 'new root password( [^a]|:|$)' 60",
+             'type_keys "${name}" "${pw}a"$\'\\n\'']
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+def test_wait_second_refusal_needs_both_refusals_in_one_snapshot(tmp_path: Path) -> None:
+    question = "Please enter the new root password (empty to skip):"
+    refused = [question, "No password entered, skipping.", "",
+               "Root needs a password to log in at this console. An empty answer",
+               "would lock root for good, so it is not accepted here.", ""]
+
+    def wait(*snapshots: list[str]) -> subprocess.CompletedProcess:
+        (tmp_path / "t.screen.log").write_text("".join(
+            f"=== screen {n} rows 50 cols 160 x 0 cursor {len(lines) - 1}\n" + "\n".join(lines) + "\n"
+            for n, lines in enumerate(snapshots)))
+        script = (
+            'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+            "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+            'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+            + function("last_screen") + function("wait_second_refusal") + "wait_second_refusal t 2\n"
+        )
+        return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                              capture_output=True, text=True, timeout=30)
+
+    # The log repeats the first refusal in every later snapshot.
+    once = wait([*refused, question], [*refused, question, "No password entered, skipping."])
+    assert once.returncode != 0
+    assert "the second empty root password was not refused" in once.stderr
+    twice = wait([*refused, question], [*refused, *refused, question])
+    assert twice.returncode == 0, twice.stderr
+
+
+def test_first_boot_types_two_different_passwords_before_the_real_one() -> None:
+    body = function("console_first_boot")
+    before_login = body[:body.index("login-screen.log")]
+    fresh_re = re.search(r"'(new root password\([^']+)' 60", before_login)
+    assert fresh_re, "the first password question is not awaited after a mismatch"
+    steps = [
+        'type_keys "${name}" "${pw}a"$\'\\n\'',
+        "wait_prompt \"${name}\" 'root password again' 60",
+        'type_keys "${name}" "${pw}b"$\'\\n\'',
+        "wait_screen \"${name}\" 'Entered passwords did not match, please try again\\.' 60",
+        f"wait_prompt \"${{name}}\" '{fresh_re[1]}' 60",
+        'type_keys "${name}" "${pw}"$\'\\n\'',
+        "wait_prompt \"${name}\" 'root password again' 60",
+        'type_keys "${name}" "${pw}"$\'\\n\'',
+    ]
+    pos = 0
+    for step in steps:
+        found_at = before_login.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step before login: {step}"
+        pos = found_at + len(step)
+    # The "again" question must not pass for the first one.
+    for line, first in (("Please enter the new root password (empty to skip):", True),
+                        ("Please enter new root password:", True),
+                        ("Please enter the new root password again:", False)):
+        found = subprocess.run(["grep", "-qE", fresh_re[1]], input=line, text=True).returncode == 0
+        assert found is first, line
+
+
+def test_console_install_types_a_wrong_answer_before_it_confirms_or_declines() -> None:
+    body = function("console_install")
+    steps = ["type_keys \"${name}\" $'maybe\\n'", 'wait_confirm_again "${name}" maybe',
+             'if [ "${console_failure}" = declined ]; then', "type_keys \"${name}\" $'no\\n'",
+             "check_console_failure \"${name}\" 'Installation not confirmed, cancelling'", "return 0",
+             "type_keys \"${name}\" $'yes\\n'"]
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+def test_wait_confirm_again_needs_a_new_question_below_the_refusal(tmp_path: Path) -> None:
+    question = ["Please type 'yes' to confirm the choices above and begin the", "installation:"]
+    refused = "Invalid input 'maybe'."
+
+    def wait(*lines: str) -> subprocess.CompletedProcess:
+        (tmp_path / "t.screen.log").write_text(
+            "=== screen 0 0\n" + "\n".join(lines) + "\n=== console 1 printk=0 mute=active noise=0\n")
+        script = (
+            'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+            "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+            'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+            + function("last_screen") + function("confirm_asked_again") + function("wait_confirm_again")
+            + "wait_confirm_again t maybe 2\n"
+        )
+        return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                              capture_output=True, text=True, timeout=30)
+
+    # The question answered before is still on screen above the refusal.
+    for screen in ([*question], [*question, refused]):
+        result = wait(*screen)
+        assert result.returncode != 0
+        assert "did not ask for the confirmation again after 'maybe'" in result.stderr
+    asked_again = wait(*question, refused, *question)
+    assert asked_again.returncode == 0, asked_again.stderr
+
+
+@pytest.mark.parametrize("parts", [0, 2])
+def test_a_declined_install_must_leave_both_disks_empty(tmp_path: Path, parts: int) -> None:
+    message = "Installation not confirmed, cancelling"
+    (tmp_path / "t.screen.log").write_text(message + ".\n")
+    (tmp_path / "t.ttyS1.log").write_text(
+        "PROBE failure-result=exit-code status=1 action=none\nPROBE failure-journal=retained\n"
+        f"PROBE failure-parts={parts} decoy-parts=0\nPROBE failure-done-invocation=\n"
+        "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=/dev/target\n")
+    (tmp_path / "t.ttyS2.log").write_text("systemd-sysinstall.service: Failed with result 'exit-code'.\n")
+    script = (
+        'set -euo pipefail\nstate="$1"; target_dev=/dev/target; timeout_s=5\n'
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        'wait_screen() { :; }; hold_console() { :; }; boot_wait() { :; }; sleep() { :; }\n'
+        + function("last_screen") + function("check_console_failure")
+        + f"check_console_failure t '{message}'\n"
+    )
+    result = subprocess.run(["bash", "-c", script, "declined", str(tmp_path)],
+                            capture_output=True, text=True, timeout=30)
+    if parts:
+        assert result.returncode != 0
+        assert "left partitions on the target or other disk" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert message in (tmp_path / "t.failure.screen.txt").read_text()
+
+
+def test_console_install_cancels_at_the_disk_question_before_it_picks_a_disk() -> None:
+    body = function("console_install")
+    steps = ['wait_disk_question "${name}"', 'if [ "${console_failure}" = cancelled ]; then',
+             "type_keys \"${name}\" $'q\\n'",
+             "check_console_failure \"${name}\" 'Installation cancelled: no disk was chosen\\.' disk", "return 0",
+             "type_keys \"${name}\" \"${n}\"$'\\n'"]
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+CANCELLED = {
+    "screen": "Installation cancelled: no disk was chosen.\n"
+              "No disk was changed. Ctrl-Alt-Del restarts the installer.\n",
+    "ttyS1": "PROBE cancel-result=exit-code status=1 action=none\n"
+             "PROBE cancel-sysinstall-state=inactive invocation=\nPROBE cancel-disk-choice=\n"
+             "PROBE failure-done-invocation=\nPROBE cancel-disks=2\nPROBE failure-parts=0 decoy-parts=0\n",
+    "ttyS2": "bluefin-installer-disk[9]: bluefin-installer-disk: installation cancelled: no disk was chosen\n"
+             "systemd[1]: Dependency failed for System Install Tool.\n",
+}
+
+
+@pytest.mark.parametrize(("log", "old", "new", "error"), [
+    ("screen", "", "", ""),
+    ("screen", "No disk was changed.", "", "does not say that no disk was changed"),
+    ("ttyS1", "exit-code status=1", "success status=0", "the disk question did not fail"),
+    ("ttyS1", "inactive invocation=", "active invocation=0123", "systemd-sysinstall ran after the cancel"),
+    ("ttyS1", "disk-choice=", "disk-choice=BLUEFIN_INSTALL_TARGET=/dev/target", "still names a disk"),
+    ("ttyS1", "cancel-disks=2", "cancel-disks=1", "were not both checked"),
+    ("ttyS1", "failure-parts=0", "failure-parts=2", "left partitions on the target or other disk"),
+    ("ttyS1", "done-invocation=", "done-invocation=0123", "the done unit ran after failure"),
+    ("ttyS2", "Dependency failed for", "Starting", "did not stop systemd-sysinstall from starting"),
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Starting System Install Tool...\nsystemd[1]: ",
+     "systemd-sysinstall started after the cancel"),
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Started System Install Tool.\nsystemd[1]: ",
+     "systemd-sysinstall started after the cancel"),
+    ("ttyS2", "systemd[1]: ", "systemd[1]: Starting systemd-sysinstall.service - System Install Tool...\nsystemd[1]: ",
+     "systemd-sysinstall started after the cancel"),
+])
+def test_a_cancelled_disk_question_must_not_start_sysinstall(
+    tmp_path: Path, log: str, old: str, new: str, error: str
+) -> None:
+    for name, text in CANCELLED.items():
+        (tmp_path / f"t.{name}.log").write_text(text.replace(old, new) if name == log and old else text)
+    script = (
+        'set -euo pipefail\nstate="$1"; target_dev=/dev/target; timeout_s=5\n'
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        'wait_screen() { :; }; hold_console() { :; }; boot_wait() { :; }; sleep() { :; }\n'
+        + function("last_screen") + function("check_disk_cancelled") + function("check_console_failure")
+        + "check_console_failure t 'Installation cancelled: no disk was chosen\\.' disk\n"
+    )
+    result = subprocess.run(["bash", "-c", script, "cancelled", str(tmp_path)],
+                            capture_output=True, text=True, timeout=30)
+    if error:
+        assert result.returncode != 0
+        assert error in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr

@@ -42,11 +42,11 @@ jobs:
           fi
 
       - name: Set up just
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: just@1.59.0
+          tool: just@1.60.0
 
-      # The helper tests build bluefin-host (tests/unit/conftest.py host_bin).
+      # The helper tests build bluefinctl (tests/unit/conftest.py host_bin).
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -119,3 +119,9 @@ jobs:
 
       - name: go test -race
         run: go test -race ./...
+
+      - name: go fuzz smoke
+        run: |
+          set -euo pipefail
+          go test -run=^$ -fuzz=FuzzParse -fuzztime=5s ./internal/conf
+          go test -run=^$ -fuzz=FuzzPullURL -fuzztime=5s ./internal/host/bootorigin

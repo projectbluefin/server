@@ -19,7 +19,10 @@ depends:
   # A/B System Update Configurations
   - bluefin-server/os-sysupdate.bst
 
-  # Runtime helpers (bluefin-host): update status, reboot interlocks, boot
+  # Prune sysupdate features the release no longer ships, before an update
+  - bluefin-server/os-sysupdate-feature-migrate.bst
+
+  # Runtime helpers (bluefinctl): update status, reboot interlocks, boot
   # deadline, diskless update check, sysext fetch, first-boot naming
   - bluefin-server/os-host.bst
 
@@ -50,9 +53,6 @@ depends:
 
   # First-Boot Credentials Provisioning
   - bluefin-server/os-creds-prov.bst
-
-  # system-container helper (machinectl wrapper)
-  - bluefin-server/os-system-container.bst
 
   # Console issue banner (the KubeStellar sysext adds its dashboard URL)
   - bluefin-server/os-issue.bst

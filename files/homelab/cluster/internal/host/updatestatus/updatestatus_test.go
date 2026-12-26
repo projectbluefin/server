@@ -35,11 +35,14 @@ func newNode(t *testing.T, ukis ...string) *node {
 		t.Fatal(err)
 	}
 	return &node{dir: dir, env: map[string]string{
-		"BLUEFIN_OS_RELEASE":       filepath.Join(dir, "os-release"),
-		"BLUEFIN_BOOT_PATH":        filepath.Join(dir, "boot"),
-		"BLUEFIN_UPDATE_STATE_DIR": filepath.Join(dir, "state"),
-		"BLUEFIN_ISSUE_FILE":       filepath.Join(dir, "run", "issue.d", "40-bluefin-update.issue"),
-		"BLUEFIN_MOTD_FILE":        filepath.Join(dir, "run", "motd"),
+		"BLUEFIN_OS_RELEASE":         filepath.Join(dir, "os-release"),
+		"BLUEFIN_BOOT_PATH":          filepath.Join(dir, "boot"),
+		"BLUEFIN_UPDATE_STATE_DIR":   filepath.Join(dir, "state"),
+		"BLUEFIN_ISSUE_FILE":         filepath.Join(dir, "run", "issue.d", "40-bluefin-update.issue"),
+		"BLUEFIN_MOTD_FILE":          filepath.Join(dir, "run", "motd"),
+		"BLUEFIN_SYSUPDATE_ETC_DIR":  filepath.Join(dir, "etc-none"),
+		"BLUEFIN_SYSUPDATE_LIB_DIRS": filepath.Join(dir, "lib-none"),
+		"BLUEFIN_CHANNEL_FILE":       filepath.Join(dir, "channel-none"),
 	}}
 }
 
@@ -112,7 +115,15 @@ func TestBanner(t *testing.T) {
 			"Last update check: 2023-11-14 22:13 UTC, up to date\n\n"},
 		{"in progress", nil, []sysupdateRun{{invocation: "a", active: "activating", result: "success"}}, "Last update check: never\n\n"},
 		{"staged", []string{"bluefin-server-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 staged, it boots at the next reboot\n"},
+		{"staged mainline", []string{"bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 staged, it boots at the next reboot\n"},
 		{"rejected", []string{"bluefin-server-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"rejected mainline next to untried LTS", []string{"bluefin-server-1.1+3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"rejected LTS next to untried mainline", []string{"bluefin-server-1.1+0-3.efi", "bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.1 failed its boot tries, staying on 1.0\n"},
+		{"mainline rejected", []string{"bluefin-server_mainline-1.2+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
+		{"newer rejected LTS beats older staged mainline", []string{"bluefin-server_mainline-1.1+3.efi", "bluefin-server-1.2+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
+		{"newer staged LTS beats older rejected mainline", []string{"bluefin-server_mainline-1.1+0-3.efi", "bluefin-server-1.2+3-0.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 staged, it boots at the next reboot\n"},
+		{"newer rejected LTS beats older rejected mainline", []string{"bluefin-server-1.2+0-3.efi", "bluefin-server_mainline-1.1+0-3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 failed its boot tries, staying on 1.0\n"},
+		{"newer staged LTS beats older staged mainline", []string{"bluefin-server-1.2+3.efi", "bluefin-server_mainline-1.1+3.efi"}, []sysupdateRun{{}}, "Last update check: never; 1.2 staged, it boots at the next reboot\n"},
 		{"timer off", nil, []sysupdateRun{{timer: "disabled"}}, "Bluefin Server 1.0, automatic updates off (systemd-sysupdate.timer is disabled)\n"},
 		{"escapes", nil, []sysupdateRun{{invocation: "e", exit: "@1700000000", result: "x", journal: "bad C:\\x\x1b[2J"}}, "FAILED 2023-11-14 22:13 UTC: bad C:\\\\x[2J\n"},
 	} {
@@ -196,5 +207,78 @@ func TestMigrate(t *testing.T) {
 				t.Errorf("stamp: %v", err)
 			}
 		})
+	}
+}
+
+func TestOrphanFeature(t *testing.T) {
+	n := newNode(t)
+	etc := filepath.Join(n.dir, "etc")
+	lib := filepath.Join(n.dir, "lib")
+	blocked := filepath.Join(n.dir, "run", "blocked")
+	write := func(p, c string) {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(etc, "homebrew.feature.d", "10.conf"), "[Feature]\nEnabled=true\n")
+	write(filepath.Join(etc, "zfs.feature.d", "10.conf"), "[Feature]\nEnabled=true\n")
+	write(filepath.Join(etc, "off.feature.d", "10.conf"), "[Feature]\nEnabled=false\n")
+	write(filepath.Join(lib, "zfs.transfer"), "[Transfer]\nFeatures=zfs\n")
+	write(blocked, "retired\nhomebrew\n\n")
+	n.env["BLUEFIN_SYSUPDATE_ETC_DIR"] = etc
+	n.env["BLUEFIN_SYSUPDATE_LIB_DIRS"] = lib
+	n.env["BLUEFIN_SYSUPDATE_BLOCKED_FILE"] = blocked
+	n.run(t, sysupdateRun{})
+	got := n.issue(t)
+	if !strings.Contains(got, "Updates blocked: enabled feature homebrew, retired is not in this release's manifest") {
+		t.Errorf("issue %q lacks the merged, deduplicated orphan warning", got)
+	}
+	if strings.Contains(got, "zfs") || strings.Contains(got, "off") {
+		t.Errorf("issue %q names a feature that is provided or disabled", got)
+	}
+}
+
+func TestOrphanHintNamesEveryBlockedFeature(t *testing.T) {
+	n := newNode(t)
+	blocked := filepath.Join(n.dir, "blocked")
+	if err := os.WriteFile(blocked, []byte("retired\nhomebrew\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n.env["BLUEFIN_SYSUPDATE_ETC_DIR"] = filepath.Join(n.dir, "etc")
+	n.env["BLUEFIN_SYSUPDATE_LIB_DIRS"] = filepath.Join(n.dir, "lib")
+	n.env["BLUEFIN_SYSUPDATE_BLOCKED_FILE"] = blocked
+	n.run(t, sysupdateRun{})
+	want := "  move /etc/sysupdate.d/homebrew.feature.d, /etc/sysupdate.d/retired.feature.d aside, then run: systemctl start systemd-sysupdate.service"
+	if got := n.issue(t); !strings.Contains(got, want) {
+		t.Errorf("issue %q lacks %q", got, want)
+	}
+}
+
+func TestChannelBanner(t *testing.T) {
+	n := newNode(t)
+	chFile := filepath.Join(n.dir, "channel")
+	n.env["BLUEFIN_CHANNEL_FILE"] = chFile
+
+	if err := os.WriteFile(chFile, []byte("testing\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n.run(t, sysupdateRun{})
+	if got := n.issue(t); !strings.Contains(got, "Bluefin Server 1.0 (testing), automatic updates on\n") {
+		t.Errorf("issue %q lacks testing label", got)
+	}
+
+	if err := os.WriteFile(chFile, []byte("nightly\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n.run(t, sysupdateRun{})
+	got := n.issue(t)
+	if !strings.Contains(got, "Bluefin Server 1.0, automatic updates on\n") {
+		t.Errorf("issue %q should omit testing label when invalid", got)
+	}
+	if !strings.Contains(got, "Updates misconfigured: invalid update channel \"nightly\"") {
+		t.Errorf("issue %q lacks misconfigured channel warning", got)
 	}
 }

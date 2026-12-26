@@ -16,7 +16,7 @@
 # need internet access.
 set -euo pipefail
 
-scenarios=(mdns kubeadm nvidia homelab-cluster homelab-templates homelab-installer)
+scenarios=(mdns kubeadm nvidia k0s homelab-cluster homelab-templates homelab-installer)
 
 # helm renders Cilium for dogfood-kubeadm.sh. Bumped by hand, with the
 # checksum from https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum.
@@ -72,6 +72,20 @@ scenario="$1" dir="$2"
 [ -d "${dir}" ] || { echo "ERROR: no such directory: ${dir}" >&2; exit 1; }
 
 started=${SECONDS}
+report_time() {
+    local status=$? took=$((SECONDS - started)) result=passed
+    [ "${status}" = 0 ] || result=failed
+    echo "::notice title=e2e (${scenario})::scenario ${scenario} took ${took}s (${result})"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        printf '| Scenario | Result | Wall time |\n| --- | --- | ---: |\n| %s | %s | %dm %02ds |\n' \
+            "${scenario}" "${result}" $((took / 60)) $((took % 60)) >> "${GITHUB_STEP_SUMMARY}"
+    fi
+    local summary_dir="${JSON_SUMMARY_DIR:-dist}"
+    mkdir -p "${summary_dir}"
+    printf '{"suite":"e2e-opt-in","name":"%s","result":"%s","duration_s":%d}\n' \
+        "${scenario}" "${result}" "${took}" > "${summary_dir}/e2e-${scenario}.json"
+}
+trap report_time EXIT
 mapfile -t commands < <(calls "${scenario}" "${dir}")
 [ "${#commands[@]}" -gt 0 ] || exit 1
 for command in "${commands[@]}"; do

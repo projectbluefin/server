@@ -150,6 +150,60 @@ needs_tools = pytest.mark.skipif(
     shutil.which("zstd") is None or shutil.which("tar") is None, reason="zstd and tar are required")
 
 
+@needs_tools
+def test_seed_archive_restores_git_objects_and_can_fetch(tmp_path: Path) -> None:
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    git(upstream, "init", "--initial-branch=main")
+    git(upstream, "config", "user.name", "Homebrew fixture")
+    git(upstream, "config", "user.email", "homebrew@example.com")
+    git(upstream, "commit", "--allow-empty", "-m", "Earlier version")
+    brew = upstream / "bin/brew"
+    brew.parent.mkdir()
+    brew.write_text("#!/bin/sh\necho original\n")
+    git(upstream, "add", "bin/brew")
+    git(upstream, "commit", "-m", "Pinned version")
+    pinned = git(upstream, "rev-parse", "HEAD")
+    blob = git(upstream, "rev-parse", "HEAD:bin/brew")
+
+    build = tmp_path / "build"
+    staged = build / "brew"
+    shutil.copytree(upstream, staged)
+    git(staged, "checkout", "--detach")
+    # git_repo stages a shallow checkout without the regular file blobs.
+    (staged / ".git/shallow").write_text(f"{pinned}\n")
+    (staged / ".git/objects" / blob[:2] / blob[2:]).unlink()
+    (build / "ruby").mkdir()
+    shutil.copytree(HOMEBREW, build / "files")
+    element = yaml.safe_load((ROOT / "elements/homebrew/seed.bst").read_text())
+    commands = element["config"]["install-commands"][0].replace("%{install-root}", str(build / "out"))
+    for key, value in {
+        "datadir": "/usr/share",
+        "libexecdir": "/usr/libexec",
+        "indep-libdir": "/usr/lib",
+        "homebrew-version": "5.0.1",
+        "homebrew-portable-ruby-version": "3.4.5",
+    }.items():
+        commands = commands.replace(f"%{{{key}}}", value)
+    subprocess.run(["bash", "-c", commands], cwd=build, check=True)
+    subprocess.run(["tar", "-xf", str(build / "out" / ARCHIVE.lstrip("/"))], cwd=tmp_path, check=True)
+
+    installed = tmp_path / ".linuxbrew/Homebrew"
+    assert git(installed, "rev-parse", "--is-shallow-repository") == "true"
+    assert git(installed, "rev-parse", "origin/main") == pinned
+    assert git(installed, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/main"
+    git(installed, "fsck", "--full", "--no-dangling")
+
+    brew.write_text("#!/bin/sh\necho updated\n")
+    git(upstream, "commit", "-am", "An available update")
+    git(installed, "remote", "set-url", "origin", upstream.as_uri())
+    git(installed, "fetch", "origin", "main")
+    assert git(installed, "rev-parse", "origin/main") == git(upstream, "rev-parse", "HEAD")
+
+
 class Box:
     def __init__(self, root: Path, users: str) -> None:
         self.root = root

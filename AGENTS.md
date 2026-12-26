@@ -2,7 +2,7 @@
 
 Bluefin Server is an image-based Linux server OS composed from freedesktop-sdk (FSDK) 26.08 components with BuildStream 2. One build of `oci/bluefin-server-image.bst` (element names are relative to `elements/`, so the file is `elements/oci/bluefin-server-image.bst`) produces the full release set for one image version:
 - the /usr image (`oci/bluefin-server-usr.bst`): an erofs partition plus its dm-verity hash partition, with the root hash recorded in a `usrhash` file
-- three signed UKIs (`oci/bluefin-server-boot.bst`): a netboot UKI that pulls the OS DDI into RAM for a diskless boot, a disk UKI for installed nodes, and an installer UKI for the USB installer
+- five signed UKIs (`oci/bluefin-server-boot.bst`): LTS netboot, disk, and installer UKIs, plus opt-in mainline netboot and disk UKIs (`kernel-mainline`)
 - the OS DDI `bluefin-server_<ver>.raw` (usr + usr-verity + ESP), which doubles as the installer payload for diskless installs
 - a netboot ESP image with signed systemd-boot and Secure Boot key enrollment payloads
 - an offline USB installer `bluefin-server-installer_<ver>.raw` (usr + usr-verity + ESP with systemd-boot, the installer UKI, the disk UKI and `repart.d`) that boots into `systemd-sysinstall`; its Homelab boot entries also install a homelab template and the kubeadm + homelab sysexts from the stick
@@ -12,7 +12,7 @@ Bluefin Server is an image-based Linux server OS composed from freedesktop-sdk (
 - an SPDX 2.3 SBOM `bluefin-server_<ver>.spdx.json` (`oci/bluefin-server-sbom.bst`)
 - a `SHA256SUMS` over the whole set, signed in-element (`SHA256SUMS.gpg`); nodes verify it against the image keyring (see the sysupdate verification skill). CI adds one unlisted, informational file to the release: `bluefin-server_<ver>.size.json`
 
-A release publishes `dist/diskless/` as-is: a GitHub Release `v<ver>` and an ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>,latest`, both with provenance and SBOM attestations; pull requests that build rehearse it in `release-dry-run`. `main` merges only through the merge queue, whose required checks include the full build and boot test of every merge group that can change the image set; before the queue, most pull requests run only `validate`, and the full build runs on pull requests labeled `full-build` or changing the FSDK junction or its patches, on `main` and nightly. Opt-in features get a weekly QEMU end-to-end run against the latest release (`e2e-opt-in.yml`).
+A green build on `main` publishes `dist/diskless/` as-is to the `testing` channel: an immutable GitHub Pre-release `v<ver>` and an ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>,testing`, both with provenance and SBOM attestations; pull requests that build rehearse it in `release-dry-run`. Every Tuesday, `promote-stable.yml` promotes the newest pre-release aged ≥48h to `stable` (GitHub Latest + OCI `:stable`, `:latest`) after verifying provenance and running the 7 opt-in E2E scenarios plus a stable-contract live upgrade check (`scripts/dogfood-upgrade.sh`). `main` merges only through the merge queue, whose required checks include the full build and boot test of every merge group that can change the image set; before the queue, most pull requests run only `validate`, and the full build runs on pull requests labeled `full-build` or changing the FSDK junction, its patches, or the LTS kernel, on `main` and nightly.
 
 ## What agents should know first
 
@@ -69,10 +69,11 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 
 | Task | Skill |
 |---|---|
-| Boot / install / update architecture and local build + dogfood | [`docs/skills/ddi-installer.md`](docs/skills/ddi-installer.md), [`docs/skills/ddi-installer-build.md`](docs/skills/ddi-installer-build.md) |
+| Boot / install / update architecture and local build + dogfood | [`docs/skills/ddi-installer.md`](docs/skills/ddi-installer.md), [`docs/skills/updates-operations.md`](docs/skills/updates-operations.md), [`docs/skills/ddi-installer-build.md`](docs/skills/ddi-installer-build.md) |
 | Offline USB installer (unattended installs, install-time provisioning) | [`docs/skills/usb-installer.md`](docs/skills/usb-installer.md) |
 | Network boot at scale (Booty: HTTP boot, per-node Ignition) | [`docs/skills/booty-integration.md`](docs/skills/booty-integration.md) |
 | Diskless boot failures, RAM sizing, node logs, Ignition configs | [`docs/skills/diskless-troubleshooting.md`](docs/skills/diskless-troubleshooting.md) |
+| Deploy to Akamai Cloud (Linode), Ignition from the Metadata service | [`docs/skills/akamai.md`](docs/skills/akamai.md) |
 | Factory role, k0s sysext rationale, lab integration | [`docs/skills/factory-integration.md`](docs/skills/factory-integration.md) |
 | Work with `systemd-sysext` / `systemd-confext` | [`docs/skills/systemd-sysext-extensions.md`](docs/skills/systemd-sysext-extensions.md) |
 | Build or run the kubeadm worker sysext | [`docs/skills/kubeadm-sysext.md`](docs/skills/kubeadm-sysext.md) |
@@ -82,6 +83,7 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 | Update the FSDK pin / versioning | [`docs/skills/bump-fsdk-version.md`](docs/skills/bump-fsdk-version.md) |
 | CI workflows, action SHA pinning | [`docs/skills/ci-tooling.md`](docs/skills/ci-tooling.md) |
 | Merge queue, required checks, adding or renaming a gating CI job | [`docs/skills/merge-queue.md`](docs/skills/merge-queue.md) |
+| Review, SRE-test, fix, and land server PRs on a maintainer cluster | [`docs/skills/server-reviewer.md`](docs/skills/server-reviewer.md) |
 | Release signing / sysupdate trust | [`docs/skills/systemd-sysupdate-verification.md`](docs/skills/systemd-sysupdate-verification.md) |
 | Secure Boot / module / signing key inventory, rotation, CI secrets | [`docs/skills/secure-boot-keys.md`](docs/skills/secure-boot-keys.md) |
 | Node access (root / SSH) and credential sealing with TPM2 | [`docs/skills/tpm2-credential-sealing.md`](docs/skills/tpm2-credential-sealing.md) |
@@ -89,6 +91,8 @@ All local `just` targets run BuildStream inside the FSDK `bst2` container via `j
 | Homebrew in the base image | [`docs/skills/homebrew-seed.md`](docs/skills/homebrew-seed.md) |
 | Cut bloat / avoid over-engineering | [`docs/skills/avoid-over-engineering.md`](docs/skills/avoid-over-engineering.md) |
 | Add or refactor skills | [`docs/skills/skill-improvement.md`](docs/skills/skill-improvement.md) |
+| Architecture roadmap and distro comparison | [`docs/skills/architecture-roadmap.md`](docs/skills/architecture-roadmap.md), [`docs/skills/gap-analysis-distros.md`](docs/skills/gap-analysis-distros.md) |
+| Operator documentation (sysadmins) | [`docs/boot-and-install.md`](docs/boot-and-install.md), [`docs/sysexts/index.md`](docs/sysexts/index.md) |
 
 ## Documentation conventions
 

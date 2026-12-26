@@ -15,9 +15,6 @@
 package updatepending
 
 import (
-	"path/filepath"
-	"strings"
-
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
 
@@ -35,19 +32,26 @@ func Main(h *sys.Host, _ []string) int {
 	if booted == "" {
 		return 0
 	}
-	linux := filepath.Join(boot, "EFI", "Linux")
-	ukis := append(sys.Glob(linux, "bluefin-server-*+0-*.efi"), sys.Glob(linux, "bluefin-server-*+0.efi")...)
-	for _, uki := range ukis {
-		if !sys.Exists(uki) {
+	staged, rejected, rejectedBase := "", "", ""
+	for _, u := range sys.ScanUKIs(boot) {
+		if !h.VersionGT(u.Version, booted, false) {
 			continue
 		}
-		name := strings.TrimPrefix(filepath.Base(uki), "bluefin-server-")
-		version, _, _ := strings.Cut(name, "+")
-		if h.VersionGT(version, booted, false) {
-			h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
-				version, filepath.Base(uki), booted)
-			return 1
+		if u.NoTriesLeft {
+			if rejected == "" || h.VersionGT(u.Version, rejected, false) {
+				rejected = u.Version
+				rejectedBase = u.File
+			}
+		} else {
+			if staged == "" || h.VersionGT(u.Version, staged, false) {
+				staged = u.Version
+			}
 		}
+	}
+	if rejected != "" && (staged == "" || !h.VersionGT(staged, rejected, false)) {
+		h.Printf("Bluefin Server %s is installed but failed its boot tries (%s); staying on %s until a newer release replaces it\n",
+			rejected, rejectedBase, booted)
+		return 1
 	}
 	return 0
 }
@@ -62,7 +66,7 @@ func KuredFlag(h *sys.Host, _ []string) int {
 		return 0
 	}
 	if err := sys.Touch(h.Env("BLUEFIN_REBOOT_SENTINEL", RebootRequired)); err != nil {
-		h.Eprintf("bluefin-host kured-flag: %v\n", err)
+		h.Eprintf("bluefinctl kured-flag: %v\n", err)
 		return 1
 	}
 	return 0

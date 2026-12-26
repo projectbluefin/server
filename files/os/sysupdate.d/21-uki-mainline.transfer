@@ -1,0 +1,19 @@
+[Transfer]
+Features=kernel-mainline
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://github.com/projectbluefin/server/releases/latest/download/
+MatchPattern=bluefin-server_mainline-@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=bluefin-server_mainline-@v+@l-@d.efi \
+             bluefin-server_mainline-@v+@l.efi \
+             bluefin-server_mainline-@v.efi
+TriesLeft=3
+TriesDone=0
+InstancesMax=2

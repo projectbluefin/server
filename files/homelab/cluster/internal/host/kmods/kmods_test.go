@@ -116,3 +116,21 @@ func TestUsage(t *testing.T) {
 		t.Errorf("missing tree: %d %q", code, h.Err)
 	}
 }
+
+func TestNonLTSMissingExtraPrintsHint(t *testing.T) {
+	usr, basedir, env := setup(t)
+	if err := os.RemoveAll(filepath.Join(usr, "lib", "modules", kver, "extra")); err != nil {
+		t.Fatal(err)
+	}
+	h := hosttest.New(env, func(argv []string) (string, int) {
+		if argv[0] == "depmod" {
+			os.WriteFile(filepath.Join(argv[2], "lib", "modules", argv[3], "modules.dep"), []byte("a:\n"), 0o644)
+			return "", 0
+		}
+		return "", 1
+	})
+	_ = basedir
+	if code := Main(h.Host, []string{"zfs"}); code != 1 || !strings.Contains(h.Err.String(), "target the default LTS kernel") {
+		t.Errorf("exit %d err=%q", code, h.Err.String())
+	}
+}

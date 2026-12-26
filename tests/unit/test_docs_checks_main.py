@@ -25,7 +25,6 @@ BUDGET_TARGETS = [
     ("AGENTS.md", 200, 150),
     ("README.md", 200, 150),
     ("CONTRIBUTING.md", 100, 80),
-    ("docs/MVP_1_0_READINESS.md", 250, 200),
 ]
 
 
@@ -210,13 +209,21 @@ def test_main_rejects_draft_markers_in_top_level_docs(tree, capsys, relpath):
     assert "contains 'draft' marker" in capsys.readouterr().out
 
 
-def test_main_allows_draft_wording_in_the_exempt_planning_docs(tree, capsys):
-    # check_stale_flags exempts MVP_1_0_READINESS.md and
-    # DOCUMENTATION_OVERHAUL_PLAN.md from the draft rule by filename.
-    write(tree.ROOT, "docs/MVP_1_0_READINESS.md", "# Readiness\n\nStill a draft plan.\n")
+def test_main_allows_draft_wording_in_skill_improvement(tree, capsys):
+    write(tree.SKILLS_DIR, "skill-improvement.md", skill_text("skill-improvement", body="No draft marker allowed.\n"))
 
     assert run(tree) == 0
     assert "draft" not in capsys.readouterr().out
+
+
+def test_main_validates_operator_docs_and_context(tree, capsys):
+    write(tree.ROOT, "CONTEXT.md", "# Context\n\nSee [broken](missing.md).\n")
+    write(tree.DOCS_DIR, "boot-and-install.md", "# Boot\n\nTODO: finish\n")
+
+    assert run(tree) == 1
+    out = capsys.readouterr().out
+    assert "CONTEXT.md" in out
+    assert "boot-and-install.md" in out
 
 
 # --- internal links --------------------------------------------------------

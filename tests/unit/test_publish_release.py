@@ -2,7 +2,6 @@
 on main (release) and on pull requests (release-dry-run)."""
 
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -36,7 +35,9 @@ def release_files(version: str) -> list[str]:
         f"bluefin-server_{version}_{UUID_A}.usr.raw",
         f"bluefin-server_{version}_{UUID_B}.usr-verity.raw",
         f"bluefin-server-{version}.efi",
+        f"bluefin-server_mainline-{version}.efi",
         f"bluefin-server-netboot_{version}.efi",
+        f"bluefin-server-netboot-mainline_{version}.efi",
         f"bluefin-server-netboot_{version}.esp.raw",
         f"bluefin-server-installer_{version}.raw",
         f"bluefin-server_{version}.spdx.json",
@@ -54,6 +55,7 @@ def release_files(version: str) -> list[str]:
         "home-server.bu",
         "home-server-cluster.bu",
         f"nvidia-open-595_{version}.raw.zst",
+        f"nvidia-open-620_{version}.raw.zst",
         "k0s-1.36.4-k0s.0.raw.zst",
         "nvidia-container-toolkit-1.20.1.raw.zst",
         *(f"{t}.{ext}" for t in HOMELAB_TEMPLATES for ext in ("bu", "ign")),
@@ -199,6 +201,57 @@ def test_missing_artifact_kind_is_refused(release: Path, signers) -> None:
     assert "needs exactly one file matching bluefin-server_26\\.09\\.7\\.spdx\\.json, found 0" in result.stderr
 
 
+def test_missing_mainline_uki_is_refused_by_default(release: Path, signers) -> None:
+    drop = f"bluefin-server_mainline-{VERSION}.efi"
+    names = [n for n in release_files(VERSION) if n != drop]
+    (release / drop).unlink()
+    write_sums(release, names)
+    signers[0].sign(release / "SHA256SUMS")
+    result = verify(release, signers[0].keyring)
+    assert result.returncode != 0
+    assert "needs exactly one file matching bluefin-server_mainline-26\\.09\\.7\\.efi, found 0" in result.stderr
+
+
+def test_existing_mode_accepts_previous_release_without_mainline_ukis(release: Path, signers) -> None:
+    dropped = {
+        f"bluefin-server_mainline-{VERSION}.efi",
+        f"bluefin-server-netboot-mainline_{VERSION}.efi",
+    }
+    names = [n for n in release_files(VERSION) if n not in dropped]
+    for name in dropped:
+        (release / name).unlink()
+    write_sums(release, names)
+    signers[0].sign(release / "SHA256SUMS")
+    result = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert result.returncode == 0, result.stderr
+
+
+def test_existing_mode_still_enforces_integrity_and_signature(release: Path, signers) -> None:
+    # Bad signature
+    signers[1].sign(release / "SHA256SUMS")
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and "SHA256SUMS.gpg does not verify" in res.stderr
+    # Restore signature, test unsigned extra file
+    signers[0].sign(release / "SHA256SUMS")
+    extra = release / "extra.bin"
+    extra.write_text("rogue\n")
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and "not covered by SHA256SUMS: extra.bin" in res.stderr
+    extra.unlink()
+    # Bad checksum
+    raw = release / f"bluefin-server_{VERSION}.raw"
+    orig = raw.read_bytes()
+    raw.write_text("tampered\n")
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and "checksum mismatch" in res.stderr
+    raw.write_bytes(orig)
+    # Missing listed file
+    zfs = release / f"zfs_{VERSION}.raw.zst"
+    zfs.unlink()
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--existing", tmp=release.parent)
+    assert res.returncode != 0 and f"listed in SHA256SUMS but missing: zfs_{VERSION}.raw.zst" in res.stderr
+
+
 @pytest.mark.parametrize(
     "broken",
     [{"creationInfo": {}}, {"packages": [*SPDX["packages"], *SPDX["packages"]]}, {"spdxVersion": "SPDX-2.2"}],
@@ -334,6 +387,8 @@ elif cmd == ["release", "edit"]:
 elif cmd == ["release", "delete"]:
     state["releases"].pop(args[2], None)
     save()
+elif args[0] == "api" and "/compare/" in args[1]:
+    print(os.environ.get("GH_COMMITS", "[]"))
 else:
     sys.exit("fake gh: unsupported " + repr(args))
 """
@@ -354,7 +409,7 @@ def fake_gh(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("RETRY_DELAY", "0")
     monkeypatch.setenv("GITHUB_REPOSITORY", "example/server")
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
-    for knob in ("GH_LIST_FAILS", "GH_UPLOAD_FAILS", "GH_UPLOAD_CORRUPT", "GH_PUBLISH_FAILS"):
+    for knob in ("GH_LIST_FAILS", "GH_UPLOAD_FAILS", "GH_UPLOAD_CORRUPT", "GH_PUBLISH_FAILS", "GH_COMMITS"):
         monkeypatch.delenv(knob, raising=False)
     return calls
 
@@ -399,15 +454,15 @@ def test_release_notes_use_the_release_version_and_source(release: Path, tmp_pat
     assert result.returncode == 0, result.stderr
     args = gh_args()
     notes = args[args.index("--notes") + 1]
-    assert f"https://github.com/example/server/releases/download/v{VERSION}/bluefin-server-installer_{VERSION}.raw" in notes
-    assert f"sudo dd if=bluefin-server-installer_{VERSION}.raw of=/dev/<usb>" in notes
-    assert "sha256sum --check --ignore-missing SHA256SUMS" in notes
-    assert "erases the entire USB stick" in notes
-    assert "target disk is erased too" in notes
-    assert f"https://github.com/example/server/blob/{'0' * 40}/docs/skills/usb-installer.md" in notes
-    assert "```bash\n" in notes
+    assert notes.startswith("## Changelog\n")
+    assert "## Resources\n" in notes
+    assert "* **OCI**: `ghcr.io/example/bluefin-server:" + VERSION + "`" in notes
+    assert f"`bluefin-server_{VERSION}.spdx.json` SBOM ([signature verification](https://github.com/example/server/blob/{'0' * 40}/docs/skills/systemd-sysupdate-verification.md))" in notes
+    assert f"[USB installer](https://github.com/example/server/blob/{'0' * 40}/docs/skills/usb-installer.md)" in notes
+    assert "## Install from a USB stick" not in notes
+    assert "## Which asset do I need?" not in notes
+    assert "<details>" not in notes
     assert "${" not in notes
-    assert "## Image sizes" not in notes
     assert args[args.index("--notes") + 2:] == [
         str(release / name)
         for name in sorted([*release_files(VERSION), "SHA256SUMS", "SHA256SUMS.gpg"])
@@ -424,10 +479,34 @@ def test_release_notes_end_with_the_size_table(release: Path, tmp_path: Path, fa
         ["python3", str(IMAGE_SIZES), "--render", str(report)], capture_output=True, text=True, check=True
     ).stdout
     assert "| `usr_raw` | 107.0 MiB | **+7.0 MiB (+7.0%)** |" in table
-    head, sizes = notes.split("\n\n## Image sizes\n\n")
-    assert head.endswith("for other deployment options.")
-    assert sizes == f"Measured by CI; `{SIZE_REPORT}` has the exact bytes. It is information only: `SHA256SUMS` does not cover it.\n\n{table.rstrip()}"
+    assert "* **Image sizes**: /usr 107.0 MiB (+7.0 MiB (+7.0%))" in notes
+    head, details = notes.split("\n\n<details>\n", 1)
+    assert head.endswith("homelab-profile.md)")
+    assert details == (
+        "<summary>Image & sysext sizes (vs 26.09.6)</summary>\n\n"
+        f"Measured by CI; `{SIZE_REPORT}` has the exact bytes (informational, not covered by `SHA256SUMS`).\n\n"
+        f"{table.rstrip()}\n"
+        "</details>"
+    )
     assert str(report) in args[args.index("--notes") + 2:]
+
+
+def test_release_notes_include_grouped_changelog_from_previous_tag(
+    release: Path, tmp_path: Path, fake_gh: Path, gh_args, monkeypatch
+) -> None:
+    commits = [
+        {"sha": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commit": {"message": "feat(boot): add thing\n\nbody"}},
+        {"sha": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "commit": {"message": "chore(deps): bump foo (#12)"}},
+    ]
+    monkeypatch.setenv("GH_TAGS", "v26.09.6 v26.09.12")
+    monkeypatch.setenv("GH_COMMITS", json.dumps(commits))
+    result = run("release", str(release), VERSION, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    args = gh_args()
+    notes = args[args.index("--notes") + 1]
+    assert "### Features\n* [`1111111`](https://github.com/example/server/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat(boot): add thing" in notes
+    assert "### Dependencies\n* [`2222222`](https://github.com/example/server/commit/2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) chore(deps): bump foo (#12)" in notes
+    assert f"**Full Changelog**: https://github.com/example/server/compare/v26.09.6...v{VERSION}" in notes
 
 
 @pytest.mark.parametrize(
@@ -569,6 +648,10 @@ elif args[0] == "resolve":
     print(lookup(args[1]))
 elif args[:2] == ["manifest", "fetch"]:
     print(json.dumps(state["manifests"][lookup(args[2])]))
+elif args[0] == "tag":
+    state["tags"][args[2]] = lookup(args[1])
+    with open(os.environ["ORAS_STATE"], "w") as f:
+        json.dump(state, f)
 else:
     sys.exit(f"fake oras: unsupported {args}")
 '''
@@ -635,6 +718,23 @@ def test_oci_carries_the_size_report(release: Path, tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     layers = state["manifests"][state["tags"][VERSION]]["layers"]
     assert SIZE_REPORT in {layer["annotations"]["org.opencontainers.image.title"] for layer in layers}
+
+
+@pytest.mark.parametrize(("current", "moved"), [(None, True), ("26.09.6", True), ("26.09.12", False)])
+def test_tag_channel_moves_only_forward(tmp_path: Path, current: str | None, moved: bool) -> None:
+    (tmp_path / "oras").write_text(FAKE_ORAS)
+    (tmp_path / "oras").chmod(0o755)
+    versions = {"sha256:new": VERSION} | ({"sha256:old": current} if current else {})
+    tags = {VERSION: "sha256:new"} | ({"testing": "sha256:old"} if current else {})
+    manifests = {d: {"annotations": {"org.opencontainers.image.version": v}} for d, v in versions.items()}
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"tags": tags, "manifests": manifests}))
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "ORAS_STATE": str(state), "ORAS_CALLS": str(tmp_path / "calls")}
+    env.pop("GITHUB_OUTPUT", None)
+    result = subprocess.run(["bash", str(SCRIPT), "tag-channel", VERSION, OCI_REF, "testing", "--plain-http"], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(state.read_text())["tags"]["testing"] == ("sha256:new" if moved else "sha256:old")
+    assert f"moved={str(moved).lower()}" in result.stdout.splitlines()
 
 
 WORKFLOW_REF = "projectbluefin/server/.github/workflows/build.yml@refs/heads/main"
@@ -727,16 +827,233 @@ def test_the_image_stages_and_signs_every_homelab_template() -> None:
     assert listed is not None and sorted(listed[1].split()) == templates
 
 
-def test_release_notes_describe_every_published_file(release: Path, tmp_path: Path, fake_gh: Path, gh_args) -> None:
-    # The "Which asset do I need?" table is written by hand; a new sysext
-    # that ships without a row leaves users guessing what it is.
-    result = run("release", str(release), VERSION, cwd=tmp_path)
+def test_release_prerelease_never_passes_latest(release: Path, signers, tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "gh.calls"
+    gh = bin_dir / "gh"
+    gh.write_text("#!/usr/bin/env bash\necho \"$*\" >> \"$GH_CALLS\"\n")
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_CALLS": str(calls),
+        "GITHUB_SHA": "a" * 40,
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "release", str(release), VERSION, "--prerelease", "--dry-run"],
+        env=env, capture_output=True, text=True, check=False,
+    )
     assert result.returncode == 0, result.stderr
-    args = gh_args()
-    notes = args[args.index("--notes") + 1]
-    table = notes.split("## Which asset do I need?", 1)[1].split("\n\n## ", 1)[0]
-    rows = [line.split("|")[1] for line in table.splitlines() if line.startswith("| `")]
-    globs = [re.sub(r"<[^>]+>", "*", name) for row in rows for name in re.findall(r"`([^`]+)`", row)]
-    published = [*release_files(VERSION), "SHA256SUMS", "SHA256SUMS.gpg"]
-    undescribed = [name for name in published if not any(fnmatch.fnmatchcase(name, g) for g in globs)]
-    assert undescribed == []
+    assert "--prerelease --latest=false" in result.stdout
+    assert " --latest " not in result.stdout
+
+
+def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "output"
+    gh = bin_dir / "gh"
+    # v26.12.100 is 72h old (eligible), v26.12.101 is 6h old (still soaking).
+    releases = json.dumps([
+        {"tagName": "v26.12.101", "isPrerelease": True, "publishedAt": "2026-12-23T15:00:00Z"},
+        {"tagName": "v26.12.100", "isPrerelease": True, "publishedAt": "2026-12-20T21:00:00Z"},
+        {"tagName": "v26.12.90", "isPrerelease": False, "publishedAt": "2026-12-15T09:00:00Z"},
+    ])
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "issue list") echo "${FAKE_ISSUES}" ;;\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "${FAKE_RELEASES}"; fi ;;\n'
+        'esac\n'
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_REPO": "projectbluefin/server",
+        "FAKE_RELEASES": releases,
+        "FAKE_ISSUES": "[]",
+        # 2026-12-23T21:00:00Z
+        "NOW_EPOCH": "1798059600",
+        "GITHUB_OUTPUT": str(out),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    text = out.read_text()
+    assert "promote=true\n" in text
+    assert "version=26.12.100\n" in text
+    assert "previous_tag=v26.12.90\n" in text
+
+    # Open promotion-hold issue blocks promotion.
+    out.write_text("")
+    env["FAKE_ISSUES"] = json.dumps([{"title": "Hold", "labels": [{"name": "promotion-hold"}]}])
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "promote=false\n"
+
+
+def test_promote_candidate_nightly_hold_requires_workflow_author(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "gh.calls"
+    out = tmp_path / "output"
+    releases = json.dumps([
+        {"tagName": "v26.12.100", "isPrerelease": True, "publishedAt": "2026-12-20T21:00:00Z"},
+        {"tagName": "v26.12.90", "isPrerelease": False, "publishedAt": "2026-12-15T09:00:00Z"},
+    ])
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "gh $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        '  "issue list") echo "${FAKE_ISSUES}" ;;\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "${FAKE_RELEASES}"; fi ;;\n'
+        'esac\n'
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "GH_REPO": "projectbluefin/server",
+        "FAKE_RELEASES": releases,
+        "NOW_EPOCH": "1798059600",
+        "GITHUB_OUTPUT": str(out),
+    }
+
+    cases = [
+        # Genuine workflow-opened tracking issue holds promotion.
+        ({"title": "Nightly build failing", "labels": [], "author": {"login": "app/github-actions"}}, True),
+        # Any other user opening the same title cannot pause promotion.
+        ({"title": "Nightly build failing", "labels": [], "author": {"login": "someone"}}, False),
+        # Deleted/null author also does not hold promotion.
+        ({"title": "Nightly build failing", "labels": [], "author": None}, False),
+        # Triager-applied promotion-hold label still holds regardless of author.
+        ({"title": "Nightly build failing", "labels": [{"name": "promotion-hold"}], "author": {"login": "someone"}}, True),
+    ]
+    for issue, held in cases:
+        out.write_text("")
+        calls.write_text("")
+        env["FAKE_ISSUES"] = json.dumps([issue])
+        res = subprocess.run(
+            ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        assert "--json title,labels,author" in calls.read_text()
+        if held:
+            assert out.read_text() == "promote=false\n", (issue, out.read_text())
+        else:
+            assert "promote=true\n" in out.read_text(), (issue, out.read_text())
+            assert "version=26.12.100\n" in out.read_text(), (issue, out.read_text())
+
+
+def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    out = tmp_path / "output"
+    digest = "sha256:" + "1" * 64
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "gh $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "published"; fi ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    (bin_dir / "oras").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "oras $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        f'  "resolve "*) echo "{digest}" ;;\n'
+        '  "manifest fetch")\n'
+        '    if [[ "$*" == *"@sha256:"* ]]; then\n'
+        '      echo \'{"annotations":{"org.opencontainers.image.version":"26.12.100"}}\'\n'
+        '    else\n'
+        '      echo \'{"annotations":{"org.opencontainers.image.version":"26.12.90"}}\'\n'
+        '    fi ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "oras").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "GH_REPO": "projectbluefin/server",
+        "GITHUB_OUTPUT": str(out),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-stable", "26.12.100", "ghcr.io/projectbluefin/bluefin-server"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    log = calls.read_text()
+    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in log
+    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in log
+    assert "gh release edit v26.12.100 --repo projectbluefin/server --prerelease=false --latest" in log
+
+
+def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "gh $*" >> "$CALLS"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90";\n'
+        '    else echo \'[{"tagName":"v26.12.100","isPrerelease":true,"publishedAt":"2026-01-01T00:00:00Z"}]\'; fi ;;\n'
+        '  "issue list")\n'
+        '    if [[ "$*" == *"--label promotion-hold"* ]]; then\n'
+        '      if [ "${GH_SCENARIO:-hold}" = hold ]; then\n'
+        '        echo \'[{"title":"Manual hold","labels":[{"name":"promotion-hold"}],"author":{"login":"maintainer"}}]\'\n'
+        "      else\n"
+        "        echo '[]'\n"
+        "      fi\n"
+        '    elif [[ "$*" == *"--author github-actions[bot]"* ]]; then\n'
+        '      if [ "${GH_SCENARIO:-hold}" = nightly ]; then\n'
+        '        echo \'[{"title":"Nightly build failing","labels":[],"author":{"login":"app/github-actions"}}]\'\n'
+        "      else\n"
+        "        echo '[]'\n"
+        "      fi\n"
+        '    else\n'
+        "      echo '[]'\n"
+        "    fi ;;\n"
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    for scenario in ("hold", "nightly"):
+        calls.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+        env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CALLS": str(calls),
+            "GH_REPO": "projectbluefin/server",
+            "GH_SCENARIO": scenario,
+            "GITHUB_OUTPUT": str(out),
+            "NOW_EPOCH": "1767500000",
+        }
+        res = subprocess.run(
+            ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        assert out.read_text() == "promote=false\n", scenario
+        log = calls.read_text()
+        assert "--label promotion-hold" in log
+        assert "--author github-actions[bot]" in log

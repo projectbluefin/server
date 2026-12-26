@@ -1,0 +1,6 @@
+# Linux 7.3 LTS kernel pin (upstream linux-7.3.y, supported through Oct 2028).
+# Single source of truth for elements/kernel/linux-lts.bst and
+# .github/scripts/track-binaries.py.
+variables:
+  linux-lts-version: "7.3.11"
+  linux-lts-sha256: "8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e"

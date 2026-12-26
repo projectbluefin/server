@@ -3,7 +3,7 @@
 After a rollback systemd-sysupdate still reports the failed version as
 pending; bluefin-update-pending says no while that version's UKI has no tries
 left, so the kured flag and the nightly reboot do not bring the node back to
-it. It runs here, as bluefin-host's bluefin-update-pending, against a fake
+it. It runs here, as bluefinctl's bluefin-update-pending, against a fake
 systemd-sysupdate.
 """
 
@@ -29,8 +29,8 @@ def executable(path: Path, body: str) -> None:
 def test_kured_flag_and_nightly_reboot_both_use_it() -> None:
     kured = (UNITS / "systemd-sysupdate.service.d" / "20-kured.conf").read_text(encoding="utf-8")
     interlock = (UNITS / "systemd-sysupdate-reboot.service.d" / "20-interlock.conf").read_text(encoding="utf-8")
-    # `bluefin-host kured-flag` is bluefin-update-pending, then the touch.
-    assert "ExecStopPost=/usr/bin/bluefin-host kured-flag\n" in kured
+    # `bluefinctl kured-flag` is bluefin-update-pending, then the touch.
+    assert "ExecStopPost=/usr/bin/bluefinctl kured-flag\n" in kured
     assert "systemd-sysupdate pending" not in kured
     assert "ExecCondition=/usr/libexec/bluefin-update-pending\n" in interlock
 
@@ -99,7 +99,7 @@ def test_older_exhausted_uki_does_not_block_a_newer_update(tmp_path: Path, host_
 def test_kured_flag_follows_update_pending(tmp_path: Path, host_bin: Path, sysupdate_pending: bool, uki: str, flagged: bool) -> None:
     # ExecStopPost: never fails the unit when nothing is pending.
     result = pending(
-        tmp_path, host_bin, sysupdate_pending=sysupdate_pending, ukis=(uki,), argv=("bluefin-host", "kured-flag")
+        tmp_path, host_bin, sysupdate_pending=sysupdate_pending, ukis=(uki,), argv=("bluefinctl", "kured-flag")
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / "reboot-required").exists() == flagged
