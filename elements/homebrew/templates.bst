@@ -23,4 +23,4 @@ variables:
 
 config:
   install-commands:
-  - python3 compose-profile.py home/home-server.bu cluster/homelab-control-plane.bu "%{install-root}"
+  - python3 compose-profile.py home/home-server.bu cluster/homelab-control-plane.bu "%{install-root}" "%{arch}"
