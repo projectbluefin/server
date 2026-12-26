@@ -15,6 +15,13 @@ RENDERER = ROOT / "files/homebrew/compose-profile.py"
 CLUSTER_TEMPLATE = ROOT / "files/homelab/templates/homelab-control-plane.bu"
 
 
+def test_arm_profiles_skip_x86_nspawn(tmp_path: Path) -> None:
+    subprocess.run([sys.executable, RENDERER, TEMPLATE, CLUSTER_TEMPLATE, tmp_path, "aarch64"], check=True)
+    for profile in ("home-server.bu", "home-server-cluster.bu"):
+        files = yaml.safe_load((tmp_path / profile).read_text())["storage"]["files"]
+        assert not any("nspawn-org.feature.d" in entry["path"] for entry in files)
+
+
 def template_credentials(tmp_path: Path, profile: str = "home-server.bu") -> Path:
     """Render the published profile, then execute its real pre-fetch selector."""
     source = tmp_path / "profile-source"

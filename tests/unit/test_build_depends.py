@@ -157,9 +157,22 @@ def test_image_assembly_declares_sed_build_depend():
     )
 
 
-def _build_depends(element):
+def _build_depends(element, arch="x86_64"):
     data = yaml.safe_load((ELEMENTS_DIR / element).read_text(encoding="utf-8"))
-    return {d if isinstance(d, str) else d["filename"] for d in data.get("build-depends", [])}
+    deps = list(data.get("build-depends", []))
+    for condition in data.get("(?)", []):
+        if branch := condition.get(f'arch == "{arch}"'):
+            deps.extend(branch["build-depends"]["(>)"])
+    return {d if isinstance(d, str) else d["filename"] for d in deps}
+
+
+def test_arm_release_excludes_x86_payloads():
+    for element in ("oci/bluefin-server-image.bst", "oci/bluefin-server-sbom.bst"):
+        arm = _build_depends(element, "aarch64")
+        assert "oci/kubeadm-sysext.bst" in arm
+        assert "oci/nspawn-org-sysext.bst" not in arm
+        assert not any("nvidia-open-" in dep for dep in arm)
+    assert "runtimes/nspawn-org-bin.bst" not in arm
 
 
 def test_sbom_lists_every_published_sysext_and_its_payload():
