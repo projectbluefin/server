@@ -35,8 +35,13 @@ def compose(home: dict, cluster: dict) -> dict:
 
 
 if __name__ == "__main__":
-    home_source, cluster_source, destination = map(Path, sys.argv[1:])
+    home_source, cluster_source, destination = map(Path, sys.argv[1:4])
     home = render_home(yaml.safe_load(home_source.read_text()), home_source.parent)
+    if sys.argv[4:] == ["aarch64"]:
+        home["storage"]["files"] = [
+            entry for entry in home["storage"]["files"]
+            if not entry["path"].startswith("/etc/sysupdate.d/nspawn-org.feature.d/")
+        ]
     cluster = yaml.safe_load(cluster_source.read_text())
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "home-server.bu").write_text(yaml.safe_dump(home, sort_keys=False))

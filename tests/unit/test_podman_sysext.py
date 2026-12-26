@@ -1,8 +1,11 @@
 """Contract for Quadlet and rootless user units in the Podman sysext."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
+
+import yaml
 
 from _systemd import Tmpfile, tmpfiles
 
@@ -269,3 +272,163 @@ def test_podman_tmpfiles_copies_defaults_from_share_containers() -> None:
         'test -n "$(ls -A "$root/share/containers/$d")"',
     ):
         assert expected in runtime_text
+
+
+def test_podman_runtime_sets_relative_rpath_for_all_dynamic_binaries_and_libs(tmp_path: Path):
+    element = yaml.safe_load(RUNTIME_BST.read_text(encoding="utf-8"))
+    install_script = element["config"]["install-commands"][0]
+
+    fake_podman = tmp_path / "podman-stage"
+    install_root = tmp_path / "install-root"
+    bindir = fake_podman / "usr" / "bin"
+    libexecdir = fake_podman / "usr" / "libexec" / "podman"
+    libdir = fake_podman / "usr" / "lib" / "x86_64-linux-gnu"
+    datadir = fake_podman / "usr" / "share" / "containers"
+    for d in (
+        bindir,
+        libexecdir,
+        libdir,
+        datadir,
+        datadir / "registries.d",
+        datadir / "registries.conf.d",
+    ):
+        d.mkdir(parents=True)
+
+    # Stub binaries: podman/crun/conmon also verify --version runs with LD_LIBRARY_PATH unset.
+    version_stub = (
+        "#!/bin/sh\n"
+        'if [ -n "${LD_LIBRARY_PATH:-}" ]; then\n'
+        '  echo "LD_LIBRARY_PATH must be unset" >&2\n'
+        "  exit 9\n"
+        "fi\n"
+        '[ "${1:-}" = "--version" ] || exit 8\n'
+        "echo stub 1.0\n"
+    )
+    dynamic_bins = ("podman", "crun", "pasta", "passt", "fuse-overlayfs", "nft", "conmon")
+    for name in dynamic_bins:
+        p = bindir / name
+        p.write_text(version_stub, encoding="utf-8")
+        p.chmod(0o755)
+    # Static binary (catatonit) has no DT_NEEDED and must be skipped without failing set -eu.
+    catatonit = bindir / "catatonit"
+    catatonit.write_text("#!/bin/sh\n# STATIC\n", encoding="utf-8")
+    catatonit.chmod(0o755)
+
+    for name in ("netavark", "aardvark-dns", "quadlet"):
+        p = libexecdir / name
+        p.write_text("#!/bin/sh\n# DYNAMIC\n", encoding="utf-8")
+        p.chmod(0o755)
+    rootlessport = libexecdir / "rootlessport"
+    rootlessport.write_text("#!/bin/sh\n# STATIC\n", encoding="utf-8")
+    rootlessport.chmod(0o755)
+
+    # Shared libraries: regular dynamic libs (including read-only and symlinked sonames),
+    # plus glibc special files (ld-linux, libc.so.6, ASCII linker script) that must be skipped.
+    (libdir / "libgpgme.so.45.0.0").write_text("DYNAMIC_LIB\n", encoding="utf-8")
+    (libdir / "libgpgme.so.45.0.0").chmod(0o444)
+    (libdir / "libgpgme.so.45").symlink_to("libgpgme.so.45.0.0")
+    (libdir / "libassuan.so.9").write_text("DYNAMIC_LIB\n", encoding="utf-8")
+    (libdir / "libcrun.so.0").write_text("DYNAMIC_LIB\n", encoding="utf-8")
+    (libdir / "ld-linux-x86-64.so.2").write_text("DYNAMIC_LIB\n", encoding="utf-8")
+    (libdir / "ld-linux-aarch64.so.1").write_text("DYNAMIC_LIB\n", encoding="utf-8")
+    (libdir / "libc.so.6").write_text("DYNAMIC_LIB\n", encoding="utf-8")
+    (libdir / "libc.so").write_text("/* GNU ld script */\n", encoding="utf-8")
+    (libdir / "libm.so").write_text("/* GNU ld script */\n", encoding="utf-8")
+
+    (datadir / "seccomp.json").write_text("{}\n", encoding="utf-8")
+    (datadir / "policy.json").write_text("{}\n", encoding="utf-8")
+    (datadir / "registries.conf").write_text("[registries]\n", encoding="utf-8")
+    (datadir / "registries.d" / "default.yaml").write_text("default-docker:\n", encoding="utf-8")
+    (datadir / "registries.conf.d" / "000-shortnames.conf").write_text("[aliases]\n", encoding="utf-8")
+
+    # Fake patchelf records --set-rpath calls and serves --print-needed / --print-rpath.
+    tool_bin = tmp_path / "tool-bin"
+    tool_bin.mkdir()
+    rpath_state = tmp_path / "rpath-state"
+    rpath_state.mkdir()
+    rpath_log = tmp_path / "rpath.log"
+    fake_patchelf = tool_bin / "patchelf"
+    fake_patchelf.write_text(
+        f"""#!/bin/sh
+set -eu
+state="{rpath_state}"
+log="{rpath_log}"
+key() {{ printf '%s' "$1" | tr '/' '_'; }}
+case "$1" in
+  --print-needed)
+    target="$2"
+    if grep -qE 'STATIC|GNU ld script' "$target" 2>/dev/null; then
+      echo "patchelf: cannot find section '.dynamic'" >&2
+      exit 1
+    fi
+    echo "libc.so.6"
+    ;;
+  --set-rpath)
+    rpath="$2"
+    target="$3"
+    [ -w "$target" ] || {{ echo "not writable: $target" >&2; exit 1; }}
+    printf '%s\\n' "$rpath" > "$state/$(key "$target")"
+    printf '%s %s\\n' "$rpath" "$target" >> "$log"
+    ;;
+  --print-rpath)
+    target="$2"
+    cat "$state/$(key "$target")" 2>/dev/null || true
+    ;;
+  *)
+    echo "unexpected patchelf args: $*" >&2
+    exit 2
+    ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    fake_patchelf.chmod(0o755)
+
+    (tmp_path / "runtime-src").symlink_to(PODMAN_FILES)
+
+    rendered = re.sub(
+        r'(?<=["\s])/podman(?=[/%])',
+        str(fake_podman),
+        install_script,
+    )
+    rendered = (
+        rendered.replace("%{install-root}", str(install_root))
+        .replace("%{bindir}", "/usr/bin")
+        .replace("%{libexecdir}", "/usr/libexec")
+        .replace("%{libdir}", "/usr/lib/x86_64-linux-gnu")
+        .replace("%{datadir}", "/usr/share")
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{tool_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+    env["LD_LIBRARY_PATH"] = "/should/be/unset/for/smoke/check"
+    res = subprocess.run(
+        ["/bin/sh", "-c", rendered],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+
+    root = install_root / "usr" / "lib" / "bluefin" / "podman"
+    patched: dict[str, str] = {}
+    for line in rpath_log.read_text(encoding="utf-8").splitlines():
+        rpath, target = line.split(" ", 1)
+        rel = str(Path(target).relative_to(root))
+        patched[rel] = rpath
+
+    for name in ("podman", "pasta", "passt", "fuse-overlayfs", "nft"):
+        assert patched[f"bin/{name}"] == "$ORIGIN/../lib"
+    assert patched["bin/crun"] == "$ORIGIN/../lib:/usr/lib/bluefin/podman/lib"
+    assert "bin/catatonit" not in patched
+
+    for name in ("conmon", "netavark", "aardvark-dns", "quadlet"):
+        assert patched[f"libexec/podman/{name}"] == "$ORIGIN/../../lib"
+    assert "libexec/podman/rootlessport" not in patched
+
+    for name in ("libgpgme.so.45.0.0", "libgpgme.so.45", "libassuan.so.9", "libcrun.so.0"):
+        assert patched[f"lib/{name}"] == "$ORIGIN"
+    for skipped in ("ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "libc.so.6", "libc.so", "libm.so"):
+        assert f"lib/{skipped}" not in patched

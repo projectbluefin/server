@@ -1057,3 +1057,81 @@ def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -
         log = calls.read_text()
         assert "--label promotion-hold" in log
         assert "--author github-actions[bot]" in log
+
+
+@pytest.mark.parametrize("args", [
+    ["--force"],
+    ["--force", "--reason", "   "],
+    ["--force", "--reason", "ok\nforced=false"],
+])
+def test_promote_candidate_rejects_bad_reason(args: list[str]) -> None:
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", *args],
+        capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 1
+
+
+def test_promote_candidate_blocks_on_reproducibility_issue(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90";\n'
+        '    else echo \'[{"tagName":"v26.12.100","isPrerelease":true,"publishedAt":"2026-01-01T00:00:00Z"}]\'; fi ;;\n'
+        '  "issue list")\n'
+        '    if [[ "$*" == *"--author github-actions[bot]"* ]]; then\n'
+        '      echo \'[{"title":"Reproducibility check failing","labels":[],"author":{"login":"app/github-actions"}}]\'\n'
+        "    else echo '[]'; fi ;;\n"
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_REPO": "projectbluefin/server",
+        "GITHUB_OUTPUT": str(out),
+        "NOW_EPOCH": "1767500000",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "promote=false\n"
+
+
+def test_verify_parity_detects_tampered_file(tmp_path: Path) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    asset = rel / "home-server.bu"
+    asset.write_text("variant: fcos\n")
+    asset_hash = hashlib.sha256(asset.read_bytes()).hexdigest()
+    (rel / "SHA256SUMS").write_text(f"{asset_hash}  home-server.bu\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+    layers = [
+        {"digest": f"sha256:{asset_hash}", "annotations": {"org.opencontainers.image.title": "home-server.bu"}},
+        {"digest": f"sha256:{hashlib.sha256((rel / 'SHA256SUMS').read_bytes()).hexdigest()}", "annotations": {"org.opencontainers.image.title": "SHA256SUMS"}},
+        {"digest": f"sha256:{hashlib.sha256((rel / 'SHA256SUMS.gpg').read_bytes()).hexdigest()}", "annotations": {"org.opencontainers.image.title": "SHA256SUMS.gpg"}},
+    ]
+    manifest = {"annotations": {"org.opencontainers.image.version": VERSION}, "layers": layers}
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "oras").write_text(FAKE_ORAS)
+    (bin_dir / "oras").chmod(0o755)
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"tags": {VERSION: "sha256:m"}, "manifests": {"sha256:m": manifest}}))
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "ORAS_STATE": str(state), "ORAS_CALLS": str(tmp_path / "calls")}
+    env.pop("GITHUB_OUTPUT", None)
+
+    ok = subprocess.run(["bash", str(SCRIPT), "verify-parity", str(rel), VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    assert "parity verified:" in ok.stdout
+
+    asset.write_text("variant: tampered\n")
+    bad = subprocess.run(["bash", str(SCRIPT), "verify-parity", str(rel), VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
+    assert bad.returncode != 0
+    assert "do not match SHA256SUMS" in bad.stderr

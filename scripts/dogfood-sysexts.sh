@@ -120,6 +120,25 @@ q_out="\$(QUADLET_UNIT_DIRS="\${qdir}" /usr/lib/systemd/user-generators/podman-u
 q_exec="\$(printf '%s\n' "\${q_out}" | grep -c '^ExecStart=/usr/lib/bluefin/podman/podman ' || true)"
 rm -rf "\${qdir}"
 pm_rootful="\$(test -e /run/podman/podman.sock && echo present || echo absent)"
+pm_bin_ver="\$(su -s /bin/bash - bluefin -c 'unset LD_LIBRARY_PATH; /usr/lib/bluefin/podman/bin/podman --version' 2>/dev/null | head -n1)"
+crun_bin_ver="\$(su -s /bin/bash - bluefin -c 'unset LD_LIBRARY_PATH; /usr/lib/bluefin/podman/bin/crun --version' 2>/dev/null | head -n1)"
+pm_pause=fail
+pm_pause_pid=""
+pm_ps_err=""
+if su -s /bin/bash bluefin -c 'HOME=/var/home/bluefin XDG_RUNTIME_DIR=/run/user/1000 /usr/lib/bluefin/podman/podman unshare true' >/dev/null 2>&1; then
+    sleep 1
+    pm_pause_pid="\$(cat /run/user/1000/libpod/tmp/pause.pid 2>/dev/null || true)"
+    if [ -n "\${pm_pause_pid}" ] && kill -0 "\${pm_pause_pid}" 2>/dev/null; then
+        if pm_ps_err="\$(su -s /bin/bash bluefin -c 'HOME=/var/home/bluefin XDG_RUNTIME_DIR=/run/user/1000 /usr/lib/bluefin/podman/podman ps >/dev/null' 2>&1)"; then
+            case "\${pm_ps_err}" in
+                *"not a pause process"*) ;;
+                *) pm_pause=ok ;;
+            esac
+        fi
+    fi
+fi
+[ "\${pm_pause}" = ok ] || echo "PROBE-LOG podman-pause: pid=\${pm_pause_pid:-missing} err=\${pm_ps_err:-none}"
+echo "PROBE podman-rpath=bin:\${pm_bin_ver:+ok} crun:\${crun_bin_ver:+ok} pause:\${pm_pause}"
 curl -sSf "http://10.0.2.2:\${port}/empty-rootfs.tar" -o /tmp/empty-rootfs.tar
 chmod 644 /tmp/empty-rootfs.tar
 pm_run=fail
@@ -202,6 +221,7 @@ check 'PROBE sysexts-merged=fetch:1 count:5/5'
 check 'PROBE vpn-presets=tailscale:disabled netbird:disabled'
 check 'PROBE oci-prepare=rc:0 subuid:[1-9][0-9]* subgid:[1-9][0-9]* linger:yes user:active'
 check 'PROBE podman=ver:ok sock:active rootless:true quadlet:[1-9][0-9]* rootful:absent run:ok'
+check 'PROBE podman-rpath=bin:ok crun:ok pause:ok'
 check 'PROBE docker=ver:ok active:active server:ok rootful:absent run:ok'
 check 'PROBE nspawn=ok help:ok'
 check 'PROBE tailscale=ver:ok active:active state:(NeedsLogin|NoState)'

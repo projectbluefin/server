@@ -25,6 +25,9 @@ def staged_into_release_set() -> set[str]:
     """Dependencies the image element stages at a location: its payload."""
     element = yaml.safe_load(IMAGE.read_text())
     deps = element.get("build-depends", []) + element.get("depends", [])
+    for condition in element["(?)"]:
+        if branch := condition.get('arch == "x86_64"'):
+            deps.extend(branch["build-depends"]["(>)"])
     return {d["filename"] for d in deps if isinstance(d, dict) and "location" in d.get("config", {})}
 
 

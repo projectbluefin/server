@@ -43,10 +43,6 @@ build-depends:
 - homelab/bluefin-cluster.bst
 - oci/zfs-sysext.bst
 - zfs/openzfs.bst
-- oci/nvidia-open-595-sysext.bst
-- nvidia/nvidia-open-595.bst
-- oci/nvidia-open-620-sysext.bst
-- nvidia/nvidia-open-620.bst
 - oci/nvidia-container-toolkit-sysext.bst
 - nvidia/nvidia-container-toolkit.bst
 - homebrew/seed.bst
@@ -54,12 +50,21 @@ build-depends:
 - runtimes/podman-runtime.bst
 - runtimes/docker-sysext.bst
 - runtimes/docker-bin.bst
-- oci/nspawn-org-sysext.bst
-- runtimes/nspawn-org-bin.bst
 - oci/tailscale-sysext.bst
 - runtimes/tailscale-bin.bst
 - oci/netbird-sysext.bst
 - runtimes/netbird-bin.bst
+
+(?):
+- arch == "x86_64":
+    build-depends:
+      (>):
+      - oci/nvidia-open-595-sysext.bst
+      - nvidia/nvidia-open-595.bst
+      - oci/nvidia-open-620-sysext.bst
+      - nvidia/nvidia-open-620.bst
+      - oci/nspawn-org-sysext.bst
+      - runtimes/nspawn-org-bin.bst
 
 config:
   path: /bluefin-server.spdx.json

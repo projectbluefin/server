@@ -42,12 +42,43 @@ config:
     # exactly the same pinned FSDK; no foreign loader or shared /usr libs merge.
     find "/podman%{libdir}" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' \
       -exec cp -L -t "$root/lib" {} +
-    # OCI runtimes must work without the wrapper's loader environment.
-    # Give crun and its private library independent, relative loader paths.
-    patchelf --set-rpath '$ORIGIN/../lib' "$root/bin/crun"
-    for library in "$root"/lib/libcrun.so*; do
-      patchelf --set-rpath '$ORIGIN' "$library"
+    # Private binaries and libraries must work without the wrapper's loader
+    # environment (e.g. rootless pause.pid re-exec after clearenv(), conmon
+    # --exit-command /proc/self/exe, and OCI runtime helpers).
+    for bin in "$root"/bin/*; do
+      [ -f "$bin" ] || continue
+      if [ -n "$(patchelf --print-needed "$bin" 2>/dev/null || true)" ]; then
+        patchelf --set-rpath '$ORIGIN/../lib' "$bin"
+      fi
     done
+    # crun self-clones into memfd:crun_cloned (CVE-2019-5736), invalidating
+    # $ORIGIN on re-exec; fall back to the fixed sysext library directory.
+    patchelf --set-rpath '$ORIGIN/../lib:/usr/lib/bluefin/podman/lib' "$root/bin/crun"
+    for bin in "$root"/libexec/podman/*; do
+      [ -f "$bin" ] || continue
+      if [ -n "$(patchelf --print-needed "$bin" 2>/dev/null || true)" ]; then
+        patchelf --set-rpath '$ORIGIN/../../lib' "$bin"
+      fi
+    done
+    for library in "$root"/lib/*.so*; do
+      [ -f "$library" ] || continue
+      case "${library##*/}" in
+        ld-linux*|libc.so*) continue ;;
+      esac
+      if [ -n "$(patchelf --print-needed "$library" 2>/dev/null || true)" ]; then
+        chmod u+w "$library"
+        patchelf --set-rpath '$ORIGIN' "$library"
+      fi
+    done
+    # Verify key binaries carry relative RPATHs and load private libraries
+    # without LD_LIBRARY_PATH (crun self-clones into memfd:crun_cloned, so its
+    # LD_LIBRARY_PATH-unset execution via /usr/lib/bluefin/podman/lib is
+    # verified on the booted OS in scripts/dogfood-sysexts.sh).
+    test "$(patchelf --print-rpath "$root/bin/podman")" = '$ORIGIN/../lib'
+    test "$(patchelf --print-rpath "$root/bin/crun")" = '$ORIGIN/../lib:/usr/lib/bluefin/podman/lib'
+    test "$(patchelf --print-rpath "$root/libexec/podman/conmon")" = '$ORIGIN/../../lib'
+    (unset LD_LIBRARY_PATH; "$root/bin/podman" --version >/dev/null)
+    (unset LD_LIBRARY_PATH; "$root/libexec/podman/conmon" --version >/dev/null)
     cp -a "/podman%{datadir}/containers/." "$root/share/containers/"
     # FSDK's containers-common installs default policy and registry configs under
     # share/containers (leaving /etc/containers with empty skeleton directories).

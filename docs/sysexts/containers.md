@@ -19,7 +19,7 @@ Verify the wrapper binary:
 /usr/lib/bluefin/podman/podman --version
 ```
 
-Invoke `/usr/lib/bluefin/podman/podman` (the wrapper sets library paths) rather than `/usr/lib/bluefin/podman/bin/podman`.
+Invoke `/usr/lib/bluefin/podman/podman` (the wrapper applies Bluefin's engine and storage configuration) rather than `/usr/lib/bluefin/podman/bin/podman`.
 
 ## Docker
 
