@@ -28,9 +28,16 @@ def test_permissions_are_least_privilege_and_secrets_scoped() -> None:
     assert JOBS["post-release"]["environment"] == "release"
     assert JOBS["post-release"]["permissions"] == {"contents": "read"}
     assert JOBS["verify-provenance"]["permissions"] == {"contents": "read", "packages": "read"}
-    assert JOBS["promote"]["permissions"] == {"contents": "write", "packages": "write"}
+    assert JOBS["promote"]["environment"] == "release"
+    assert JOBS["promote"]["permissions"] == {
+        "contents": "write",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+        "artifact-metadata": "write",
+    }
     assert JOBS["status"]["permissions"] == {"issues": "write"}
-    for name in ("select", "e2e", "e2e-upgrade"):
+    for name in ("select", "e2e", "e2e-upgrade", "e2e-upgrade-sysexts"):
         assert "permissions" not in JOBS[name], name
 
 
@@ -54,6 +61,7 @@ def test_dispatch_inputs_pass_through_env_only() -> None:
     assert step["env"]["REQUESTED"] == "${{ inputs.release }}"
     assert step["env"]["SOAK_HOURS"] == "${{ inputs.soak_hours || '48' }}"
     assert step["env"]["FORCE"] == "${{ inputs.force && 'true' || 'false' }}"
+    assert step["env"]["REASON"] == "${{ inputs.reason }}"
 
 
 def test_provenance_verification_pins_workflow_and_main_ref() -> None:
@@ -66,7 +74,7 @@ def test_provenance_verification_pins_workflow_and_main_ref() -> None:
 
 def test_promote_gates_on_provenance_e2e_and_upgrade() -> None:
     promote = JOBS["promote"]
-    assert promote["needs"] == ["select", "verify-provenance", "e2e", "e2e-upgrade"]
+    assert promote["needs"] == ["select", "verify-provenance", "e2e", "e2e-upgrade", "e2e-upgrade-sysexts"]
     cond = promote["if"]
     for part in (
         "!cancelled()",
@@ -74,5 +82,24 @@ def test_promote_gates_on_provenance_e2e_and_upgrade() -> None:
         "needs.verify-provenance.result == 'success'",
         "needs.e2e.result == 'success'",
         "needs.e2e-upgrade.result == 'success'",
+        "needs.e2e-upgrade-sysexts.result == 'success'",
     ):
         assert part in cond
+
+
+def test_sysext_upgrade_checks_out_main_and_live_check_gates_on_latest() -> None:
+    checkout = next(s for s in JOBS["e2e-upgrade-sysexts"]["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "main"
+    live = next(s for s in JOBS["promote"]["steps"] if s.get("name") == "Post-promotion live verification")
+    assert live["if"] == "${{ steps.promote.outputs.latest == '--latest' }}"
+    assert 'grep -qF "bluefin-server_${VERSION}." "${tmp}/SHA256SUMS"' in live["run"]
+
+
+def test_dogfood_upgrade_probes_do_not_emit_premature_failed_sentinel() -> None:
+    # dogfood-diskless.sh stops QEMU as soon as 'PROBE failed=' appears on ttyS1,
+    # so DOGFOOD_EXTRA_PROBE snippets must let the harness emit it at the end.
+    script = (ROOT / "scripts" / "dogfood-upgrade.sh").read_text(encoding="utf-8")
+    for marker in ('cat > "${state}/verify.probe"', 'cat > "${state}/rollback-verify.probe"'):
+        start = script.index(marker)
+        end = script.index("\nEOF", start)
+        assert "PROBE failed=" not in script[start:end], marker
