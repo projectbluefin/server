@@ -59,6 +59,8 @@ rc=0
 wait "${a_pid}" || rc=1
 wait "${b_pid}" || rc=1
 for g in a b; do grep -aoE 'PROBE (identity|prompt|peer|failed)=.*' "${state}/${g}.log" | sed "s/^/${g}: /" || true; done
+# A guest's own failure message is only in its log: repeat it in the job log.
+for g in a b; do grep -a -A3 -E '^(FAIL|ERROR):' "${state}/${g}.log" | sed "s/^/${g}: /" >&2 || true; done
 
 check() { grep -aqE "$2" "${state}/$1.log" || { echo "FAIL: $1: no match for: $2" >&2; rc=1; }; }
 check a "PROBE identity=ok hostname=${a_name} static=${a_name} "
