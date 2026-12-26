@@ -1,7 +1,7 @@
 """Contracts of the lightweight CI workflows and the Renovate pins they use.
 
-- unit-tests, docs-checks and lint-actions report on every pull request,
-  merge group and push to main, so each can be a required check.
+- checks.yml reports on every pull request, merge group and push to main, so
+  each of its jobs can be a required check.
 - The unit workflow runs the tests of every Go module in the repository; the
   image build runs them too, and a failure found only there fails a release.
 - pip installs come from the exactly pinned .github/requirements-ci.txt.
@@ -46,7 +46,7 @@ def all_workflows() -> list[Path]:
     return sorted(WORKFLOWS.glob("*.y*ml"))
 
 
-@pytest.mark.parametrize("name", ["unit-tests.yml", "docs-checks.yml", "lint-actions.yml"])
+@pytest.mark.parametrize("name", ["checks.yml"])
 def test_check_workflows_run_on_every_pull_request_and_main_push(name: str) -> None:
     wf = workflow(name)
     on = triggers(wf)
@@ -70,7 +70,7 @@ def go_modules() -> list[str]:
 def test_unit_workflow_tests_every_go_module() -> None:
     modules = go_modules()
     assert modules, "no go.mod found; drop the go job or fix the search"
-    job = workflow("unit-tests.yml")["jobs"]["go"]
+    job = workflow("checks.yml")["jobs"]["go"]
     assert sorted(job["strategy"]["matrix"]["module"]) == modules
     assert job["defaults"]["run"]["working-directory"] == "${{ matrix.module }}"
 
@@ -313,7 +313,7 @@ def test_renovate_tracks_the_ci_requirements() -> None:
 
 
 def test_linters_run_from_images_pinned_by_digest() -> None:
-    steps = [s for job in workflow("lint-actions.yml")["jobs"].values() for s in job["steps"]]
+    steps = [s for job in workflow("checks.yml")["jobs"].values() for s in job["steps"]]
     images = [s["uses"] for s in steps if s.get("uses", "").startswith("docker://")]
     assert {re.sub(r"[:@].*", "", i.rsplit("/", 1)[-1]) for i in images} == {"actionlint", "zizmor"}
     for image in images:

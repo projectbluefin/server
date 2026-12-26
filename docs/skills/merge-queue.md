@@ -10,8 +10,8 @@ metadata:
 
 ## When to Use
 
-- Adding, renaming or removing a job (or a matrix value) in `build.yml`,
-  `unit-tests.yml`, `docs-checks.yml` or `lint-actions.yml`.
+- Adding, renaming or removing a job (or a matrix value) in `build.yml` or
+  `checks.yml`.
 - Changing `.github/rulesets/main-merge-queue.json`.
 - A merge group waits for checks that never start.
 

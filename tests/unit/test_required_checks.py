@@ -84,7 +84,7 @@ def test_ruleset_applies_to_the_default_branch() -> None:
 
 def test_gating_workflows_run_on_every_pull_request_and_merge_group() -> None:
     workflows = gating_workflows()
-    assert {"build.yml", "unit-tests.yml", "docs-checks.yml", "lint-actions.yml"} <= set(workflows)
+    assert {"build.yml", "checks.yml"} <= set(workflows)
     for name, wf in workflows.items():
         on = triggers(wf)
         assert "pull_request" in on, name

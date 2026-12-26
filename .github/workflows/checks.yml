@@ -1,7 +1,12 @@
-name: Unit tests
+name: Checks
 
-# No `paths:` filter: a path-filtered workflow never reports on pull requests
-# it skips, so it cannot be a required check. Both jobs take minutes.
+# Consolidated PR and merge-queue gates (unit tests, Go tests, docs checks,
+# actionlint, and zizmor). No `paths:` filter: a path-filtered workflow never
+# reports on pull requests it skips, so none of its jobs could be required.
+#
+# actionlint (workflow syntax, expressions, shellcheck on `run:` scripts) and
+# zizmor (security audits) run from container images pinned by digest;
+# Renovate's github-actions manager bumps the docker:// references.
 on:
   pull_request:
   push:
@@ -125,3 +130,55 @@ jobs:
           set -euo pipefail
           go test -run=^$ -fuzz=FuzzParse -fuzztime=5s ./internal/conf
           go test -run=^$ -fuzz=FuzzPullURL -fuzztime=5s ./internal/host/bootorigin
+
+  docs:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+
+      - name: Install dependencies
+        run: pip install -r .github/requirements-ci.txt
+
+      - name: Run docs checks
+        run: python .github/scripts/docs-checks.py
+
+  actionlint:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads .github/actionlint.yaml (runner labels newer than its list).
+      - name: actionlint
+        uses: docker://docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color
+
+  zizmor:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The read-only token enables the online audits (impostor commits,
+      # known-vulnerable actions, ref/version mismatches).
+      - name: zizmor
+        uses: docker://ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          args: --format=github .
