@@ -323,6 +323,47 @@ def test_wait_disk_question_needs_a_new_question_after_an_empty_answer(tmp_path:
     assert "the monitor never asked" in off_prompt.stderr
 
 
+def test_first_boot_types_a_second_empty_password_at_the_new_question() -> None:
+    body = function("console_first_boot")
+    steps = ["type_keys \"${name}\" $'\\n'", "wait_screen \"${name}\" 'not accepted here' 60",
+             "wait_prompt \"${name}\" 'new root password( [^a]|:|$)' 60",
+             "type_keys \"${name}\" $'\\n'", 'wait_second_refusal "${name}"',
+             "wait_prompt \"${name}\" 'new root password( [^a]|:|$)' 60",
+             'type_keys "${name}" "${pw}a"$\'\\n\'']
+    pos = 0
+    for step in steps:
+        found_at = body.find(step, pos)
+        assert found_at >= 0, f"missing or out-of-order step: {step}"
+        pos = found_at + len(step)
+
+
+def test_wait_second_refusal_needs_both_refusals_in_one_snapshot(tmp_path: Path) -> None:
+    question = "Please enter the new root password (empty to skip):"
+    refused = [question, "No password entered, skipping.", "",
+               "Root needs a password to log in at this console. An empty answer",
+               "would lock root for good, so it is not accepted here.", ""]
+
+    def wait(*snapshots: list[str]) -> subprocess.CompletedProcess:
+        (tmp_path / "t.screen.log").write_text("".join(
+            f"=== screen {n} rows 50 cols 160 x 0 cursor {len(lines) - 1}\n" + "\n".join(lines) + "\n"
+            for n, lines in enumerate(snapshots)))
+        script = (
+            'set -euo pipefail\nstate="$1"\nsleep 60 & qemu_pid=$!\n'
+            "trap 'kill \"${qemu_pid}\" 2>/dev/null || true' EXIT\n"
+            'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+            + function("last_screen") + function("wait_second_refusal") + "wait_second_refusal t 2\n"
+        )
+        return subprocess.run(["bash", "-c", script, "wait", str(tmp_path)],
+                              capture_output=True, text=True, timeout=30)
+
+    # The log repeats the first refusal in every later snapshot.
+    once = wait([*refused, question], [*refused, question, "No password entered, skipping."])
+    assert once.returncode != 0
+    assert "the second empty root password was not refused" in once.stderr
+    twice = wait([*refused, question], [*refused, *refused, question])
+    assert twice.returncode == 0, twice.stderr
+
+
 def test_first_boot_types_two_different_passwords_before_the_real_one() -> None:
     body = function("console_first_boot")
     before_login = body[:body.index("login-screen.log")]
