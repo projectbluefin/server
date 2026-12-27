@@ -17,14 +17,16 @@ Operator documentation (complete 14-sysext matrix, `updatectl` workflow, and tro
 - Adding or modifying a `systemd-sysext` element under `elements/oci/` or `elements/runtimes/`.
 - Debugging `bluefin-sysext-modules`, `bluefin-sysext-fetch.service`, or `bluefin-sysext-activate.service`.
 
-## Shipped Extensions (14)
+## Shipped Extensions (15)
 
-- **Image-locked (12)** (`ID=bluefin-server`, `VERSION_ID=<image-version>`, `extension-release.<name>_<ver>`):
-  `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
+Both `x86_64` and `aarch64` ship all 15 extensions:
+
+- **Image-locked (13)** (`ID=bluefin-server`, `VERSION_ID=<image-version>`, `extension-release.<name>_<ver>`):
+  `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `nvidia-open-620`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
 - **Independent (2)** (`ID=_any`, unversioned `extension-release.<name>`):
   `k0s`, `nvidia-container-toolkit`.
 
-All 14 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-server-image.bst`. Ten are bundled on the USB installer ESP (`bluefin/extensions/`); `k0s`, `zfs`, `nvidia-open-595`, and `nvidia-container-toolkit` are not.
+All 15 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-server-image.bst`. Ten are bundled on the USB installer ESP (`bluefin/extensions/`); `k0s`, `zfs`, `nvidia-open-595`, `nvidia-open-620`, and `nvidia-container-toolkit` are not.
 
 ## Delivery and Activation
 

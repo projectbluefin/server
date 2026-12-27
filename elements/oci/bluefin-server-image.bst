@@ -38,11 +38,10 @@ description: |
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
     nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst
                                            opt-in sysexts locked to this image version
-                                           (NVIDIA drivers: x86_64 only)
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
                                            opt-in rootless host engine sysexts
     nspawn-org_<ver>.raw.zst, tailscale_<ver>.raw.zst, netbird_<ver>.raw.zst
-                                           opt-in CLI/VPN sysexts (nspawn.org: x86_64 only)
+                                           opt-in CLI/VPN sysexts
     home-server.bu, home-server-cluster.bu  Home installer profiles; the cluster
                                            variant reuses the Homelab defaults
     k0s-<k0s-ver>.raw.zst                  opt-in k0s sysext (own version axis)
@@ -107,6 +106,15 @@ build-depends:
 - filename: oci/nvidia-container-toolkit-sysext.bst
   config:
     location: /sysext/nvidia-container-toolkit
+- filename: oci/nvidia-open-595-sysext.bst
+  config:
+    location: /sysext/nvidia-open-595
+- filename: oci/nvidia-open-620-sysext.bst
+  config:
+    location: /sysext/nvidia-open-620
+- filename: oci/nspawn-org-sysext.bst
+  config:
+    location: /sysext/nspawn-org
 - filename: oci/bluefin-server-sbom.bst
   config:
     location: /sbom
@@ -160,19 +168,6 @@ variables:
 # an installed disk's EFI/BOOT regardless, so the installed-disk shim layout
 # is a follow-up (docs/skills/ddi-installer.md, "Shim path").
 (?):
-# These upstream binaries are pinned only for x86_64.
-- arch == "x86_64":
-    build-depends:
-      (>):
-      - filename: oci/nvidia-open-595-sysext.bst
-        config:
-          location: /sysext/nvidia-open-595
-      - filename: oci/nvidia-open-620-sysext.bst
-        config:
-          location: /sysext/nvidia-open-620
-      - filename: oci/nspawn-org-sysext.bst
-        config:
-          location: /sysext/nspawn-org
 - shim:
     variables:
       shim-esp: "true"
@@ -294,10 +289,8 @@ config:
       /sysext/podman/podman_%{image-version}.raw.zst \
       /sysext/docker/docker_%{image-version}.raw.zst \
       /sysext/tailscale/tailscale_%{image-version}.raw.zst \
-      /sysext/netbird/netbird_%{image-version}.raw.zst
-    if [ "%{arch}" = x86_64 ]; then
-      install -m644 -t "${extensions}" /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst
-    fi
+      /sysext/netbird/netbird_%{image-version}.raw.zst \
+      /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst
     (cd "${extensions}" && sha256sum --binary *.raw.zst > SHA256SUMS)
     # FAT metadata/slack plus room for both installed UKIs and updates.
     payload="$(du -sb "${extensions}")"
@@ -337,12 +330,10 @@ config:
        /sysext/homelab/homelab_%{image-version}.raw.zst \
        /sysext/argo-workflows/argo-workflows_%{image-version}.raw.zst \
        /sysext/mcp/mcp_%{image-version}.raw.zst \
-       /sysext/nvidia-container-toolkit/nvidia-container-toolkit-*.raw.zst "%{install-root}/"
-    if [ "%{arch}" = x86_64 ]; then
-      cp /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst \
-         /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
-         /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst "%{install-root}/"
-    fi
+       /sysext/nvidia-container-toolkit/nvidia-container-toolkit-*.raw.zst \
+       /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst \
+       /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
+       /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst "%{install-root}/"
     install -m644 -t "%{install-root}" /homelab-templates/*.bu /homelab-templates/*.ign
     cp /sysext/podman/podman_%{image-version}.raw.zst \
        /sysext/docker/docker_%{image-version}.raw.zst \

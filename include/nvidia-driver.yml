@@ -86,7 +86,6 @@ variables:
       exit 1
     fi
     make -C payload/kernel-open -j%{max-jobs} \
-      TARGET_ARCH=%{arch} \
       SYSSRC="${ksrc}" SYSOUT="${ksrc}" KERNEL_UNAME="${kver}" \
       NV_KERNEL_MODULES="%{nvidia-modules}" modules
 
@@ -98,7 +97,6 @@ variables:
 
     # Unsigned and uncompressed; <flavour>-signed.bst signs and compresses.
     make -C payload/kernel-open -j1 \
-      TARGET_ARCH=%{arch} \
       SYSSRC="${ksrc}" SYSOUT="${ksrc}" KERNEL_UNAME="${kver}" \
       NV_KERNEL_MODULES="%{nvidia-modules}" \
       INSTALL_MOD_PATH="${root}%{prefix}" INSTALL_MOD_DIR=extra/nvidia \

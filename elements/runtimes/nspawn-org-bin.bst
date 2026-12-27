@@ -19,6 +19,15 @@ sources:
   base-dir: "nspawn-%{nspawn-org-version}"
   directory: nspawn-dist
 
+(?):
+- arch == "aarch64":
+    sources:
+    - kind: tar
+      url: github:nspawn/nspawn/releases/download/%{nspawn-org-version}/nspawn-%{nspawn-org-version}-aarch64-linux.tar.gz
+      ref: "%{nspawn-org-arm64-sha256}"
+      base-dir: "nspawn-%{nspawn-org-version}"
+      directory: nspawn-dist
+
 config:
   install-commands:
   - |

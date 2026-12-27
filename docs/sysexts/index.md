@@ -4,9 +4,7 @@ Bluefin Server ships a minimal, read-only `/usr`. Optional runtimes, kernel modu
 
 ## Available Extensions
 
-On x86_64, Bluefin Server ships 13 **image-locked** extensions (pinned to `VERSION_ID=<image-version>`, updated and rolled back with `host`) and 2 **independent** extensions (`ID=_any`, updated on their own release axis).
-
-On ARM64 (`aarch64`), Bluefin Server ships 10 image-locked extensions and the same 2 independent extensions. The NVIDIA 620 and 595 drivers and nspawn.org are available only on x86_64.
+Both `x86_64` and `aarch64` ship all 13 **image-locked** extensions (pinned to `VERSION_ID=<image-version>`, updated and rolled back with `host`) and 2 **independent** extensions (`ID=_any`, updated on their own release axis).
 
 | Extension | Feature / Component | Version Axis | USB ESP | Purpose |
 |---|---|---|---|---|
