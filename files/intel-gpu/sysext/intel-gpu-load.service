@@ -1,0 +1,13 @@
+[Unit]
+Description=Load Intel GPU and NPU kernel modules
+After=systemd-sysext.service systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The sysext ships no module index; the base image's helper indexes the merged
+# module tree under /run and loads xe and intel_vpu from it.
+ExecStart=/usr/libexec/bluefin-sysext-modules xe intel_vpu
+
+[Install]
+WantedBy=multi-user.target

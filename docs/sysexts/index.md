@@ -4,13 +4,18 @@ Bluefin Server ships a minimal, read-only `/usr`. Optional runtimes, kernel modu
 
 ## Available Extensions
 
-Both `x86_64` and `aarch64` ship all 13 **image-locked** extensions (pinned to `VERSION_ID=<image-version>`, updated and rolled back with `host`) and 2 **independent** extensions (`ID=_any`, updated on their own release axis).
+On x86_64, Bluefin Server ships 16 **image-locked** extensions (pinned to `VERSION_ID=<image-version>`, updated and rolled back with `host`) and 2 **independent** extensions (`ID=_any`, updated on their own release axis).
+
+On ARM64 (`aarch64`), Bluefin Server ships 14 image-locked extensions and the same 2 independent extensions (`amd-gpu` and `intel-gpu` are x86_64 only).
 
 | Extension | Feature / Component | Version Axis | USB ESP | Purpose |
 |---|---|---|---|---|
 | [OpenZFS](zfs.md) | `zfs` | Image-locked | No | ZFS kernel modules and `zpool`/`zfs` tools. |
 | [NVIDIA Driver (620)](nvidia.md) | `nvidia-open-620` | Image-locked | No | NVIDIA 620 open kernel modules (Turing+, recommended), `nvidia-smi`. |
 | [NVIDIA Driver (595)](nvidia.md) | `nvidia-open-595` | Image-locked | No | NVIDIA 595 open kernel modules (Turing+), `nvidia-smi`. |
+| [AMD GPU](amd-gpu.md) | `amd-gpu` | Image-locked | No | AMD `amdgpu` + `amdxdna` modules, firmware, and `amd-smi`. |
+| [Intel GPU](intel-gpu.md) | `intel-gpu` | Image-locked | No | Intel `xe` + `intel_vpu` modules and `i915`/`xe`/`vpu` firmware. |
+| [Server NIC Firmware](firmware-server-nic.md) | `firmware-server-nic` | Image-locked | No | Curated server NIC and AMD SEV firmware with safe unbound rebind. |
 | [NVIDIA Container Toolkit](nvidia.md#nvidia-container-toolkit-cdi) | `component:nvidia-container-toolkit` | Independent | No | CDI specs and containerd `nvidia` runtime. |
 | [kubeadm](kubeadm.md) | `kubeadm` | Image-locked | Yes | `kubelet`, `kubeadm`, `containerd`, `runc`, CNI. |
 | [k0s](k0s.md) | `component:k0s` | Independent | No | Single-binary Kubernetes controller or worker. |
@@ -74,7 +79,7 @@ See [k0s](k0s.md) and [NVIDIA](nvidia.md) for activation services.
 
 ## Kernel-Module Sysexts
 
-`zfs` and `nvidia-open-*` ship signed kernel modules **without** `modules.*` indexes (an index inside an extension would shadow the base image's index). Their boot units load modules through `/usr/libexec/bluefin-sysext-modules`, which builds a combined index under `/run/bluefin/kmods`.
+`zfs`, `nvidia-open-*`, `amd-gpu`, and `intel-gpu` ship signed kernel modules **without** `modules.*` indexes (an index inside an extension would shadow the base image's index). Their boot units load modules through `/usr/libexec/bluefin-sysext-modules`, which builds a combined index under `/run/bluefin/kmods`.
 
 A bare `modprobe zfs` or `modprobe nvidia` reads only the base index and may fail with "module not found". Use `sudo`:
 

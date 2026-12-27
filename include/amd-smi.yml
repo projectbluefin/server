@@ -1,0 +1,5 @@
+variables:
+  amd-smi-version: "7.2.4"
+  amd-smi-sha256: "1075067f450860313445edc97026ba430c33e93c18a9c1b1440d71a1f210d1cb"
+  libdrm-amdgpu-version: "2.4.134"
+  libdrm-amdgpu-sha256: "ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95"

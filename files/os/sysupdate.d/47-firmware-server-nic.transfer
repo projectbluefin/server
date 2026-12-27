@@ -1,0 +1,15 @@
+[Transfer]
+Features=firmware-server-nic
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://github.com/projectbluefin/server/releases/latest/download/
+MatchPattern=firmware-server-nic_@v.raw.zst
+
+[Target]
+Type=regular-file
+Path=/var/lib/extensions
+MatchPattern=firmware-server-nic_@v.raw
+Mode=0444
+InstancesMax=2

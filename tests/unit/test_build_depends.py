@@ -169,14 +169,15 @@ def _build_depends(element, arch="x86_64"):
 def test_arm_release_has_full_sysext_parity():
     for element in ("oci/bluefin-server-image.bst", "oci/bluefin-server-sbom.bst"):
         arm = _build_depends(element, "aarch64")
-        x86 = _build_depends(element, "x86_64")
-        assert arm == x86
         assert {
             "oci/kubeadm-sysext.bst",
             "oci/nvidia-open-595-sysext.bst",
             "oci/nvidia-open-620-sysext.bst",
             "oci/nspawn-org-sysext.bst",
+            "oci/firmware-server-nic-sysext.bst",
         } <= arm
+        assert "oci/amd-gpu-sysext.bst" not in arm
+        assert "oci/intel-gpu-sysext.bst" not in arm
     assert "runtimes/nspawn-org-bin.bst" in _build_depends("oci/bluefin-server-sbom.bst", "aarch64")
 
 
@@ -199,5 +200,8 @@ def test_sbom_lists_every_published_sysext_and_its_payload():
         "nvidia/nvidia-open-595.bst",
         "nvidia/nvidia-open-620.bst",
         "nvidia/nvidia-container-toolkit.bst",
+        "amd/amd-smi.bst",
+        "amd/libdrm-amdgpu.bst",
+        "freedesktop-sdk.bst:components/linux-firmware.bst",
     } <= sbom
 

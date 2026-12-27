@@ -1,0 +1,11 @@
+[Unit]
+Description=Rebuild dynamic linker cache for amd-gpu sysext libraries
+After=systemd-sysext.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/ldconfig -X
+
+[Install]
+WantedBy=multi-user.target

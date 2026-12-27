@@ -36,8 +36,11 @@ description: |
     efi-keys/                              Secure Boot enrollment payloads
     zfs_<ver>.raw.zst, kubestellar_<ver>.raw.zst, kubeadm_<ver>.raw.zst,
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
-    nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst
+    nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst,
+    amd-gpu_<ver>.raw.zst, intel-gpu_<ver>.raw.zst,
+    firmware-server-nic_<ver>.raw.zst
                                            opt-in sysexts locked to this image version
+                                           (amd-gpu and intel-gpu: x86_64 only)
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
                                            opt-in rootless host engine sysexts
     nspawn-org_<ver>.raw.zst, tailscale_<ver>.raw.zst, netbird_<ver>.raw.zst
@@ -139,6 +142,9 @@ build-depends:
 - filename: oci/netbird-sysext.bst
   config:
     location: /sysext/netbird
+- filename: oci/firmware-server-nic-sysext.bst
+  config:
+    location: /sysext/firmware-server-nic
 
 variables:
   image-name: bluefin-server_%{image-version}
@@ -168,6 +174,15 @@ variables:
 # an installed disk's EFI/BOOT regardless, so the installed-disk shim layout
 # is a follow-up (docs/skills/ddi-installer.md, "Shim path").
 (?):
+- arch == "x86_64":
+    build-depends:
+      (>):
+      - filename: oci/amd-gpu-sysext.bst
+        config:
+          location: /sysext/amd-gpu
+      - filename: oci/intel-gpu-sysext.bst
+        config:
+          location: /sysext/intel-gpu
 - shim:
     variables:
       shim-esp: "true"
@@ -334,11 +349,16 @@ config:
        /sysext/nspawn-org/nspawn-org_%{image-version}.raw.zst \
        /sysext/nvidia-open-595/nvidia-open-595_%{image-version}.raw.zst \
        /sysext/nvidia-open-620/nvidia-open-620_%{image-version}.raw.zst "%{install-root}/"
+    if [ "%{arch}" = x86_64 ]; then
+      cp /sysext/amd-gpu/amd-gpu_%{image-version}.raw.zst \
+         /sysext/intel-gpu/intel-gpu_%{image-version}.raw.zst "%{install-root}/"
+    fi
     install -m644 -t "%{install-root}" /homelab-templates/*.bu /homelab-templates/*.ign
     cp /sysext/podman/podman_%{image-version}.raw.zst \
        /sysext/docker/docker_%{image-version}.raw.zst \
        /sysext/tailscale/tailscale_%{image-version}.raw.zst \
-       /sysext/netbird/netbird_%{image-version}.raw.zst "%{install-root}/"
+       /sysext/netbird/netbird_%{image-version}.raw.zst \
+       /sysext/firmware-server-nic/firmware-server-nic_%{image-version}.raw.zst "%{install-root}/"
     install -m644 -t "%{install-root}" /homebrew-templates/home-server*.bu
 
   - |

@@ -1,0 +1,13 @@
+[Unit]
+Description=Re-probe unbound PCI Ethernet devices after firmware-server-nic sysext merge
+DefaultDependencies=yes
+After=systemd-sysext.service systemd-udev-trigger.service
+Before=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/firmware-server-nic-rebind
+
+[Install]
+WantedBy=multi-user.target

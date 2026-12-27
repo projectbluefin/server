@@ -10,6 +10,14 @@ variables:
     cp -rT %{indep-libdir}/modules "%{install-root}%{indep-libdir}/modules"
     for kdir in "%{install-root}%{indep-libdir}"/modules/*/; do
       rm -f "${kdir}vmlinux" "${kdir}System.map" "${kdir}build"
+      # Firmware-bound GPU/NPU drivers ship in the opt-in amd-gpu and intel-gpu
+      # sysexts alongside their firmware; keep shared helpers (ttm, amdxcp, i915)
+      # in the base image.
+      rm -rf \
+        "${kdir}kernel/drivers/gpu/drm/amd/amdgpu" \
+        "${kdir}kernel/drivers/gpu/drm/xe" \
+        "${kdir}kernel/drivers/accel/amdxdna" \
+        "${kdir}kernel/drivers/accel/ivpu"
     done
 
   # One module per worker, all cores at once. The output matches a serial

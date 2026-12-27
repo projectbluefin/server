@@ -156,6 +156,9 @@ expected_patterns() {
         "nspawn-org_${v}\\.raw\\.zst" \
         "tailscale_${v}\\.raw\\.zst" \
         "netbird_${v}\\.raw\\.zst" \
+        "amd-gpu_${v}\\.raw\\.zst" \
+        "firmware-server-nic_${v}\\.raw\\.zst" \
+        "intel-gpu_${v}\\.raw\\.zst" \
         "nvidia-open-595_${v}\\.raw\\.zst" \
         "nvidia-open-620_${v}\\.raw\\.zst" \
         "k0s-[0-9][0-9A-Za-z.+-]*\\.raw\\.zst" \

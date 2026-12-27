@@ -1,0 +1,4 @@
+# Presets are inert inside a sysext until `systemctl preset` is run;
+# multi-user.target.wants symlinks activate both units on merge.
+enable amd-gpu-load.service
+enable amd-gpu-ldconfig.service
