@@ -88,17 +88,28 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
     install = ["/usr/bin/install", "-D", "-m", "0644", IMAGE, "/run/extensions/nvidia-container-toolkit.raw"]
     refresh = ["/usr/bin/systemd-sysext", "refresh"]
     reload = ["/usr/bin/systemctl", "daemon-reload"]
+    tmpfiles = ["/usr/bin/systemd-tmpfiles", "--create", "nvidia-container-toolkit.conf"]
     containerd = ["/usr/bin/systemctl", "try-restart", "containerd.service"]
+    docker_reload = [
+        "/usr/bin/sh",
+        "-c",
+        'for s in /run/user/*/systemd/private; do [ -S "$s" ] || continue; u="${s#/run/user/}"; u="${u%/systemd/private}"; /usr/bin/systemctl --user --machine="${u}@.host" daemon-reload || true; /usr/bin/systemctl --user --machine="${u}@.host" try-restart bluefin-docker.service || true; done',
+    ]
     units = ["/usr/bin/systemctl", "start", "--no-block", "nvidia-cdi-refresh.path", "nvidia-cdi-refresh.service"]
-    assert start == [install, refresh, reload, containerd, units], (
-        "copy, merge, reload, restart an already-running containerd so it "
-        "re-reads its imports glob and sees the nvidia handler, then start the "
-        "sysext's units by name: the merge comes after PID 1 built the boot "
-        "transaction"
+    assert start == [install, refresh, reload, tmpfiles, containerd, docker_reload, units], (
+        "copy, merge, reload, create CDI dirs, restart an already-running "
+        "containerd and rootless bluefin-docker so they re-read their configs "
+        "and /run/cdi, then start the sysext's units by name: the merge comes "
+        "after PID 1 built the boot transaction"
     )
-    assert [line for line in unit.values("Service", "ExecStart") if "try-restart" in line][0].startswith("-"), (
+    exec_lines = unit.values("Service", "ExecStart")
+    assert [line for line in exec_lines if "try-restart containerd.service" in line][0].startswith("-"), (
         "containerd.service ships in the kubeadm sysext only; a node without it "
         "must not fail activation"
+    )
+    assert [line for line in exec_lines if "bluefin-docker.service" in line][0].startswith("-"), (
+        "rootless docker user managers are optional; a node without them must "
+        "not fail activation"
     )
     assert "multi-user.target" not in [w for argv in start for w in argv], (
         "re-requesting multi-user.target pulls this unit and "

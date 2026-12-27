@@ -206,3 +206,39 @@ def test_justfile_validates_builds_and_exports_the_sysext() -> None:
     assert "oci/nvidia-container-toolkit-sysext.bst" in validate
     assert "just bst build oci/nvidia-container-toolkit-sysext.bst" in justfile
     assert "just _export-sysext-element nvidia-container-toolkit-sysext nvidia-container-toolkit-" in justfile
+
+
+def test_rootless_docker_gets_nvidia_runtime_and_cdi_tmpfiles() -> None:
+    sysext = commands(SYSEXT)
+    assert "install -D -m 0644 sysext-src/bluefin-docker-nvidia.conf" in sysext
+    assert '"sysext%{indep-libdir}/systemd/user/bluefin-docker.service.d/50-nvidia.conf"' in sysext
+    assert "install -D -m 0644 sysext-src/tmpfiles-nvidia-container-toolkit.conf" in sysext
+    assert '"sysext%{indep-libdir}/tmpfiles.d/nvidia-container-toolkit.conf"' in sysext
+
+    dropin_text = (SRC / "bluefin-docker-nvidia.conf").read_text(encoding="utf-8")
+    dropin = SystemdFile(SRC / "bluefin-docker-nvidia.conf")
+    assert dropin.values("Service", "Environment") == [
+        "BLUEFIN_DOCKER_EXTRA_ARGS=--add-runtime=nvidia=/usr/bin/nvidia-container-runtime"
+    ]
+    assert "default-runtime" not in dropin_text
+
+    docker_unit = (ROOT / "files" / "runtimes" / "docker" / "bluefin-docker.service").read_text(encoding="utf-8")
+    [exec_line] = [line for line in docker_unit.splitlines() if line.startswith("ExecStart=")]
+    assert exec_line.endswith("$BLUEFIN_DOCKER_EXTRA_ARGS")
+
+    tmpfile_lines = [
+        line.strip()
+        for line in (SRC / "tmpfiles-nvidia-container-toolkit.conf").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert tmpfile_lines == [
+        "d /run/cdi 0755 root root -",
+        "d /etc/cdi 0755 root root -",
+    ]
+
+
+def test_rootless_podman_configures_system_cdi_spec_dirs() -> None:
+    podman_conf = tomllib.loads(
+        (ROOT / "files" / "runtimes" / "podman" / "containers.conf").read_text(encoding="utf-8")
+    )
+    assert podman_conf["engine"]["cdi_spec_dirs"] == ["/etc/cdi", "/var/run/cdi"]

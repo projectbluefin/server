@@ -33,6 +33,7 @@ ExecStartPre=/usr/bin/test -e /var/lib/nvidia-container-toolkit/nvidia-container
 ExecStart=/usr/bin/install -D -m 0644 /var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw /run/extensions/nvidia-container-toolkit.raw
 ExecStart=/usr/bin/systemd-sysext refresh
 ExecStart=/usr/bin/systemctl daemon-reload
+ExecStart=/usr/bin/systemd-tmpfiles --create nvidia-container-toolkit.conf
 # containerd resolves `imports` once at load, and on an installed node it has
 # already started (it is only ordered After=systemd-sysext.service, while this
 # merge happens later, after the network fetch). Without a restart the kubeadm
@@ -41,6 +42,11 @@ ExecStart=/usr/bin/systemctl daemon-reload
 # try-restart is a no-op when containerd is not running (diskless nodes, k0s),
 # and `-` keeps the unit green where containerd.service does not exist at all.
 ExecStart=-/usr/bin/systemctl try-restart containerd.service
+# Reload active user managers and restart an already-running rootless
+# bluefin-docker.service so rootlesskit re-snapshots /run with /run/cdi
+# and dockerd picks up the 50-nvidia.conf drop-in. No-op when no user
+# manager or bluefin-docker.service is active.
+ExecStart=-/usr/bin/sh -c 'for s in /run/user/*/systemd/private; do [ -S "$$s" ] || continue; u="$${s#/run/user/}"; u="$${u%/systemd/private}"; /usr/bin/systemctl --user --machine="$${u}@.host" daemon-reload || true; /usr/bin/systemctl --user --machine="$${u}@.host" try-restart bluefin-docker.service || true; done'
 # Merged after PID 1 built the boot transaction, so start the sysext's units
 # by name (like k0s-first-boot.service); re-requesting multi-user.target
 # would pull this unit and bluefin-sysext-activate.service in again.

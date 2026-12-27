@@ -19,14 +19,14 @@ Operator usage (enabling `nvidia-open-595`, Container Toolkit CDI, and GPU Opera
 
 ## Policy: Open Kernel Modules Only
 
-Bluefin Server ships **open kernel modules only** (`nvidia-open-*`, Turing and newer GPUs). Proprietary closed kernel modules are not packaged. Driver flavours are image-locked to the kernel version; `nvidia-container-toolkit` is an independent `ID=_any` component (`include/nvidia-container-toolkit.yml`).
+Bluefin Server ships **open kernel modules only** (`nvidia-open-*`, Turing and newer GPUs) on both `x86_64` and `aarch64` (`nvidia-open-620` adds `libnvidia-rmapi-tegra` on `aarch64` via `nvidia-libs-extra`). Proprietary closed kernel modules are not packaged. Driver flavours are image-locked to the kernel version; `nvidia-container-toolkit` is an independent `ID=_any` component (`include/nvidia-container-toolkit.yml`).
 
 ## Repository Layout
 
 - Driver element: `elements/oci/nvidia-open-595-sysext.bst` (built from `include/nvidia.yml` and `elements/nvidia/`).
 - Toolkit element: `elements/oci/nvidia-container-toolkit-sysext.bst` (built from `include/nvidia-container-toolkit.yml`).
 - Transfer definitions: `files/os/sysupdate.d/33-nvidia-open-595.transfer` and `files/os/sysupdate.nvidia-container-toolkit.d/71-nvidia-container-toolkit.transfer`.
-- Runtime units: `nvidia-flavour-guard.service`, `nvidia-load.service`, `nvidia-device-nodes.service`, `nvidia-ldconfig.service`, `nvidia-persistenced.service` (driver); `nvidia-cdi-refresh.{service,path}` + containerd drop-in (toolkit).
+- Runtime units: `nvidia-flavour-guard.service`, `nvidia-load.service`, `nvidia-device-nodes.service`, `nvidia-ldconfig.service`, `nvidia-persistenced.service` (driver); `nvidia-cdi-refresh.{service,path}`, containerd drop-in, `bluefin-docker.service.d/50-nvidia.conf` user drop-in, and `tmpfiles.d/nvidia-container-toolkit.conf` (toolkit).
 
 ## Adding a Driver Flavour
 

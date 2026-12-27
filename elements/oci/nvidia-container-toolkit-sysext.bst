@@ -6,7 +6,10 @@ description: |
   nvidia-cdi-refresh.{service,path} from nvidia/nvidia-container-toolkit.bst,
   plus a containerd drop-in that registers the `nvidia` runtime handler
   (files/nvidia-container-toolkit/sysext/containerd-nvidia-container-runtime.toml,
-  imported by the kubeadm sysext's containerd config). No OCI hook or
+  imported by the kubeadm sysext's containerd config), a user drop-in for
+  Bluefin's rootless Docker sysext
+  (files/nvidia-container-toolkit/sysext/bluefin-docker-nvidia.conf), and
+  tmpfiles rules for /run/cdi and /etc/cdi. No OCI hook or
   libnvidia-container, and no CDI spec: nvidia-cdi-refresh.service writes
   /var/run/cdi/nvidia.yaml at boot, where containerd's CRI plugin (CDI on by
   default in containerd 2.x) and the runtime pick it up.
@@ -60,6 +63,10 @@ config:
       "${unitdir}/nvidia-cdi-refresh.service.d/50-bluefin.conf"
     install -D -m 0644 sysext-src/containerd-nvidia-container-runtime.toml \
       "sysext%{datadir}/bluefin/containerd/conf.d/nvidia-container-runtime.toml"
+    install -D -m 0644 sysext-src/bluefin-docker-nvidia.conf \
+      "sysext%{indep-libdir}/systemd/user/bluefin-docker.service.d/50-nvidia.conf"
+    install -D -m 0644 sysext-src/tmpfiles-nvidia-container-toolkit.conf \
+      "sysext%{indep-libdir}/tmpfiles.d/nvidia-container-toolkit.conf"
 
     for bin in nvidia-ctk nvidia-cdi-hook nvidia-container-runtime.cdi; do
       [ -x "sysext%{bindir}/${bin}" ] || { echo "ERROR: ${bin} missing from the toolkit build" >&2; exit 1; }
