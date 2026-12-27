@@ -2939,6 +2939,14 @@ case "$arch" in
         ;;
 esac
 
+# Bluefin Server: USB4 / Thunderbolt Type-C UCSI over ACPI (Fedora/CoreOS parity
+# for AMD/Intel ACPI UCSI platforms such as Framework Desktop USBC000:00).
+if has ACPI; then
+    module UCSI_ACPI
+fi
+module TYPEC_TBT_ALTMODE
+module USB4_STREAM
+
 # Bluefin Server LTS kernel: distinguish module tree and uname -r from
 # freedesktop-sdk's current stable kernel when both share the same 7.3.x base.
 value_str LOCALVERSION "-lts"
