@@ -143,6 +143,19 @@ def test_the_headless_userspace_subset_ships_whole() -> None:
         assert needle in install
 
 
+def test_the_tegra_library_ships_only_where_nvidia_has_it() -> None:
+    """Only the 620 aarch64 .run ships libnvidia-rmapi-tegra, and its EGL/GLX libraries need it."""
+    assert "%{nvidia-extra-libs}" in recipe()["nvidia-libs"].split()
+    assert recipe()["nvidia-extra-libs"] == ""
+    extra = {}
+    for flavour in flavours():
+        element = load(element_files(flavour)["driver"])
+        assert "nvidia-extra-libs" not in element["variables"], "x86_64 has no extra libraries"
+        (arm_block,) = element["(?)"]
+        extra[flavour] = arm_block['arch == "aarch64"'].get("variables", {}).get("nvidia-extra-libs")
+    assert extra == {"nvidia-open-595": None, "nvidia-open-620": "libnvidia-rmapi-tegra"}
+
+
 @pytest.mark.parametrize("flavour", flavours())
 def test_sysext_is_locked_to_the_image_version(flavour: str) -> None:
     sysext = load(element_files(flavour)["sysext"])

@@ -31,6 +31,11 @@ variables:
     libEGL_nvidia libGLESv2_nvidia libGLESv1_CM_nvidia libnvidia-eglcore
     libnvidia-glsi libGLX_nvidia libnvidia-glcore libnvidia-tls
     libnvidia-glvkspirv libnvidia-egl-gbm libnvidia-allocator
+    %{nvidia-extra-libs}
+
+  # Libraries only some branches or architectures ship. A flavour's driver
+  # element sets this where its .manifest has them.
+  nvidia-extra-libs: ""
 
   nvidia-tools: nvidia-smi nvidia-persistenced nvidia-modprobe nvidia-debugdump
 
