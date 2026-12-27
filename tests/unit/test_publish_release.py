@@ -1005,6 +1005,63 @@ def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
     assert "gh release edit v26.12.100 --repo projectbluefin/server --prerelease=false --latest" in log
 
 
+def promote_stable(tmp_path: Path, channels: dict[str, str], declared: str = VERSION) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    """promote-stable VERSION, with each channel tag at its own older or newer
+    version and the VERSION manifest declaring `declared`; returns the tags after it."""
+    (tmp_path / "oras").write_text(FAKE_ORAS)
+    (tmp_path / "oras").chmod(0o755)
+    versions = {"sha256:new": declared} | {f"sha256:{tag}": version for tag, version in channels.items()}
+    manifests = {d: {"annotations": {"org.opencontainers.image.version": v}} for d, v in versions.items()}
+    tags = {VERSION: "sha256:new"} | {tag: f"sha256:{tag}" for tag in channels}
+    state = tmp_path / "oras-state.json"
+    state.write_text(json.dumps({"tags": tags, "manifests": manifests}))
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "ORAS_STATE": str(state), "ORAS_CALLS": str(tmp_path / "oras-calls")}
+    for name in ("GH_REPO", "GITHUB_OUTPUT"):
+        env.pop(name, None)
+    result = subprocess.run(["bash", str(SCRIPT), "promote-stable", VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
+    return result, json.loads(state.read_text())["tags"]
+
+
+@pytest.mark.parametrize(
+    ("stable", "moved"),
+    [("26.09.12", {"stable": False, "latest": False}), ("26.09.6", {"stable": True, "latest": False})],
+    ids=["both-newer", "only-latest-newer"],
+)
+def test_promote_stable_never_moves_a_channel_backwards(
+    tmp_path: Path, fake_gh: Path, monkeypatch, stable: str, moved: dict[str, bool]
+) -> None:
+    monkeypatch.setenv("GH_TAGS", f"v{VERSION} v26.09.12")
+    result, tags = promote_stable(tmp_path, {"stable": stable, "latest": "26.09.12"})
+    assert result.returncode == 0, result.stderr
+    for channel, moves in moved.items():
+        assert tags[channel] == ("sha256:new" if moves else f"sha256:{channel}"), channel
+        assert (f"::notice title={channel} not moved::" in result.stdout) is not moves, channel
+    (edit,) = release_calls(fake_gh, "edit")
+    assert "--prerelease=false" in edit
+    assert "--latest=false" in edit and "--latest" not in edit
+
+
+@pytest.mark.parametrize("state", ["draft", "none"])
+def test_promote_stable_refuses_a_version_that_is_not_published(tmp_path: Path, fake_gh: Path, state: str) -> None:
+    if state == "draft":
+        releases = {f"v{VERSION}": {"draft": True, "assets": {}}}
+        (tmp_path / "gh-state.json").write_text(json.dumps({"releases": releases, "uploads": 0}))
+    result, tags = promote_stable(tmp_path, {"stable": "26.09.6", "latest": "26.09.6"})
+    assert result.returncode != 0
+    assert f"v{VERSION} is {state}, not a published release" in result.stderr
+    assert (tags["stable"], tags["latest"]) == ("sha256:stable", "sha256:latest")
+    assert release_calls(fake_gh, "edit") == []
+
+
+def test_promote_stable_refuses_an_artifact_that_declares_another_version(tmp_path: Path, fake_gh: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GH_TAGS", f"v{VERSION}")
+    result, tags = promote_stable(tmp_path, {"stable": "26.09.6", "latest": "26.09.6"}, declared="26.09.8")
+    assert result.returncode != 0
+    assert f"declares version '26.09.8', expected '{VERSION}'" in result.stderr
+    assert (tags["stable"], tags["latest"]) == ("sha256:stable", "sha256:latest")
+    assert release_calls(fake_gh, "edit") == []
+
+
 def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
