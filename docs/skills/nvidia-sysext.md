@@ -26,7 +26,7 @@ Bluefin Server ships **open kernel modules only** (`nvidia-open-*`, Turing and n
 - Driver element: `elements/oci/nvidia-open-595-sysext.bst` (built from `include/nvidia.yml` and `elements/nvidia/`).
 - Toolkit element: `elements/oci/nvidia-container-toolkit-sysext.bst` (built from `include/nvidia-container-toolkit.yml`).
 - Transfer definitions: `files/os/sysupdate.d/33-nvidia-open-595.transfer` and `files/os/sysupdate.nvidia-container-toolkit.d/71-nvidia-container-toolkit.transfer`.
-- Runtime units: `nvidia-flavour-guard.service`, `nvidia-load.service`, `nvidia-device-nodes.service`, `nvidia-ldconfig.service`, `nvidia-persistenced.service` (driver); `nvidia-cdi-refresh.{service,path}`, containerd drop-in, `bluefin-docker.service.d/50-nvidia.conf` user drop-in, and `tmpfiles.d/nvidia-container-toolkit.conf` (toolkit).
+- Runtime units: `nvidia-flavour-guard.service`, `nvidia-load.service`, `nvidia-device-nodes.service`, `nvidia-ldconfig.service`, `nvidia-persistenced.service` (driver); `nvidia-cdi-refresh.{service,path}` + containerd drop-in (toolkit).
 
 ## Adding a Driver Flavour
 

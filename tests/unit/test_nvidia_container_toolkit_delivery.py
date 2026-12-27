@@ -7,6 +7,8 @@ fetches it into ``/var/lib/nvidia-container-toolkit`` behind a stable
 ``/run/extensions`` on every boot.
 """
 
+import socket
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -88,15 +90,15 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
     install = ["/usr/bin/install", "-D", "-m", "0644", IMAGE, "/run/extensions/nvidia-container-toolkit.raw"]
     refresh = ["/usr/bin/systemd-sysext", "refresh"]
     reload = ["/usr/bin/systemctl", "daemon-reload"]
-    tmpfiles = ["/usr/bin/systemd-tmpfiles", "--create", "nvidia-container-toolkit.conf"]
+    cdi_dirs = ["/usr/bin/install", "-d", "-m", "0755", "/run/cdi", "/etc/cdi"]
     containerd = ["/usr/bin/systemctl", "try-restart", "containerd.service"]
     docker_reload = [
         "/usr/bin/sh",
         "-c",
-        'for s in /run/user/*/systemd/private; do [ -S "$s" ] || continue; u="${s#/run/user/}"; u="${u%/systemd/private}"; /usr/bin/systemctl --user --machine="${u}@.host" daemon-reload || true; /usr/bin/systemctl --user --machine="${u}@.host" try-restart bluefin-docker.service || true; done',
+        'for s in /run/user/*/systemd/private; do [ -S "$s" ] || continue; u="${s#/run/user/}"; u="${u%/systemd/private}"; /usr/bin/systemctl --user --machine="${u}@.host" try-restart bluefin-docker.service || true; done',
     ]
     units = ["/usr/bin/systemctl", "start", "--no-block", "nvidia-cdi-refresh.path", "nvidia-cdi-refresh.service"]
-    assert start == [install, refresh, reload, tmpfiles, containerd, docker_reload, units], (
+    assert start == [install, refresh, reload, cdi_dirs, containerd, docker_reload, units], (
         "copy, merge, reload, create CDI dirs, restart an already-running "
         "containerd and rootless bluefin-docker so they re-read their configs "
         "and /run/cdi, then start the sysext's units by name: the merge comes "
@@ -111,6 +113,8 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
         "rootless docker user managers are optional; a node without them must "
         "not fail activation"
     )
+
+
     assert "multi-user.target" not in [w for argv in start for w in argv], (
         "re-requesting multi-user.target pulls this unit and "
         "bluefin-sysext-activate.service back in, and the two loop until start "
@@ -118,3 +122,33 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
     )
     assert not [w for argv in start for w in argv if "systemd-sysupdate" in w]
     assert unit.words("Install", "WantedBy") == ["multi-user.target"]
+
+
+def test_docker_reload_restarts_only_active_user_managers(tmp_path: Path) -> None:
+    unit = SystemdFile(ACTIVATE)
+    [argv] = [cmd for cmd in unit.commands() if any("bluefin-docker.service" in arg for arg in cmd)]
+    assert argv[:2] == ["/usr/bin/sh", "-c"]
+
+    run_user = tmp_path / "run" / "user"
+    sock_dir = run_user / "1000" / "systemd"
+    sock_dir.mkdir(parents=True)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind(str(sock_dir / "private"))
+        non_sock_dir = run_user / "1001" / "systemd"
+        non_sock_dir.mkdir(parents=True)
+        (non_sock_dir / "private").write_text("not a socket", encoding="utf-8")
+
+        log = tmp_path / "systemctl.log"
+        fake_systemctl = tmp_path / "systemctl"
+        fake_systemctl.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n', encoding="utf-8")
+        fake_systemctl.chmod(0o755)
+
+        script = argv[2].replace("/run/user", str(run_user)).replace("/usr/bin/systemctl", str(fake_systemctl))
+        result = subprocess.run(["/usr/bin/sh", "-c", script], check=False)
+        assert result.returncode == 0
+        assert log.read_text(encoding="utf-8").splitlines() == [
+            "--user --machine=1000@.host try-restart bluefin-docker.service"
+        ]
+    finally:
+        sock.close()

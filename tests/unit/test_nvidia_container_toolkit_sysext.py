@@ -208,33 +208,17 @@ def test_justfile_validates_builds_and_exports_the_sysext() -> None:
     assert "just _export-sysext-element nvidia-container-toolkit-sysext nvidia-container-toolkit-" in justfile
 
 
-def test_rootless_docker_gets_nvidia_runtime_and_cdi_tmpfiles() -> None:
+def test_rootless_docker_uses_native_cdi_without_conflicting_runtime_flag() -> None:
     sysext = commands(SYSEXT)
-    assert "install -D -m 0644 sysext-src/bluefin-docker-nvidia.conf" in sysext
-    assert '"sysext%{indep-libdir}/systemd/user/bluefin-docker.service.d/50-nvidia.conf"' in sysext
-    assert "install -D -m 0644 sysext-src/tmpfiles-nvidia-container-toolkit.conf" in sysext
-    assert '"sysext%{indep-libdir}/tmpfiles.d/nvidia-container-toolkit.conf"' in sysext
+    assert "bluefin-docker-nvidia.conf" not in sysext
+    assert "tmpfiles-nvidia-container-toolkit.conf" not in sysext
 
-    dropin_text = (SRC / "bluefin-docker-nvidia.conf").read_text(encoding="utf-8")
-    dropin = SystemdFile(SRC / "bluefin-docker-nvidia.conf")
-    assert dropin.values("Service", "Environment") == [
-        "BLUEFIN_DOCKER_EXTRA_ARGS=--add-runtime=nvidia=/usr/bin/nvidia-container-runtime"
-    ]
-    assert "default-runtime" not in dropin_text
-
-    docker_unit = (ROOT / "files" / "runtimes" / "docker" / "bluefin-docker.service").read_text(encoding="utf-8")
-    [exec_line] = [line for line in docker_unit.splitlines() if line.startswith("ExecStart=")]
-    assert exec_line.endswith("$BLUEFIN_DOCKER_EXTRA_ARGS")
-
-    tmpfile_lines = [
-        line.strip()
-        for line in (SRC / "tmpfiles-nvidia-container-toolkit.conf").read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    assert tmpfile_lines == [
-        "d /run/cdi 0755 root root -",
-        "d /etc/cdi 0755 root root -",
-    ]
+    docker_unit = SystemdFile(ROOT / "files" / "runtimes" / "docker" / "bluefin-docker.service")
+    path_env = next(v.removeprefix("PATH=") for v in docker_unit.values("Service", "Environment") if v.startswith("PATH="))
+    assert "/usr/bin" in path_env.split(":")
+    exec_line = " ".join(docker_unit.values("Service", "ExecStart"))
+    assert "--add-runtime" not in exec_line
+    assert "BLUEFIN_DOCKER_EXTRA_ARGS" not in exec_line
 
 
 def test_rootless_podman_configures_system_cdi_spec_dirs() -> None:
