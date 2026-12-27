@@ -19,7 +19,7 @@ Operator network boot instructions live in [`docs/network-boot.md`](../network-b
 
 Booty mirrors release sets from GitHub Releases or OCI (`ghcr.io/<owner>/bluefin-server:<ver>`, `:stable`, or `:testing`):
 - Netboot UKI, OS DDI, `SHA256SUMS`, `SHA256SUMS.gpg`.
-- Image-locked sysexts (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and independent sysexts (`k0s`, `nvidia-container-toolkit`).
+- Image-locked sysexts (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-620`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and independent sysexts (`k0s`, `nvidia-container-toolkit`).
 
 ## Signed `bluefin-node.ign` Verification
 

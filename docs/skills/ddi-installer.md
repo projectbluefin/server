@@ -25,7 +25,7 @@ One build produces the release set for a single `image-version` (`include/image.
 
 - **Core images**: `bluefin-server_<ver>.raw` (OS DDI), `bluefin-server_<ver>_<uuid>.usr{,-verity}.raw`, `bluefin-server-<ver>.efi` (LTS Disk UKI), `bluefin-server_mainline-<ver>.efi` (opt-in mainline Disk UKI), `bluefin-server-netboot_<ver>.efi` (LTS Netboot UKI), `bluefin-server-netboot-mainline_<ver>.efi` (opt-in mainline Netboot UKI), `bluefin-server-netboot_<ver>.esp.raw`, `bluefin-server-installer_<ver>.raw`.
 - **Templates**: `homelab-{,k0s-}{control-plane,node}.{bu,ign}`, `home-server{,-cluster}.bu`.
-- **Image-locked sysexts (`<name>_<ver>.raw.zst`)**: `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
+- **Image-locked sysexts (`<name>_<ver>.raw.zst`)**: `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-620`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
 - **Independent sysexts**: `k0s-<k0s-ver>.raw.zst`, `nvidia-container-toolkit-<ctk-ver>.raw.zst`.
 - **Trust & metadata**: `efi-keys/`, `bluefin-server_<ver>.spdx.json`, `SHA256SUMS`, `SHA256SUMS.gpg` (signed in-element with `files/boot-keys/sysupdate-signing.asc`; verified against `/usr/lib/systemd/import-pubring.pgp`).
 
@@ -35,7 +35,7 @@ One build produces the release set for a single `image-version` (`include/image.
 
 - `oci/bluefin-server-usr.bst` creates an erofs `/usr` partition (`bluefin_usr_<ver>`) + dm-verity hash partition (`bluefin_usr_verity_<ver>`), writing the root hash to `bluefin-server_<ver>.usrhash`.
 - `/etc` defaults live in `/usr/share/factory/etc`. `systemd-tmpfiles` copies them only when missing, so vendor settings ship in `/usr` instead: read from `/usr/lib` (sysctl, journald) or, for sshd, kept as a regular `/etc` file that `bluefin-migrate-etc-vendor` refreshes from `/usr/lib/bluefin` every boot while it is a shipped version. Never link it into `/usr`: a fallback to the previous UKI would leave the link dangling and sshd would not start.
-- `oci/bluefin-server-boot.bst` builds DB-signed UKIs from `bluefin-server/kernel-modules.bst` (Linux 7.3 LTS default) and `bluefin-server/kernel-modules-mainline.bst` (opt-in FSDK current stable kernel) with the systemd-native initrd (`bluefin-server/initrd/initrd-stack.bst`, no dracut). All pin the same `usrhash=` and `lockdown=integrity`. The USB installer, netboot ESP, and out-of-tree kernel-module sysexts (`zfs`, `nvidia-open-595`) target LTS only.
+- `oci/bluefin-server-boot.bst` builds DB-signed UKIs from `bluefin-server/kernel-modules.bst` (Linux 7.3 LTS default) and `bluefin-server/kernel-modules-mainline.bst` (opt-in FSDK current stable kernel) with the systemd-native initrd (`bluefin-server/initrd/initrd-stack.bst`, no dracut). All pin the same `usrhash=` and `lockdown=integrity`. The USB installer, netboot ESP, and out-of-tree kernel-module sysexts (`zfs`, `nvidia-open-620`, `nvidia-open-595`) target LTS only.
 - `os-sd-boot-signed.bst` signs `systemd-boot` with the same DB key.
 
 ### Shim Path (`-o shim True`, off by default)
@@ -72,7 +72,7 @@ Base transfers in `files/os/sysupdate.d/`: `10-usr.transfer`, `11-usr-verity.tra
 Optional kernel feature: `21-uki-mainline.transfer` (`Features=kernel-mainline`, installs `bluefin-server_mainline-<ver>.efi` into `/EFI/Linux` with `TriesLeft=3`, `InstancesMax=2`; opt in with `updatectl enable --now kernel-mainline && bootctl set-preferred 'bluefin-server_mainline-*'`).
 
 Optional image-locked feature transfers (`ProtectVersion=%A`, `InstancesMax=2`):
-- `30-zfs`, `31-kubestellar`, `32-kubeadm`, `33-nvidia-open-595`, `35-homelab`, `36-argo-workflows`, `37-mcp`, `41-podman`, `42-docker`, `43-nspawn-org`, `44-tailscale`, `45-netbird`.
+- `30-zfs`, `31-kubestellar`, `32-kubeadm`, `33-nvidia-open-595`, `34-nvidia-open-620`, `35-homelab`, `36-argo-workflows`, `37-mcp`, `41-podman`, `42-docker`, `43-nspawn-org`, `44-tailscale`, `45-netbird`.
 
 Independent component transfers: `files/os/sysupdate.k0s.d/70-k0s.transfer`, `files/os/sysupdate.nvidia-container-toolkit.d/71-nvidia-container-toolkit.transfer`.
 

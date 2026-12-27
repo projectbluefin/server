@@ -35,9 +35,9 @@ For supported Ignition stages, RAM requirements, and failure diagnosis, see [Tro
 
 ## Provisioning Extensions on Diskless Nodes
 
-Declare optional sysexts in the node's Booty configuration (for example, `zfs`, `nvidia-open-595`, `nvidia-container-toolkit`, `kubeadm`). Booty places matching images into `/etc/extensions/` with SHA-256 verification before handing control to the node.
+Declare optional sysexts in the node's Booty configuration (for example, `zfs`, `nvidia-open-620`, `nvidia-container-toolkit`, `kubeadm`). Booty places matching images into `/etc/extensions/` with SHA-256 verification before handing control to the node.
 
-See [System Extensions](sysexts/index.md) for the full list of 14 available extensions.
+See [System Extensions](sysexts/index.md) for the full list of available extensions.
 
 ## Automated Install to Disk (`doInstall`)
 
@@ -49,7 +49,7 @@ For manual installation from a diskless shell, see [Boot and Install](boot-and-i
 
 Booty can provision stateless Kubernetes workers by combining:
 
-1. Diskless boot with the `kubeadm` sysext (and optionally `nvidia-open-595` + `nvidia-container-toolkit`).
+1. Diskless boot with the `kubeadm` sysext (and optionally `nvidia-open-620` or `nvidia-open-595`, plus `nvidia-container-toolkit`).
 2. A per-node `bluefin-node.ign` containing the `kubeadm join` configuration, hostname, and SSH authorized keys.
 3. Optional `homelab` templates for mDNS-based cluster discovery.
 
