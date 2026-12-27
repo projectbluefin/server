@@ -86,7 +86,7 @@ def test_patch_applies_after_0006() -> None:
         subprocess.run(["git", "add", "-A"], cwd=tree, check=True)
         subprocess.run(
             ["git", "-c", "user.email=test@example.com",
-             "-c", "user.name=test", "commit", "-q", "-m", "base"],
+             "-c", "user.name=test", "commit", "--no-verify", "-q", "-m", "base"],
             cwd=tree, check=True,
         )
         patch6 = ROOT / "patches" / "freedesktop-sdk" / (
@@ -130,6 +130,22 @@ def test_patch_applies_after_0006() -> None:
         )
         assert "offset" not in result.stderr, (
             "0009's hunk header is stale relative to 0007 and only applies\n"
+            f"via offset tolerance.  stderr:\n{result.stderr}"
+        )
+        # 0010 (kernel-hwe parity + desktop slim-down) stacks cleanly on 0009.
+        subprocess.run(["git", "apply", str(patch9)], cwd=tree, check=True)
+        patch10 = ROOT / "patches" / "freedesktop-sdk" / (
+            "0010-linux-server-kernel-hwe.patch"
+        )
+        result = subprocess.run(
+            ["git", "apply", "--check", "-v", str(patch10)],
+            cwd=tree, capture_output=True, text=True,
+        )
+        assert result.returncode == 0, (
+            f"0010 does not apply on top of 0009.  stderr:\n{result.stderr}"
+        )
+        assert "offset" not in result.stderr, (
+            "0010's hunk header is stale relative to 0009 and only applies\n"
             f"via offset tolerance.  stderr:\n{result.stderr}"
         )
 

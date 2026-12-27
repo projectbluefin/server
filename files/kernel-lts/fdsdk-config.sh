@@ -2939,6 +2939,220 @@ case "$arch" in
         ;;
 esac
 
+# Bluefin Server: kernel-hwe (modern best-of-breed parity with FCOS/Talos/Flatcar).
+# Hardening
+enable FORTIFY_SOURCE
+enable HARDENED_USERCOPY
+enable SLAB_FREELIST_HARDENED
+enable SLAB_FREELIST_RANDOM
+enable SCHED_STACK_END_CHECK
+enable INIT_ON_ALLOC_DEFAULT_ON
+enable SHUFFLE_PAGE_ALLOCATOR
+enable SECURITY_YAMA
+enable SECURITY_NETWORK_XFRM
+enable UBSAN
+enable UBSAN_BOUNDS
+enable SIGNED_PE_FILE_VERIFICATION
+enable RANDOMIZE_KSTACK_OFFSET_DEFAULT
+enable SECURITY_DMESG_RESTRICT
+enable TCG_TPM2_HMAC
+enable KFENCE
+enable DEBUG_LIST
+enable BUG_ON_DATA_CORRUPTION
+enable ZERO_CALL_USED_REGS
+
+# USB4 / Thunderbolt Type-C UCSI over ACPI (Framework Desktop USBC000:00).
+if has ACPI; then
+    module UCSI_ACPI
+fi
+module TYPEC_TBT_ALTMODE
+module USB4_STREAM
+
+# Kubernetes / Cilium / Networking / IPsec / IPVS / kTLS / RDMA
+enable NETKIT
+enable XDP_SOCKETS
+module BONDING
+module MACVLAN
+module MACVTAP
+module IFB
+module NET_SCH_FQ
+enable NET_SCH_FQ_CODEL
+module NET_SCH_HTB
+module NET_SCH_TBF
+module NET_SCH_MQPRIO
+module NET_SCH_NETEM
+module NET_SCH_PRIO
+module NET_SCH_SFQ
+module NET_CLS_FLOWER
+module NET_CLS_U32
+module NET_CLS_BASIC
+module NET_CLS_FW
+module NET_ACT_MIRRED
+module NET_ACT_TUNNEL_KEY
+module NET_ACT_VLAN
+module NET_ACT_POLICE
+module NET_ACT_GACT
+module NET_ACT_SKBEDIT
+module NET_ACT_PEDIT
+module NET_ACT_CSUM
+module NET_ACT_NAT
+module TCP_CONG_BBR
+enable LWTUNNEL
+enable LWTUNNEL_BPF
+module NET_VRF
+module NET_IPIP
+module NET_IPGRE_DEMUX
+module NET_IPGRE
+module IPV6_GRE
+enable IPV6_MROUTE
+enable IPV6_ROUTER_PREF
+module INET_ESP
+module INET_AH
+module INET_IPCOMP
+module INET_ESP_OFFLOAD
+module INET6_ESP_OFFLOAD
+module INET6_IPCOMP
+module XFRM_INTERFACE
+enable XFRM_STATISTICS
+enable IP_VS_IPV6
+enable IP_VS_PROTO_TCP
+enable IP_VS_PROTO_UDP
+module IP_VS_RR
+module IP_VS_WRR
+module IP_VS_LC
+module IP_VS_MH
+module IP_VS_SH
+module TLS
+enable TLS_DEVICE
+module MACSEC
+module OPENVSWITCH
+enable UNIX_DIAG
+enable NETLINK_DIAG
+enable PACKET_DIAG
+enable NETFILTER_NETLINK_GLUE_CT
+module INFINIBAND
+module INFINIBAND_USER_ACCESS
+module INFINIBAND_USER_MAD
+module INFINIBAND_IPOIB
+module MLX5_INFINIBAND
+module RDMA_RXE
+enable NET_SWITCHDEV
+enable NET_TC_SKB_EXT
+enable MLX5_ESWITCH
+enable MLX5_CLS_ACT
+enable MLX5_EN_TLS
+enable MLX5_SF
+module VDPA
+module MLX5_VDPA_NET
+module MLX5_VFIO_PCI
+enable DCB
+enable ZONE_DEVICE
+enable PCI_P2PDMA
+module IP_SCTP
+enable IPV6_SEG6_LWTUNNEL
+module NET_CLS_MATCHALL
+module NET_FOU
+enable NET_FOU_IP_TUNNELS
+module IDPF
+enable NET_VENDOR_PENSANDO
+module IONIC
+enable NET_VENDOR_CISCO
+module ENIC
+enable NET_VENDOR_EMULEX
+module BE2NET
+module INFINIBAND_IRDMA
+module INFINIBAND_BNXT_RE
+module INFINIBAND_IONIC
+module MLX4_INFINIBAND
+module RDMA_SIW
+
+# Storage / Cluster FS / Multipath / NVMe-oF
+module DM_THIN_PROVISIONING
+module DM_MULTIPATH
+module DM_MULTIPATH_ST
+module DM_CACHE
+enable NVME_MULTIPATH
+module NVME_RDMA
+module NVME_TARGET
+module NVME_TARGET_TCP
+module NVME_TARGET_RDMA
+module NVME_TARGET_LOOP
+module BLK_DEV_RBD
+module CEPH_FS
+enable CEPH_FS_POSIX_ACL
+module ISCSI_BOOT_SYSFS
+enable NFS_V4_2
+enable NFSD_V4
+enable NFS_FSCACHE
+module CACHEFILES
+enable BLK_DEV_THROTTLING
+enable BLK_WBT
+module USB_UAS
+module BCACHE
+enable SCSI_DH
+module SCSI_DH_ALUA
+module ENCLOSURE_SERVICES
+module SCSI_ENCLOSURE
+enable NVME_HOST_AUTH
+enable NVME_TARGET_AUTH
+module BLK_DEV_DRBD
+
+# Bare-metal server HBAs, cloud/virt NICs, platform, kexec
+module MEGARAID_SAS
+module SCSI_MPT3SAS
+module SCSI_MPI3MR
+module SCSI_SMARTPQI
+module SCSI_HPSA
+module SCSI_AACRAID
+enable NET_VENDOR_CHELSIO
+module CHELSIO_T4
+module CHELSIO_T4VF
+enable NET_VENDOR_GOOGLE
+module GVE
+module VMXNET3
+enable KEXEC_FILE
+enable KEXEC_SIG
+enable KSM
+enable MEMORY_HOTREMOVE
+remove NO_HZ_IDLE
+enable NO_HZ_FULL
+module IPMI_DEVICE_INTERFACE
+module IPMI_POWEROFF
+module HP_ILO
+enable USERFAULTFD
+enable VFIO_DEVICE_CDEV
+module VIRTIO_MEM
+module IPMI_SSIF
+enable WATCHDOG_SYSFS
+if has ACPI; then
+    module WDAT_WDT
+fi
+module DRM_AST
+module DRM_MGAG200
+if has ACPI_APEI_GHES; then
+    module EDAC_GHES
+fi
+if has HYPERV; then
+    module HYPERV_VSOCKETS
+fi
+if has XEN; then
+    module XEN_WDT
+fi
+case "$arch" in
+    x86_64)
+        enable INTEL_IDLE
+        module ISCSI_IBFT
+        module VMWARE_VMCI_VSOCKETS
+        enable KEXEC_BZIMAGE_VERIFY_SIG
+        enable AMD_MEM_ENCRYPT
+        module SEV_GUEST
+        enable MICROCODE
+        ;;
+    aarch64)
+        enable KEXEC_IMAGE_VERIFY_SIG
+        ;;
+esac
+
 # Bluefin Server LTS kernel: distinguish module tree and uname -r from
 # freedesktop-sdk's current stable kernel when both share the same 7.3.x base.
 value_str LOCALVERSION "-lts"
@@ -2973,4 +3187,44 @@ make -s olddefconfig
 for c in ${was_set}; do if ! has "${c}"; then echo "${c}"; fi; done >no-firmware-configs
 sed 's/^/Off with the firmware-bound drivers: /' no-firmware-configs
 { grep -vxF -f no-firmware-configs expected-configs || true; } >expected-configs.new
+mv expected-configs.new expected-configs
+
+# Re-enable amdgpu (with ROCm/HSA) and Intel xe on x86_64 so their signed
+# modules can be split out of base /usr into the opt-in amd-gpu and intel-gpu
+# sysexts.
+case "$arch" in
+    x86_64)
+        module DRM_AMDGPU
+        enable DRM_AMDGPU_SI
+        enable DRM_AMDGPU_CIK
+        enable DRM_AMD_DC
+        enable DRM_AMD_DC_SI
+        enable DRM_AMDGPU_USERPTR
+        enable DRM_AMD_DC_FP
+        enable HSA_AMD
+        enable HSA_AMD_SVM
+        enable HSA_AMD_P2P
+        module DRM_XE
+        enable DRM_XE_DISPLAY
+        enable DRM_XE_GPUSVM
+        enable DRM_XE_PAGEMAP
+        ;;
+esac
+
+# Bluefin Server: drop desktop-only subsystems (audio, V4L2/TV/cameras, IIO
+# laptop sensors, touchscreens/tablets, FireWire) inherited from FSDK. Keeps
+# INPUT/EVDEV/USB_HID/UINPUT so physical and BMC virtual-KVM consoles work.
+make -s olddefconfig
+# shellcheck disable=SC2013 # one config name per line, no spaces or globs
+was_set="$(for c in $(sort -u expected-configs); do if has "${c}"; then echo "${c}"; fi; done)"
+remove SOUND
+remove MEDIA_SUPPORT
+remove IIO
+remove INPUT_TOUCHSCREEN
+remove INPUT_TABLET
+remove FIREWIRE
+make -s olddefconfig
+for c in ${was_set}; do if ! has "${c}"; then echo "${c}"; fi; done >desktop-trim-configs
+sed 's/^/Off with desktop-only subsystems: /' desktop-trim-configs
+{ grep -vxF -f desktop-trim-configs expected-configs || true; } >expected-configs.new
 mv expected-configs.new expected-configs
