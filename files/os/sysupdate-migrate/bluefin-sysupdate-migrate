@@ -31,6 +31,10 @@ lib_transfer_dirs="${SYSUPDATE_LIB_DIR:-/etc/sysupdate.d:/run/sysupdate.d:/usr/l
 archive_suffix="${SYSUPDATE_ARCHIVE_SUFFIX:-.disabled}"
 blocked_file="${SYSUPDATE_BLOCKED_FILE:-/run/bluefin-sysupdate-migrate/blocked}"
 fetch_timeout="${SYSUPDATE_FETCH_TIMEOUT:-20}"
+channel_file="${BLUEFIN_CHANNEL_FILE:-/etc/bluefin/channel}"
+# Set by `bluefinctl sysupdate` when lib_transfer_dirs points at the testing
+# release it is about to install.
+channel_resolved="${SYSUPDATE_CHANNEL_RESOLVED:-0}"
 
 # systemd captures ExecStartPre stdout/stderr into the journal, so plain prints
 # are enough; the wrapper keeps one message shape for both paths.
@@ -183,6 +187,16 @@ collect_feature_state() {
 }
 
 main() {
+    # The shipped transfers point at the stable release, which can lack a
+    # feature testing already ships. On the testing channel only
+    # `bluefinctl sysupdate` knows the release to compare with, so leave the
+    # check to it.
+    if [ "$channel_resolved" != 1 ] && [ -r "$channel_file" ] &&
+        [ "$(trim "$(cat "$channel_file")")" = testing ]; then
+        info "testing channel: bluefinctl sysupdate checks features against the testing release"
+        return 0
+    fi
+
     mkdir -p "${blocked_file%/*}"
     : > "$blocked_file"
 

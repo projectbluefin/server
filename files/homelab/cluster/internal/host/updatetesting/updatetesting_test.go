@@ -230,7 +230,8 @@ func TestSysupdateDispatchesByChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 		var calls [][]string
-		var seenTransfer string
+		var checkedTransfer, seenTransfer string
+		var stagedDropIn bool
 		h := hosttest.New(map[string]string{
 			"BLUEFIN_ROOT":              root,
 			"BLUEFIN_CHANNEL_FILE":      chFile,
@@ -239,19 +240,40 @@ func TestSysupdateDispatchesByChannel(t *testing.T) {
 			"BLUEFIN_DOWNLOAD_BASE":     dlSrv.URL,
 		}, func(argv []string) (string, int) {
 			calls = append(calls, argv)
+			if argv[0] == "env" {
+				defs := strings.TrimPrefix(argv[2], "SYSUPDATE_LIB_DIR=")
+				if b, err := os.ReadFile(filepath.Join(defs, "30-zfs.transfer")); err == nil {
+					checkedTransfer = string(b)
+				}
+				// The helper archives the drop-in; the update must not see it.
+				dropIn := filepath.Join(root, "etc/sysupdate.d/zfs.feature.d")
+				if err := os.Rename(dropIn, dropIn+".disabled"); err != nil {
+					t.Error(err)
+				}
+				return "", 1
+			}
 			if argv[0] == "systemd-sysupdate" && len(argv) >= 2 && strings.HasPrefix(argv[1], "--definitions=") {
 				defs := strings.TrimPrefix(argv[1], "--definitions=")
 				if b, err := os.ReadFile(filepath.Join(defs, "30-zfs.transfer")); err == nil {
 					seenTransfer = string(b)
 				}
+				_, err := os.Stat(filepath.Join(defs, "zfs.feature.d"))
+				stagedDropIn = err == nil
 			}
 			return "", 0
 		})
 		if code := Sysupdate(h.Host, nil); code != 0 {
 			t.Fatalf("exit %d out=%q err=%q", code, h.Out.String(), h.Err.String())
 		}
-		if len(calls) != 1 {
-			t.Fatalf("expected 1 host-only systemd-sysupdate call, got %v", calls)
+		if len(calls) != 2 || calls[0][0] != "env" || calls[0][1] != "SYSUPDATE_CHANNEL_RESOLVED=1" ||
+			calls[0][3] != migrateProg || calls[1][0] != "systemd-sysupdate" {
+			t.Fatalf("expected the feature check, then 1 host-only systemd-sysupdate call, got %v", calls)
+		}
+		if !strings.Contains(checkedTransfer, "Path="+dlSrv.URL+"/v26.12.5000/") {
+			t.Fatalf("features must be checked against the testing release: %q", checkedTransfer)
+		}
+		if stagedDropIn {
+			t.Fatal("a feature the check archived must not be staged for the update")
 		}
 		if !strings.Contains(seenTransfer, "Path="+dlSrv.URL+"/v26.12.5000/") {
 			t.Fatalf("unexpected transfer: %q", seenTransfer)
