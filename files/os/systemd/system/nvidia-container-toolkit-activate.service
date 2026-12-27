@@ -10,6 +10,10 @@ After=nvidia-container-toolkit-fetch.service
 # whenever it is part of the same transaction. A node without containerd.service
 # is unaffected.
 After=containerd.service
+# Ordering only (no Wants=): wait for bluefin-oci-owner-prepare.service to
+# finish starting bluefin-docker.service (Type=notify) so try-restart below is
+# not skipped while the daemon is mid-startup.
+After=bluefin-oci-owner-prepare.service
 # `systemd-sysext refresh` unmerges /usr and merges it again; a module load
 # unit reading /usr/lib/modules meanwhile finds nothing and fails. Let the
 # ones in this boot's transaction finish first (ordering only).
@@ -46,7 +50,7 @@ ExecStart=-/usr/bin/systemctl try-restart containerd.service
 # rootlesskit --copy-up=/etc --copy-up=/run sees /run/cdi and /etc/cdi and
 # dockerd re-scans PATH for /usr/bin/nvidia-cdi-hook. No-op when no user
 # manager or bluefin-docker.service is active.
-ExecStart=-/usr/bin/sh -c 'for s in /run/user/*/systemd/private; do [ -S "$$s" ] || continue; u="$${s#/run/user/}"; u="$${u%/systemd/private}"; /usr/bin/systemctl --user --machine="$${u}@.host" try-restart bluefin-docker.service || true; done'
+ExecStart=-/usr/bin/sh -c 'for d in /run/user/*; do [ -S "$$d/systemd/private" ] || continue; u="$${d#/run/user/}"; [ "$$u" = 0 ] && continue; /usr/bin/systemctl --user --machine="$${u}@.host" try-restart bluefin-docker.service || true; done'
 # Merged after PID 1 built the boot transaction, so start the sysext's units
 # by name (like k0s-first-boot.service); re-requesting multi-user.target
 # would pull this unit and bluefin-sysext-activate.service in again.

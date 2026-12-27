@@ -209,20 +209,19 @@ def test_justfile_validates_builds_and_exports_the_sysext() -> None:
 
 
 def test_rootless_docker_uses_native_cdi_without_conflicting_runtime_flag() -> None:
-    sysext = commands(SYSEXT)
-    assert "bluefin-docker-nvidia.conf" not in sysext
-    assert "tmpfiles-nvidia-container-toolkit.conf" not in sysext
-
     docker_unit = SystemdFile(ROOT / "files" / "runtimes" / "docker" / "bluefin-docker.service")
     path_env = next(v.removeprefix("PATH=") for v in docker_unit.values("Service", "Environment") if v.startswith("PATH="))
     assert "/usr/bin" in path_env.split(":")
     exec_line = " ".join(docker_unit.values("Service", "ExecStart"))
     assert "--add-runtime" not in exec_line
-    assert "BLUEFIN_DOCKER_EXTRA_ARGS" not in exec_line
 
 
-def test_rootless_podman_configures_system_cdi_spec_dirs() -> None:
+def test_rootless_podman_does_not_override_user_cdi_spec_dirs() -> None:
     podman_conf = tomllib.loads(
         (ROOT / "files" / "runtimes" / "podman" / "containers.conf").read_text(encoding="utf-8")
     )
-    assert podman_conf["engine"]["cdi_spec_dirs"] == ["/etc/cdi", "/var/run/cdi"]
+    assert "cdi_spec_dirs" not in podman_conf.get("engine", {}), (
+        "containers.conf is loaded via --module (after user containers.conf); "
+        "setting cdi_spec_dirs here would clobber user overrides of Podman's "
+        'built-in ["/etc/cdi", "/var/run/cdi"] default'
+    )

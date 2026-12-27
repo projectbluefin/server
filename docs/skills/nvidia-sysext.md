@@ -23,10 +23,10 @@ Bluefin Server ships **open kernel modules only** (`nvidia-open-*`, Turing and n
 
 ## Repository Layout
 
-- Driver element: `elements/oci/nvidia-open-595-sysext.bst` (built from `include/nvidia.yml` and `elements/nvidia/`).
+- Driver element: `elements/oci/nvidia-open-{595,620}-sysext.bst` (built from `include/nvidia.yml` and `elements/nvidia/`).
 - Toolkit element: `elements/oci/nvidia-container-toolkit-sysext.bst` (built from `include/nvidia-container-toolkit.yml`).
-- Transfer definitions: `files/os/sysupdate.d/33-nvidia-open-595.transfer` and `files/os/sysupdate.nvidia-container-toolkit.d/71-nvidia-container-toolkit.transfer`.
-- Runtime units: `nvidia-flavour-guard.service`, `nvidia-load.service`, `nvidia-device-nodes.service`, `nvidia-ldconfig.service`, `nvidia-persistenced.service` (driver); `nvidia-cdi-refresh.{service,path}` + containerd drop-in (toolkit).
+- Transfer definitions: `files/os/sysupdate.d/33-nvidia-open-595.transfer`, `files/os/sysupdate.d/34-nvidia-open-620.transfer`, and `files/os/sysupdate.nvidia-container-toolkit.d/71-nvidia-container-toolkit.transfer`.
+- Runtime units: `nvidia-flavour-guard.service`, `nvidia-load.service`, `nvidia-device-nodes.service`, `nvidia-ldconfig.service`, `nvidia-persistenced.service` (driver); `nvidia-cdi-refresh.{service,path}` + containerd drop-in (toolkit). `nvidia-container-toolkit-activate.service` creates `/run/cdi` and `/etc/cdi` (`0755`) and restarts active rootless `bluefin-docker.service` user units for native CDI; Podman uses its built-in `/etc/cdi` and `/var/run/cdi` default.
 
 ## Adding a Driver Flavour
 

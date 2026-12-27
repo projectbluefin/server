@@ -65,7 +65,7 @@ updatectl check component:nvidia-container-toolkit
 sudo systemd-sysupdate --component=nvidia-container-toolkit list
 ```
 
-When activated, the toolkit provides `nvidia-cdi-refresh.service` and `nvidia-cdi-refresh.path` plus a containerd drop-in configuring the `nvidia` runtime handler (`nvidia-container-runtime.cdi`). Activation also creates `/run/cdi` and `/etc/cdi` (`0755`) and restarts any running rootless Docker daemon so it picks up those directories and `/usr/bin/nvidia-cdi-hook`.
+When activated, the toolkit provides `nvidia-cdi-refresh.service` and `nvidia-cdi-refresh.path` plus a containerd drop-in configuring the `nvidia` runtime handler (`nvidia-container-runtime.cdi`). Activation also creates `/run/cdi` and `/etc/cdi` (`0755`) and restarts any running rootless Docker daemon so it picks up those directories and `/usr/bin/nvidia-cdi-hook`. The restart stops running Docker containers; those without a restart policy stay stopped.
 
 ### Rootless Podman and Docker
 

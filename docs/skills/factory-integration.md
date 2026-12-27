@@ -20,10 +20,10 @@ metadata:
 ## Role and Boundaries
 
 - **Base `/usr`**: minimal freedesktop-sdk runtime, `systemd`, `systemd-networkd`, `systemd-resolved`, NFS/iSCSI clients, `machinectl`, and the Homebrew seed archive.
-- **Opt-in runtimes (sysexts only)**: Kubernetes (`k0s`, `kubeadm`, `homelab` + add-ons), container engines (`podman`, `docker`, `nspawn-org`), storage (`zfs`), GPU (`nvidia-open-595`, `nvidia-container-toolkit`), and VPN (`tailscale`, `netbird`). None are enabled by base-OS presets.
+- **Opt-in runtimes (sysexts only)**: Kubernetes (`k0s`, `kubeadm`, `homelab` + add-ons), container engines (`podman`, `docker`, `nspawn-org`), storage (`zfs`), GPU (`nvidia-open-595`, `nvidia-open-620`, `nvidia-container-toolkit`), and VPN (`tailscale`, `netbird`). None are enabled by base-OS presets.
 - **SSH**: OpenSSH is installed for diagnostics but disabled by default via preset (`os-sshd-preset.bst`). Enable explicitly via `systemctl start sshd`, `ssh.listen`, or Ignition.
 
 ## See also
 
 - [AGENTS.md](../../AGENTS.md) — hard rules.
-- [`docs/sysexts/index.md`](../sysexts/index.md) — complete 14-sysext matrix.
+- [`docs/sysexts/index.md`](../sysexts/index.md) — complete 15-sysext matrix.

@@ -10,7 +10,7 @@ metadata:
 ---
 # Sysext Packaging and Internals
 
-Operator documentation (complete 14-sysext matrix, `updatectl` workflow, and troubleshooting) lives in [`docs/sysexts/index.md`](../sysexts/index.md). This skill covers element packaging and invariants.
+Operator documentation (complete 15-sysext matrix, `updatectl` workflow, and troubleshooting) lives in [`docs/sysexts/index.md`](../sysexts/index.md). This skill covers element packaging and invariants.
 
 ## When to Use
 
@@ -38,7 +38,7 @@ All 15 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-se
 
 ## Kernel-module sysexts
 
-- Each kernel-module extension (`zfs`, `nvidia-open-595`) ships no `modules.*` index (an index inside an extension would shadow the base image's or another extension's index).
+- Each kernel-module extension (`zfs`, `nvidia-open-595`, `nvidia-open-620`) ships no `modules.*` index (an index inside an extension would shadow the base image's or another extension's index).
 - `/usr/libexec/bluefin-sysext-modules` (symlink to `bluefin-host`) builds a combined index under `/run/bluefin/kmods` and invokes `modprobe`.
 - Both elements enforce exactly one kernel version under `/usr/lib/modules` (`tests/unit/test_kmod_sysexts.py`).
 

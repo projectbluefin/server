@@ -79,6 +79,14 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
             "containerd.service ships in the kubeadm sysext only; this must stay "
             "ordering-only"
         )
+    assert "bluefin-oci-owner-prepare.service" in unit.words("Unit", "After"), (
+        "try-restart can be skipped while bluefin-docker.service (Type=notify) "
+        "is still being started by bluefin-oci-owner-prepare.service"
+    )
+    for hard in ("Wants", "Requires", "Requisite", "BindsTo"):
+        assert "bluefin-oci-owner-prepare.service" not in unit.words("Unit", hard), (
+            "bluefin-oci-owner-prepare.service is opt-in; this must stay ordering-only"
+        )
     assert unit.value("Service", "StateDirectory") == "nvidia-container-toolkit"
     assert unit.value("Service", "RemainAfterExit") == "yes", (
         "bluefin-sysext-activate.service re-requests multi-user.target; without "
@@ -95,7 +103,7 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
     docker_reload = [
         "/usr/bin/sh",
         "-c",
-        'for s in /run/user/*/systemd/private; do [ -S "$s" ] || continue; u="${s#/run/user/}"; u="${u%/systemd/private}"; /usr/bin/systemctl --user --machine="${u}@.host" try-restart bluefin-docker.service || true; done',
+        'for d in /run/user/*; do [ -S "$d/systemd/private" ] || continue; u="${d#/run/user/}"; [ "$u" = 0 ] && continue; /usr/bin/systemctl --user --machine="${u}@.host" try-restart bluefin-docker.service || true; done',
     ]
     units = ["/usr/bin/systemctl", "start", "--no-block", "nvidia-cdi-refresh.path", "nvidia-cdi-refresh.service"]
     assert start == [install, refresh, reload, cdi_dirs, containerd, docker_reload, units], (
@@ -109,11 +117,14 @@ def test_activation_merges_through_run_extensions_after_a_soft_fetch() -> None:
         "containerd.service ships in the kubeadm sysext only; a node without it "
         "must not fail activation"
     )
-    assert [line for line in exec_lines if "bluefin-docker.service" in line][0].startswith("-"), (
+    docker_exec = [line for line in exec_lines if "bluefin-docker.service" in line][0]
+    assert docker_exec.startswith("-"), (
         "rootless docker user managers are optional; a node without them must "
         "not fail activation"
     )
-
+    assert "%" not in docker_exec, (
+        "avoid unescaped '%' in ExecStart= so systemd never interprets a specifier"
+    )
 
     assert "multi-user.target" not in [w for argv in start for w in argv], (
         "re-requesting multi-user.target pulls this unit and "
@@ -130,10 +141,14 @@ def test_docker_reload_restarts_only_active_user_managers(tmp_path: Path) -> Non
     assert argv[:2] == ["/usr/bin/sh", "-c"]
 
     run_user = tmp_path / "run" / "user"
+    root_sock_dir = run_user / "0" / "systemd"
+    root_sock_dir.mkdir(parents=True)
+    root_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock_dir = run_user / "1000" / "systemd"
     sock_dir.mkdir(parents=True)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
+        root_sock.bind(str(root_sock_dir / "private"))
         sock.bind(str(sock_dir / "private"))
         non_sock_dir = run_user / "1001" / "systemd"
         non_sock_dir.mkdir(parents=True)
@@ -152,3 +167,4 @@ def test_docker_reload_restarts_only_active_user_managers(tmp_path: Path) -> Non
         ]
     finally:
         sock.close()
+        root_sock.close()
