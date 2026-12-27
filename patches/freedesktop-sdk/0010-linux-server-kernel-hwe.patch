@@ -17,7 +17,7 @@ Appended after 0009, right before the no-firmware block.
 diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
 --- a/files/linux/fdsdk-config.sh
 +++ b/files/linux/fdsdk-config.sh
-@@ -2938,6 +2938,220 @@ case "$arch" in
+@@ -2938,6 +2938,226 @@ case "$arch" in
          module W83627HF_WDT     # W83627HF + NCT6775/6776/6779/6791/6792 Super-I/O watchdog.
          ;;
  esac
@@ -79,9 +79,13 @@ diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
 +module NET_ACT_PEDIT
 +module NET_ACT_CSUM
 +module NET_ACT_NAT
++enable TCP_CONG_ADVANCED
 +module TCP_CONG_BBR
 +enable LWTUNNEL
 +enable LWTUNNEL_BPF
++enable IP_ADVANCED_ROUTER
++enable IP_MULTIPLE_TABLES
++enable NET_L3_MASTER_DEV
 +module NET_VRF
 +module NET_IPIP
 +module NET_IPGRE_DEMUX
@@ -93,6 +97,7 @@ diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
 +module INET_AH
 +module INET_IPCOMP
 +module INET_ESP_OFFLOAD
++module INET6_ESP
 +module INET6_ESP_OFFLOAD
 +module INET6_IPCOMP
 +module XFRM_INTERFACE
@@ -112,6 +117,7 @@ diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
 +enable UNIX_DIAG
 +enable NETLINK_DIAG
 +enable PACKET_DIAG
++module NF_CT_NETLINK
 +enable NETFILTER_NETLINK_GLUE_CT
 +module INFINIBAND
 +module INFINIBAND_USER_ACCESS
@@ -238,32 +244,10 @@ diff --git a/files/linux/fdsdk-config.sh b/files/linux/fdsdk-config.sh
  
  # Bluefin Server ships no /usr/lib/firmware. Wi-Fi (cfg80211, mac80211 and
  # every WLAN driver), Bluetooth, and the AMD, Radeon, Nouveau and Xe GPU
-@@ -2969,3 +3183,43 @@ mv expected-configs.new expected-configs
+@@ -2969,3 +3189,21 @@ mv expected-configs.new expected-configs
  sed 's/^/Off with the firmware-bound drivers: /' no-firmware-configs
  { grep -vxF -f no-firmware-configs expected-configs || true; } >expected-configs.new
  mv expected-configs.new expected-configs
-+
-+# Re-enable amdgpu (with ROCm/HSA) and Intel xe on x86_64 so their signed
-+# modules can be split out of base /usr into the opt-in amd-gpu and intel-gpu
-+# sysexts.
-+case "$arch" in
-+    x86_64)
-+        module DRM_AMDGPU
-+        enable DRM_AMDGPU_SI
-+        enable DRM_AMDGPU_CIK
-+        enable DRM_AMD_DC
-+        enable DRM_AMD_DC_SI
-+        enable DRM_AMDGPU_USERPTR
-+        enable DRM_AMD_DC_FP
-+        enable HSA_AMD
-+        enable HSA_AMD_SVM
-+        enable HSA_AMD_P2P
-+        module DRM_XE
-+        enable DRM_XE_DISPLAY
-+        enable DRM_XE_GPUSVM
-+        enable DRM_XE_PAGEMAP
-+        ;;
-+esac
 +
 +# Bluefin Server: drop desktop-only subsystems (audio, V4L2/TV/cameras, IIO
 +# laptop sensors, touchscreens/tablets, FireWire) inherited from FSDK. Keeps

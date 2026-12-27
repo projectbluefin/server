@@ -15,7 +15,7 @@ On ARM64 (`aarch64`), Bluefin Server ships 14 image-locked extensions and the sa
 | [NVIDIA Driver (595)](nvidia.md) | `nvidia-open-595` | Image-locked | No | NVIDIA 595 open kernel modules (Turing+), `nvidia-smi`. |
 | [AMD GPU](amd-gpu.md) | `amd-gpu` | Image-locked | No | AMD `amdgpu` + `amdxdna` modules, firmware, and `amd-smi`. |
 | [Intel GPU](intel-gpu.md) | `intel-gpu` | Image-locked | No | Intel `xe` + `intel_vpu` modules and `i915`/`xe`/`vpu` firmware. |
-| [Server NIC Firmware](firmware-server-nic.md) | `firmware-server-nic` | Image-locked | No | Curated server NIC and AMD SEV firmware with safe unbound rebind. |
+| [Server NIC Firmware](firmware-server-nic.md) | `firmware-server-nic` | Image-locked | No | Curated server NIC firmware with safe unbound rebind. |
 | [NVIDIA Container Toolkit](nvidia.md#nvidia-container-toolkit-cdi) | `component:nvidia-container-toolkit` | Independent | No | CDI specs and containerd `nvidia` runtime. |
 | [kubeadm](kubeadm.md) | `kubeadm` | Image-locked | Yes | `kubelet`, `kubeadm`, `containerd`, `runc`, CNI. |
 | [k0s](k0s.md) | `component:k0s` | Independent | No | Single-binary Kubernetes controller or worker. |

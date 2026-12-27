@@ -8,8 +8,8 @@
 #   - amd-gpu ships libamd_smi.so, libdrm_amdgpu.so.1, amd-smi CLI, and
 #     /usr/lib/firmware/{amdgpu,amdnpu}
 #   - intel-gpu ships /usr/lib/firmware/{i915,xe,intel/vpu}
-#   - firmware-server-nic ships all curated server NIC + AMD SEV firmware
-#     directories and runs firmware-server-nic-rebind.service cleanly
+#   - firmware-server-nic ships all curated server NIC firmware
+#     directories/blobs and runs firmware-server-nic-rebind.service cleanly
 #   - unmerging all 3 sysexts succeeds with zero failed units
 #
 # With --with-nvidia (or DOGFOOD_HARDWARE_INCLUDE_NVIDIA=1), also delegates
@@ -50,7 +50,7 @@ export DOGFOOD_STATE="${DOGFOOD_STATE:-dist/dogfood-hardware}"
 state="$(realpath -m "${DOGFOOD_STATE}")"
 
 echo "==> 1/2 install ${dir##*/} to disk"
-DOGFOOD_SYSEXT=zfs bash "${here}/dogfood-install.sh" "${dir}"
+bash "${here}/dogfood-install.sh" "${dir}"
 
 export DOGFOOD_PORT="${DOGFOOD_PORT:-8765}"
 export DOGFOOD_STATE_DISK="${state}/disk.raw"
@@ -145,7 +145,28 @@ check_fw_dirs() {
 }
 echo "PROBE amd-fw=\$(check_fw_dirs amdgpu amdnpu)"
 echo "PROBE intel-fw=\$(check_fw_dirs i915 xe intel/vpu)"
-echo "PROBE nic-fw=\$(check_fw_dirs rtl_nic intel/ice bnx2 bnx2x qed tigon cxgb4 netronome amd)"
+check_nic_fw() {
+    local ok
+    ok="\$(check_fw_dirs rtl_nic intel/ice bnx2 bnx2x qed tigon cxgb4 netronome)"
+    if [ -e /usr/lib/firmware/amd ]; then
+        echo "PROBE-LOG unexpected AMD SEV firmware dir in /usr/lib/firmware/amd"
+        ok=0
+    fi
+    for pat in '/usr/lib/firmware/phanfw.bin*' '/usr/lib/firmware/myri10ge_*.dat*'; do
+        matched=0
+        for f in \${pat}; do
+            [ -e "\${f}" ] || [ -L "\${f}" ] || continue
+            matched=1
+            break
+        done
+        if [ "\${matched}" -eq 0 ]; then
+            echo "PROBE-LOG missing firmware matching \${pat}"
+            ok=0
+        fi
+    done
+    echo "\${ok}"
+}
+echo "PROBE nic-fw=\$(check_nic_fw)"
 
 # 7. Clean teardown and unmerge.
 rm -f /var/lib/extensions/amd-gpu_*.raw /var/lib/extensions/intel-gpu_*.raw /var/lib/extensions/firmware-server-nic_*.raw

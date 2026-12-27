@@ -1,6 +1,6 @@
 kind: manual
 description: |
-  Opt-in systemd-sysext with curated server NIC and AMD SEV firmware blobs
+  Opt-in systemd-sysext with curated server NIC firmware blobs
   from freedesktop-sdk's linux-firmware, plus a safe unbound-only PCI Ethernet
   rebind helper. Ships no kernel modules or modules.* indexes.
 
@@ -39,7 +39,7 @@ config:
     fw_dst="sysext%{indep-libdir}/firmware"
     mkdir -p "${fw_dst}"
 
-    for dir in rtl_nic intel/ice bnx2 bnx2x qed tigon cxgb4 netronome amd; do
+    for dir in rtl_nic intel/ice bnx2 bnx2x qed tigon cxgb4 netronome; do
       if [ ! -d "${fw_src}/${dir}" ]; then
         echo "ERROR: missing required firmware directory ${fw_src}/${dir}" >&2
         exit 1

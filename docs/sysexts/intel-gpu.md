@@ -4,7 +4,7 @@ The `intel-gpu` sysext provides signed Intel GPU and NPU kernel modules alongsid
 
 ## Included Hardware Support
 
-- **Intel QuickSync (`i915`)**: GuC, HuC, and DMC firmware under `/usr/lib/firmware/i915/`. The `i915` kernel module remains in the base image (so this firmware applies only when `i915` probes or is reloaded after `systemd-sysext` merges).
+- **Intel QuickSync (`i915`)**: GuC, HuC, and DMC firmware under `/usr/lib/firmware/i915/`. Because `i915` remains in the base image and probes before `systemd-sysext` merges, loading `/usr/lib/firmware/i915/` requires reloading `i915` (`sudo modprobe -r i915 && sudo modprobe i915`) or unbinding/rebinding the GPU PCI device after merge.
 - **Intel Arc GPUs (`xe`)**: signed `xe.ko.zst` kernel module and firmware under `/usr/lib/firmware/xe/`.
 - **Intel Core Ultra NPUs (`intel_vpu`)**: signed `intel_vpu.ko.zst` kernel module and firmware under `/usr/lib/firmware/intel/vpu/`.
 
@@ -16,6 +16,8 @@ On an installed node:
 sudo updatectl enable --now intel-gpu
 sudo systemd-sysext refresh
 ```
+
+On an already-booted host, `systemd-sysext refresh` reloads units without starting `multi-user.target` wants. Either reboot or run `sudo systemctl start intel-gpu-load.service` to load `xe` and `intel_vpu` immediately.
 
 Verify the extension is merged:
 

@@ -4,7 +4,7 @@ description: BuildStream and runtime contracts for systemd-sysext and systemd-co
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-12-24"
+  last_updated: "2026-12-27"
   context7-sources:
     - /systemd/systemd
 ---

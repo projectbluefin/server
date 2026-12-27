@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 
-[ -w /sys/bus/pci/drivers_probe ] || exit 0
+pci_root="${SYSFS_PCI_ROOT:-/sys/bus/pci}"
+[ -w "${pci_root}/drivers_probe" ] || exit 0
 
-for dev in /sys/bus/pci/devices/*; do
+for dev in "${pci_root}"/devices/*; do
     [ -e "$dev" ] || continue
     [ -r "$dev/class" ] || continue
 
@@ -29,7 +30,7 @@ for dev in /sys/bus/pci/devices/*; do
     case "$dev_class" in
         0x0200*)
             bdf="${dev##*/}"
-            printf '%s\n' "$bdf" > /sys/bus/pci/drivers_probe 2>/dev/null || true
+            printf '%s\n' "$bdf" > "${pci_root}/drivers_probe" 2>/dev/null || true
             ;;
     esac
 done
