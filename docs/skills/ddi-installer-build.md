@@ -32,7 +32,7 @@ Template target: `just homelab-templates [CHECK=1]` compiles `files/homelab/temp
 
 `just export-image` writes the full `oci/bluefin-server-image.bst` output:
 - OS DDI, usr/usr-verity raw images, 5 signed UKIs (LTS `disk`, `netboot`, `installer`, plus mainline `disk` and `netboot`), netboot ESP, offline USB installer.
-- All 12 image-locked sysexts (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and 2 independent sysexts (`k0s`, `nvidia-container-toolkit`).
+- All 13 image-locked sysexts on x86_64 (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-620`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and 2 independent sysexts (`k0s`, `nvidia-container-toolkit`).
 - Homelab and Home Server templates (`.bu` / `.ign`), `efi-keys/`, SPDX 2.3 SBOM, `SHA256SUMS`, `SHA256SUMS.gpg`.
 
 ## `bluefinctl` Go Binary
