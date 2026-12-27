@@ -469,3 +469,47 @@ def test_verify_no_allows_unsigned_manifest(tmp_path: Path) -> None:
     result = run_helper(etc, lib)
     assert result.returncode == 0, result.stderr
     assert (etc / "homebrew.feature.d.disabled").is_dir()
+
+
+def _run_on_testing(tmp_path: Path, etc: Path, lib: Path, **extra: str) -> None:
+    channel = tmp_path / "channel"
+    channel.write_text("testing\n", encoding="utf-8")
+    _, keyring = _get_signer("release")
+    subprocess.run(
+        [str(SCRIPT)],
+        env={
+            **os.environ,
+            "SYSUPDATE_ETC_DIR": str(etc),
+            "SYSUPDATE_LIB_DIR": str(lib),
+            "SYSUPDATE_BLOCKED_FILE": str(tmp_path / "blocked"),
+            "SYSUPDATE_IMPORT_KEYRING": str(keyring),
+            "BLUEFIN_CHANNEL_FILE": str(channel),
+            **extra,
+        },
+        capture_output=True,
+        check=True,
+    )
+
+
+def test_testing_channel_keeps_a_feature_stable_does_not_ship_yet(
+    tmp_path: Path,
+) -> None:
+    etc, lib = _make_tree(
+        tmp_path,
+        remote=["zfs_1.raw.zst"],
+        local={"nvidia-open-620": "nvidia-open-620_@v.raw.zst"},
+        enabled=["nvidia-open-620"],
+    )
+    _run_on_testing(tmp_path, etc, lib)
+    assert (etc / "nvidia-open-620.feature.d").is_dir()
+
+
+def test_testing_channel_archives_once_the_release_is_resolved(tmp_path: Path) -> None:
+    etc, lib = _make_tree(
+        tmp_path,
+        remote=["zfs_1.raw.zst"],
+        local={"homebrew": "homebrew_@v.raw.zst"},
+        enabled=["homebrew"],
+    )
+    _run_on_testing(tmp_path, etc, lib, SYSUPDATE_CHANNEL_RESOLVED="1")
+    assert (etc / "homebrew.feature.d.disabled").is_dir()

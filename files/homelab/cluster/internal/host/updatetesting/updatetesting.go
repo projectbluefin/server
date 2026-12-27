@@ -26,6 +26,7 @@ import (
 const (
 	prog                   = "bluefinctl update-testing"
 	sysupdateProg          = "bluefinctl sysupdate"
+	migrateProg            = "/usr/bin/bluefin-sysupdate-migrate"
 	defaultGHCRTokenURL    = "https://ghcr.io/token?scope=repository:projectbluefin/bluefin-server:pull"
 	defaultGHCRManifestURL = "https://ghcr.io/v2/projectbluefin/bluefin-server/manifests/testing"
 	defaultDownload        = "https://github.com/projectbluefin/server/releases/download"
@@ -108,8 +109,21 @@ func Sysupdate(h *sys.Host, args []string) int {
 	}
 	defer os.RemoveAll(tmp)
 
+	feedURL := downloadBase + "/" + tag + "/"
+	checkDefs := filepath.Join(tmp, "check.d")
+	if err := stageDefs(root, "sysupdate.d", checkDefs, feedURL); err != nil {
+		h.Log(sys.Err, fmt.Sprintf("%s: %v", sysupdateProg, err))
+		return 1
+	}
+	// Archive or restore enabled features by what this release ships. The
+	// helper's own ExecStartPre= run leaves the testing channel to us, because
+	// the shipped transfers point at stable. As there, a failure does not
+	// block the update.
+	h.Exec("env", "SYSUPDATE_CHANNEL_RESOLVED=1", "SYSUPDATE_LIB_DIR="+checkDefs, migrateProg)
+
+	// Staged after the check, so it sees the drop-ins the check left enabled.
 	hostDefs := filepath.Join(tmp, "sysupdate.d")
-	if err := stageDefs(root, "sysupdate.d", hostDefs, downloadBase+"/"+tag+"/"); err != nil {
+	if err := stageDefs(root, "sysupdate.d", hostDefs, feedURL); err != nil {
 		h.Log(sys.Err, fmt.Sprintf("%s: %v", sysupdateProg, err))
 		return 1
 	}

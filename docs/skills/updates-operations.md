@@ -84,7 +84,8 @@ absent or `stable` (the default), it runs plain `systemd-sysupdate update`;
 when set to `testing` (`bluefinctl channel testing`), it resolves the latest
 tag from `ghcr.io/projectbluefin/bluefin-server:testing` and runs a host-only
 update with temporary definitions (enabled features follow the OS in
-lock-step; `k0s` and `nvidia-container-toolkit` remain manual). The reboot
+lock-step; `k0s` and `nvidia-container-toolkit` remain manual), after running
+`bluefin-sysupdate-migrate` against that release, not `stable`. The reboot
 unit runs `systemd-sysupdate reboot`, which reboots only when a newer version
 than the booted one is installed.
 
