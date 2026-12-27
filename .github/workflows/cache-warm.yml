@@ -15,6 +15,7 @@ on:
       - "elements/freedesktop-sdk.bst"
       - "elements/plugins/**"
       - "elements/base/**"
+      - "elements/bluefin-server/initrd/initrd-microcode.bst"
       - "elements/bluefin-server/keys/linux-module-cert.bst"
       - "elements/bluefin-server/nfs-utils.bst"
       - "elements/bluefin-server/rpcbind.bst"

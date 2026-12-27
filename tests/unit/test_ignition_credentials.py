@@ -442,10 +442,18 @@ def test_only_the_netboot_uki_accepts_an_unsigned_node_config_by_default() -> No
     variables = doc["variables"]
     assert variables["netboot-ignition-cmdline"] == ""
     assert "%{netboot-ignition-cmdline}" in variables["netboot-cmdline"].split()
-    assert doc["(?)"] == [
-        {"ignition_allow_unsigned": {"variables": {
-            "netboot-ignition-cmdline": "systemd.set_credential=bluefin.ignition.allow-unsigned:1"}}}
-    ]
+    allow_unsigned = {
+        "ignition_allow_unsigned": {
+            "variables": {
+                "netboot-ignition-cmdline": "systemd.set_credential=bluefin.ignition.allow-unsigned:1"
+            }
+        }
+    }
+    assert allow_unsigned in doc["(?)"]
+    for branch in doc["(?)"]:
+        if branch == allow_unsigned:
+            continue
+        assert "netboot-ignition-cmdline" not in str(branch), branch
     assert text.count("bluefin.ignition.allow-unsigned:1") == 1
     for name in ("common-cmdline", "disk-cmdline", "installer-cmdline"):
         assert "ignition" not in variables[name], name

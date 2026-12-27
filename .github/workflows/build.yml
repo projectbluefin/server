@@ -111,7 +111,7 @@ jobs:
                   --jq '.[] | .filename, (.previous_filename // empty)' > "${RUNNER_TEMP}/changed.txt"
                 if [ "$(build_needed)" = true ]; then
                   if jq -e 'index("full-build")' <<< "${PR_LABELS}" > /dev/null \
-                    || grep -qE '^(elements/freedesktop-sdk\.bst|patches/|elements/kernel/|files/kernel-lts/|include/linux-lts\.yml)' "${RUNNER_TEMP}/changed.txt"; then
+                    || grep -qE '^(elements/freedesktop-sdk\.bst|patches/|elements/kernel/|files/kernel-lts/|include/linux-lts\.yml|include/microcode\.yml|elements/bluefin-server/initrd/initrd-microcode\.bst)' "${RUNNER_TEMP}/changed.txt"; then
                     image=true
                   fi
                 fi
