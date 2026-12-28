@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish one Bluefin Server release set (dist/diskless/), or rehearse it.
 #
-#   publish-release.sh verify            DIR VERSION KEYRING [--existing]
+#   publish-release.sh verify            DIR VERSION KEYRING [--existing] [--arch x86_64|aarch64]
 #   publish-release.sh taggable          VERSION
 #   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
 #   publish-release.sh oci               DIR VERSION REF [--channel TAG | --no-channel] [--plain-http] [--pull-back]
@@ -132,7 +132,7 @@ oci_channel_version() {
 # elements/oci/bluefin-server-image.bst). Each must appear exactly once;
 # k0s and the NVIDIA Container Toolkit carry their own version axis.
 expected_patterns() {
-    local v="${1//./\\.}"
+    local v="${1//./\\.}" arch="${2:-x86_64}"
     local uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
     printf '%s\n' \
         "bluefin-server_${v}\\.raw" \
@@ -153,16 +153,19 @@ expected_patterns() {
         "mcp_${v}\\.raw\\.zst" \
         "podman_${v}\\.raw\\.zst" \
         "docker_${v}\\.raw\\.zst" \
-        "nspawn-org_${v}\\.raw\\.zst" \
         "tailscale_${v}\\.raw\\.zst" \
         "netbird_${v}\\.raw\\.zst" \
-        "amd-gpu_${v}\\.raw\\.zst" \
+        "nspawn-org_${v}\\.raw\\.zst" \
         "firmware-server-nic_${v}\\.raw\\.zst" \
-        "intel-gpu_${v}\\.raw\\.zst" \
         "nvidia-open-595_${v}\\.raw\\.zst" \
         "nvidia-open-620_${v}\\.raw\\.zst" \
         "k0s-[0-9][0-9A-Za-z.+-]*\\.raw\\.zst" \
         "nvidia-container-toolkit-[0-9][0-9A-Za-z.+-]*\\.raw\\.zst"
+    if [ "${arch}" = x86_64 ]; then
+        printf '%s\n' \
+            "amd-gpu_${v}\\.raw\\.zst" \
+            "intel-gpu_${v}\\.raw\\.zst"
+    fi
     # The homelab Ignition templates: unversioned, so that
     # releases/latest/download/<name> always names the newest.
     local t
@@ -173,16 +176,24 @@ expected_patterns() {
 }
 
 cmd_verify() {
-    [ $# -ge 3 ] || die "usage: verify DIR VERSION KEYRING [--existing]"
-    local dir="$1" ver="$2" keyring="$3" existing=0
+    [ $# -ge 3 ] || die "usage: verify DIR VERSION KEYRING [--existing] [--arch x86_64|aarch64]"
+    local dir="$1" ver="$2" keyring="$3" existing=0 arch=x86_64
     shift 3
     while [ $# -gt 0 ]; do
         case "$1" in
             --existing) existing=1 ;;
+            --arch)
+                [ $# -ge 2 ] || die "--arch requires x86_64 or aarch64"
+                arch="$2"
+                shift ;;
             *) die "unknown option: $1" ;;
         esac
         shift
     done
+    case "${arch}" in
+        x86_64|aarch64) ;;
+        *) die "unknown arch: ${arch} (expected x86_64 or aarch64)" ;;
+    esac
     check_version "${ver}"
     [ -d "${dir}" ] || die "no such directory: ${dir}"
     local keyring_path
@@ -228,14 +239,14 @@ cmd_verify() {
     if [ "${existing}" = 0 ]; then
         local pattern count
         for name in "${listed[@]}"; do
-            grep -qxEf <(expected_patterns "${ver}") <<<"${name}" \
+            grep -qxEf <(expected_patterns "${ver}" "${arch}") <<<"${name}" \
                 || die "${name} is not a file of release ${ver}"
         done
         while IFS= read -r pattern; do
             count="$(printf '%s\n' "${listed[@]}" | grep -cxE "${pattern}" || true)"
             [ "${count}" -eq 1 ] \
                 || die "release ${ver} needs exactly one file matching ${pattern}, found ${count}"
-        done < <(expected_patterns "${ver}")
+        done < <(expected_patterns "${ver}" "${arch}")
     fi
 
     # What actions/attest needs to accept it as an SPDX SBOM.

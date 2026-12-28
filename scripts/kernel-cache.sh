@@ -162,11 +162,10 @@ seed() {
         if [[ " ${BST_FLAGS:-} " == *" -o arch aarch64 "* ]] || [[ " ${BST_FLAGS:-} " == *" --option arch aarch64 "* ]]; then
             arch="aarch64"
         fi
-        for nvidia_elem in nvidia/nvidia-open-595.bst nvidia/nvidia-open-620.bst; do
-            if [ "${arch}" != aarch64 ] || grep -qE 'arch == ("aarch64"|'\''aarch64'\'')' "elements/${nvidia_elem}" 2>/dev/null; then
-                lts_elements+=("${nvidia_elem}")
-            fi
-        done
+        lts_elements+=(
+            nvidia/nvidia-open-595.bst
+            nvidia/nvidia-open-620.bst
+        )
         local -a mainline_elements=(
             freedesktop-sdk.bst:components/linux.bst
         )
