@@ -40,6 +40,12 @@ build-depends:
 - filename: amd/amd-smi.bst
   config:
     location: /amd-smi
+- filename: amd/amd-ctk.bst
+  config:
+    location: /amd-ctk
+- filename: amd/amdgpu-top.bst
+  config:
+    location: /amdgpu-top
 
 sources:
 - kind: local
@@ -110,11 +116,19 @@ config:
       "sysext%{datadir}/amd_smi/setup.py"
     cp -a "/amd-smi%{libdir}"/libamd_smi.so* "sysext%{libdir}/"
 
-    # Runtime DRM libraries and PCI ID database loaded by libamd_smi.so.
+    # Runtime DRM libraries and PCI ID database loaded by libamd_smi.so and amdgpu_top.
     cp -a "/libdrm%{libdir}"/libdrm.so.2* "sysext%{libdir}/"
     cp -a "/libdrm%{libdir}"/libdrm_amdgpu.so.1* "sysext%{libdir}/"
     install -d "sysext%{datadir}/libdrm"
     cp -a "/libdrm%{datadir}/libdrm/amdgpu.ids" "sysext%{datadir}/libdrm/"
+
+    # AMD Container Toolkit (CDI generator + runtime) and lean amdgpu_top telemetry.
+    cp -a "/amd-ctk%{bindir}/amd-ctk" "sysext%{bindir}/"
+    cp -a "/amd-ctk%{bindir}/amd-container-runtime" "sysext%{bindir}/"
+    cp -a "/amdgpu-top%{bindir}/amdgpu_top" "sysext%{bindir}/"
+    install -d "sysext%{datadir}/licenses"
+    cp -a "/amd-ctk%{datadir}/licenses/amd-ctk" "sysext%{datadir}/licenses/"
+    cp -a "/amdgpu-top%{datadir}/licenses/amdgpu_top" "sysext%{datadir}/licenses/"
 
   - |
     set -euo pipefail
@@ -123,12 +137,14 @@ config:
 
     install -m 0644 sysext-src/amd-gpu-load.service "${unitdir}/"
     install -m 0644 sysext-src/amd-gpu-ldconfig.service "${unitdir}/"
+    install -m 0644 sysext-src/amd-gpu-cdi.service "${unitdir}/"
     install -D -m 0644 sysext-src/50-amd-gpu.preset \
       "sysext%{indep-libdir}/systemd/system-preset/50-amd-gpu.preset"
 
-    # Presets are inert inside a sysext; enable both units directly so
+    # Presets are inert inside a sysext; enable all three units directly so
     # systemd-sysext merge activates them on reload.
     ln -s ../amd-gpu-load.service "${unitdir}/multi-user.target.wants/amd-gpu-load.service"
     ln -s ../amd-gpu-ldconfig.service "${unitdir}/multi-user.target.wants/amd-gpu-ldconfig.service"
+    ln -s ../amd-gpu-cdi.service "${unitdir}/multi-user.target.wants/amd-gpu-cdi.service"
 
   - "%{sysext-pack}"
