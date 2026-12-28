@@ -7,6 +7,7 @@ description: |
 
 build-depends:
   - base/base-stack.bst
+  - freedesktop-sdk.bst:components/sed.bst
 
 sources:
   - kind: local
