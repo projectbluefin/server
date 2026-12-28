@@ -162,6 +162,7 @@ esac
 http_pid=$!
 
 cred() { printf 'type=11,value=io.systemd.credential.binary:%s=%s' "$1" "$(base64 -w0 < "$2")"; }
+countme_off="$(dogfood_countme_off "${work}/no-countme.conf")"
 
 # wait_for <seconds> <pid> <command...>: poll the command once a second until
 # it succeeds (0), or the process exits or the time runs out (1).
@@ -183,6 +184,7 @@ qemu=(qemu-system-x86_64
     -global driver=cfi.pflash01,property=secure,value=on
     -drive if=pflash,format=raw,unit=0,readonly=on,file="${code}"
     -drive if=pflash,format=raw,unit=1,file="${vars}"
+    -smbios "$(cred systemd.unit-dropin.projectbluefin-countme.service "${countme_off}")"
     )
 if [ "${boot}" = http ] && [ ! -s "${vars}.enrolled" ]; then
     # HTTP boot starts the UKI directly, with no systemd-boot to enroll the

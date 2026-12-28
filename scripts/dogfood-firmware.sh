@@ -51,3 +51,21 @@ ovmf_vars_foreign() {
         /usr/share/OVMF/OVMF_VARS.ms.fd \
         || { echo "ERROR: no OVMF_VARS with enrolled vendor keys found (set OVMF_VARS_FOREIGN)" >&2; return 1; }
 }
+
+# Write the systemd drop-in that keeps a dogfood guest out of countme.
+#
+# The production reporter is a timer in the image. Dogfood boots share the
+# release image and a diskless node's /var is volatile, so every QEMU boot
+# would ping countme as a new active system. The service already skips when
+# /etc/projectbluefin/countme/disabled exists; adding the inverse condition
+# makes the two impossible to satisfy together, so the unit is skipped in
+# every phase of every dogfood VM without changing production behaviour.
+# Print the drop-in path for the caller's systemd.unit-dropin.<unit> credential.
+dogfood_countme_off() {
+    local out="${1:?usage: dogfood_countme_off <file>}"
+    cat > "${out}" <<'CONF'
+[Unit]
+ConditionPathExists=/etc/projectbluefin/countme/disabled
+CONF
+    printf '%s\n' "${out}"
+}

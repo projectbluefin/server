@@ -315,6 +315,7 @@ blkid -p "${target}" 2>/dev/null | sed 's/^/    /' || true
 sfdisk -l "${target}" 2>/dev/null | sed -n '/^Device/,$p' | sed 's/^/    /' || true
 
 cred() { printf 'type=11,value=io.systemd.credential.binary:%s=%s' "$1" "$(base64 -w0 < "$2")"; }
+countme_off="$(dogfood_countme_off "${state}/no-countme.conf")"
 
 # shellcheck disable=SC2054 # commas belong to the QEMU options
 qemu=(qemu-system-x86_64
@@ -322,6 +323,7 @@ qemu=(qemu-system-x86_64
     -drive if=pflash,format=raw,unit=0,readonly=on,file="${code}"
     -drive if=pflash,format=raw,unit=1,file="${vars}"
     -display none -no-reboot
+    -smbios "$(cred systemd.unit-dropin.projectbluefin-countme.service "${countme_off}")"
     )
 # shellcheck disable=SC2054 # commas belong to the QEMU options
 disk=(-drive "if=none,id=target,format=raw,file=${target}"

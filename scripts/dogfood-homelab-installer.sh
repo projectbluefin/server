@@ -52,6 +52,7 @@ rm -rf "${state}"
 mkdir -p "${state}"
 fail() { echo "FAIL: $* (logs: ${state})" >&2; exit 1; }
 cred() { printf 'type=11,value=io.systemd.credential.binary:%s=%s' "$1" "$(base64 -w0 < "$2")"; }
+countme_off="$(dogfood_countme_off "${state}/no-countme.conf")"
 
 # A copy of the stick whose systemd-boot starts the profile for <machine>
 # (cp: homelab-control-plane, node: homelab-node).
@@ -92,7 +93,8 @@ vm() {
         -global driver=cfi.pflash01,property=secure,value=on \
         -drive if=pflash,format=raw,unit=0,readonly=on,file="${code}" \
         -drive if=pflash,format=raw,unit=1,file="${state}/${machine}-vars.fd" \
-        -display none -monitor none -no-reboot "${tpm[@]}" "$@" \
+        -display none -monitor none -no-reboot "${tpm[@]}" \
+        -smbios "$(cred systemd.unit-dropin.projectbluefin-countme.service "${countme_off}")" "$@" \
         -serial "file:${log}.ttyS0" -serial "file:${log}.ttyS1" -serial "file:${log}.ttyS2" \
         </dev/null >"${log}.qemu.log" 2>&1 &
     VM_PID=$!
