@@ -481,7 +481,7 @@ def test_release_notes_end_with_the_size_table(release: Path, tmp_path: Path, fa
     assert "| `usr_raw` | 107.0 MiB | **+7.0 MiB (+7.0%)** |" in table
     assert "* **Image sizes**: /usr 107.0 MiB (+7.0 MiB (+7.0%))" in notes
     head, details = notes.split("\n\n<details>\n", 1)
-    assert head.endswith("homelab-profile.md)")
+    assert head.endswith("troubleshooting.md#updates-stuck-on-no-update-needed)")
     assert details == (
         "<summary>Image & sysext sizes (vs 26.09.6)</summary>\n\n"
         f"Measured by CI; `{SIZE_REPORT}` has the exact bytes (informational, not covered by `SHA256SUMS`).\n\n"
