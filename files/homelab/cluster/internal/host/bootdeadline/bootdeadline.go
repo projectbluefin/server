@@ -17,11 +17,7 @@
 //     NotReady, kured cannot run there, and the flag would leave it on the
 //     bad image for good;
 //   - otherwise reboot, so systemd-boot uses up the next try and, after the
-//     last one, falls back to the previous UKI. With a FleetLock server
-//     configured it first takes a reboot slot (bluefin-reboot-lock acquire);
-//     a refused slot exits 75 and the service runs it again later
-//     (RestartForceExitStatus=). An unreachable server (3) does not hold the
-//     rollback: the update it rolls back may be what broke the network.
+//     last one, falls back to the previous UKI.
 //
 // The last try boots as "dirty" (no tries left). It reboots only when another
 // UKI still has tries or no counter, so a node with nothing to fall back to
@@ -32,13 +28,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/fleetlock"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/kube"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 )
-
-// RetryLater is the exit status bluefin-boot-deadline.service restarts on.
-const RetryLater = 75
 
 // fallback reports another UKI systemd-boot would pick over this one: no
 // counter, or tries left.
@@ -59,8 +51,7 @@ func fallback(h *sys.Host) bool {
 
 // Main is bluefin-boot-deadline. Test overrides: BLUEFIN_BLESS_BOOT,
 // BLUEFIN_BOOT_PATH, BLUEFIN_OS_RELEASE, BLUEFIN_REBOOT_LOCKS
-// (space-separated), BLUEFIN_REBOOT_SENTINEL, BLUEFIN_REBOOT_LOCK (the
-// FleetLock client; in-process when unset).
+// (space-separated), BLUEFIN_REBOOT_SENTINEL.
 func Main(h *sys.Host, _ []string) int {
 	bless := h.Env("BLUEFIN_BLESS_BOOT", "/usr/lib/systemd/systemd-bless-boot")
 	sentinel := h.Env("BLUEFIN_REBOOT_SENTINEL", "/run/reboot-required")
@@ -127,21 +118,6 @@ func Main(h *sys.Host, _ []string) int {
 		}
 		h.Log(sys.Warning, msg+"; "+u+" is "+s+": flagged "+sentinel+" for kured to drain and reboot")
 		return 0
-	}
-
-	var rc int
-	if client := h.Getenv("BLUEFIN_REBOOT_LOCK"); client != "" {
-		rc = h.Exec(client, "acquire")
-	} else {
-		rc = fleetlock.Main(h, []string{"acquire"})
-	}
-	switch rc {
-	case 0:
-	case 3:
-		h.Log(sys.Warning, "the FleetLock server could not be reached; the rollback goes ahead without a reboot slot")
-	default:
-		h.Log(sys.Warning, msg+"; no fleet reboot slot, retrying later")
-		return RetryLater
 	}
 
 	h.Log(sys.Err, msg+"; rebooting so systemd-boot falls back after the last try")

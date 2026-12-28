@@ -33,6 +33,9 @@ A green build on `main` publishes `dist/diskless/` as-is to the `testing` channe
 4. Kubernetes, ZFS, and container runtimes ship only as opt-in `systemd-sysext` images, never in the base /usr, and no preset enables them.
 5. /usr is a read-only erofs filesystem verified by dm-verity, pinned by `usrhash=` in a signed UKI. Boot and root selection uses discoverable partitions and verity-derived UUIDs; never hardcode device paths.
 6. One canonical source per fact; do not duplicate content across docs.
+7. No user-facing `/usr/bin/bluefin*` commands; OS glue lives in `/usr/libexec/` only for genuine upstream systemd/FSDK gaps.
+8. No `*-migrate.service` units for pre-1.0 config, preset, or feature changes — document breaking changes in release notes instead.
+9. Never wrap or re-implement `systemd-sysupdate` (manifest fetching, GPG verification, INI parsing).
 
 ## Commit and attribution conventions
 

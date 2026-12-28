@@ -6,6 +6,7 @@
 #   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
 #   publish-release.sh oci               DIR VERSION REF [--channel TAG | --no-channel] [--plain-http] [--pull-back]
 #   publish-release.sh tag-channel       VERSION REF CHANNEL [--plain-http]
+#   publish-release.sh release-channel   DIR VERSION CHANNEL [--dry-run]
 #   publish-release.sh verify-parity     DIR VERSION REF [--plain-http]
 #   publish-release.sh promote-candidate [--soak-hours HOURS] [--release TAG] [--force] [--reason TEXT]
 #   publish-release.sh promote-stable    VERSION REF [--plain-http]
@@ -692,16 +693,111 @@ cmd_tag_channel() {
     output moved "${moved}"
 }
 
+# Update a rolling pre-release channel (e.g. `testing`) with DIR's assets so
+# systemd-sysupdate has a fixed URL (releases/download/<channel>/). Never moves
+# the git tag once the release exists (GITHUB_TOKEN cannot move tags across
+# workflow edits). Uploads versioned assets first, SHA256SUMS and
+# SHA256SUMS.gpg last, then deletes stale assets from earlier versions.
+cmd_release_channel() {
+    [ $# -ge 3 ] || die "usage: release-channel DIR VERSION CHANNEL [--dry-run]"
+    local dir="$1" ver="$2" channel="$3" dry=0
+    shift 3
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    check_version "${ver}"
+    [[ "${channel}" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || die "invalid channel: ${channel}"
+    local sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+    local repo="${GITHUB_REPOSITORY:-projectbluefin/server}"
+
+    local names=() payload_files=() manifest_files=() name
+    mapfile -t names < <(published_files "${dir}")
+    [ "${#names[@]}" -gt 0 ] || die "nothing to publish in ${dir}"
+    for name in "${names[@]}"; do
+        case "${name}" in
+            SHA256SUMS|SHA256SUMS.gpg) manifest_files+=("${dir%/}/${name}") ;;
+            *) payload_files+=("${dir%/}/${name}") ;;
+        esac
+    done
+    [ "${#manifest_files[@]}" -eq 2 ] || die "${dir} must contain SHA256SUMS and SHA256SUMS.gpg"
+
+    local state current="" existing_assets=() asset
+    state="$(release_state "${repo}" "${channel}")"
+    if [ "${state}" = published ]; then
+        mapfile -t existing_assets < <(
+            gh release view "${channel}" --repo "${repo}" --json assets --jq '.assets[].name' \
+                || die "cannot list assets of ${channel} in ${repo}"
+        )
+        for asset in "${existing_assets[@]}"; do
+            if [[ "${asset}" =~ ^bluefin-server_([0-9][0-9A-Za-z.]{0,16})\.raw$ ]]; then
+                if [ -z "${current}" ] || ! is_newest "${current}" "${BASH_REMATCH[1]}"; then
+                    current="${BASH_REMATCH[1]}"
+                fi
+            fi
+        done
+        if ! is_newest "${ver}" "${current}"; then
+            echo "::notice title=${channel} not moved::${channel} stays at v${current}, newer than v${ver}"
+            output moved false
+            return 0
+        fi
+    fi
+
+    local stale=()
+    for asset in "${existing_assets[@]}"; do
+        if ! printf '%s\n' "${names[@]}" | grep -qxF "${asset}"; then
+            stale+=("${asset}")
+        fi
+    done
+
+    local title="Bluefin Server (${channel}) — v${ver}"
+    local notes="Rolling \`${channel}\` channel release pointing at \`v${ver}\` (${sha})."
+    if [ "${dry}" = 1 ]; then
+        if [ "${state}" != published ]; then
+            echo "gh release create ${channel} --repo ${repo} --target ${sha} --prerelease --latest=false --title \"${title}\" --notes \"${notes}\""
+        else
+            echo "gh release edit ${channel} --repo ${repo} --prerelease --latest=false --title \"${title}\" --notes \"${notes}\""
+        fi
+        echo "gh release upload ${channel} --repo ${repo} --clobber ${payload_files[*]}"
+        echo "gh release upload ${channel} --repo ${repo} --clobber ${manifest_files[*]}"
+        for asset in "${stale[@]}"; do
+            echo "gh release delete-asset ${channel} ${asset} --repo ${repo} --yes"
+        done
+        output moved true
+        return 0
+    fi
+
+    if [ "${state}" != published ]; then
+        if [ "${state}" = draft ]; then
+            retry 3 gh release delete "${channel}" --repo "${repo}" --yes
+        fi
+        retry 3 gh release create "${channel}" --repo "${repo}" --target "${sha}" \
+            --prerelease --latest=false --title "${title}" --notes "${notes}"
+    fi
+    retry 3 gh release upload "${channel}" --repo "${repo}" --clobber "${payload_files[@]}"
+    retry 3 gh release upload "${channel}" --repo "${repo}" --clobber "${manifest_files[@]}"
+    retry 3 gh release edit "${channel}" --repo "${repo}" \
+        --prerelease --latest=false --title "${title}" --notes "${notes}"
+    for asset in "${stale[@]}"; do
+        retry 3 gh release delete-asset "${channel}" "${asset}" --repo "${repo}" --yes
+    done
+    output moved true
+}
+
 sub="${1:-}"
 [ $# -gt 0 ] && shift
 case "${sub}" in
     verify) cmd_verify "$@" ;;
     taggable) cmd_taggable "$@" ;;
     release) cmd_release "$@" ;;
+    release-channel) cmd_release_channel "$@" ;;
     oci) cmd_oci "$@" ;;
     tag-channel) cmd_tag_channel "$@" ;;
     verify-parity) cmd_verify_parity "$@" ;;
     promote-candidate) cmd_promote_candidate "$@" ;;
     promote-stable) cmd_promote_stable "$@" ;;
-    *) die "usage: $0 verify|taggable|release|oci|tag-channel|verify-parity|promote-candidate|promote-stable ..." ;;
+    *) die "usage: $0 verify|taggable|release|release-channel|oci|tag-channel|verify-parity|promote-candidate|promote-stable ..." ;;
 esac

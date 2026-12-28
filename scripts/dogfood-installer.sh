@@ -1305,21 +1305,13 @@ source_at() {
         sed -e "s|^Path=https://.*|Path=$1|" "${f}" > "/etc/sysupdate.d/${f##*/}"
     done
 }
-# check <name>: one run of the unit systemd-sysupdate.timer starts, then wait
-# for the bluefin-update-status.service run it triggers.
+# check <name>: one run of the unit systemd-sysupdate.timer starts.
 check() {
-    local before rc=0
-    before="$(systemctl show -P InvocationID bluefin-update-status.service)"
+    local rc=0
     systemctl start --wait systemd-sysupdate.service || rc=$?
-    for _ in $(seq 60); do
-        [ "$(systemctl show -P InvocationID bluefin-update-status.service)" != "${before}" ] \
-            && [ "$(systemctl show -P ActiveState bluefin-update-status.service)" != activating ] && break
-        sleep 1
-    done
     echo "PROBE check-$1=${rc} unit=$(systemctl is-failed systemd-sysupdate.service)"
     journalctl -b -o cat --no-pager -p err "_SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID systemd-sysupdate.service)" \
         | sed "s/^/PROBE-LOG $1 error: /"
-    banner "$1"
 }
 if [ -n "@SOURCE@" ]; then
     source_at http://10.0.2.2:9/

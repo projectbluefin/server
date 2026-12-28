@@ -66,6 +66,9 @@ existing repo convention already does the job.
 - Justfile recipes whose entire body is `just <other-recipe>`.
 - Multiple validation targets (`validate`, `validate-installer`, etc.).
 - A recipe calling a dependency that another recipe already depends on.
+- A user-facing `/usr/bin/bluefin*` command instead of a standard systemd/FSDK tool or a private `/usr/libexec/` helper.
+- A `*-migrate.service` unit for a pre-1.0 config, preset, or feature change instead of a release-note callout.
+- A wrapper or script that re-implements `systemd-sysupdate` (manifest fetching, GPG verification, INI parsing).
 
 ## Verification
 

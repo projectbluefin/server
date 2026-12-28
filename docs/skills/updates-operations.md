@@ -14,8 +14,7 @@ metadata:
 
 - Writing or refining `systemd-sysupdate` transfers (`files/os/sysupdate.d/`) or optional features.
 - Debugging automatic updates, boot counting, `bluefin-boot-deadline.timer`, or `bluefin-update-pending`.
-- Configuring operator holds (`/etc/reboot-lock`), kured interlocks, or FleetLock reboot coordination.
-- Checking how diskless nodes detect newer releases (`bluefin-diskless-update-check`).
+- Configuring operator holds (`/etc/reboot-lock`) or kured interlocks.
 
 ## When NOT to Use
 
@@ -71,25 +70,22 @@ GitHub Releases, verified against the GPG-signed `SHA256SUMS` with
 `Verify=yes`; see [systemd-sysupdate-verification.md](systemd-sysupdate-verification.md).
 
 The `/usr/libexec/bluefin-*` update and first-boot helpers named below are
-symlinks to one static Go binary, `/usr/bin/bluefinctl`, which runs the
-helper its name says (also as `bluefinctl <name>`; see
+symlinks to one private static Go binary, `/usr/libexec/bluefin-host`, which
+runs the helper its name says (see
 [ddi-installer-build.md](ddi-installer-build.md)).
 
 ## Automatic updates on installed nodes
 
 `files/os/systemd/system-preset/80-bluefin-updates.preset` enables FSDK's
 `systemd-sysupdate.timer` (15 min after boot, then every 2 h, randomized) and
-`systemd-sysupdate-reboot.timer` (04:10, randomized; two more runs where the
-fleet reboot lock below is configured), which FSDK's
-`90-sysupdate.preset` would otherwise disable. `systemd-sysupdate.service.d/15-channel.conf`
-dispatches through `bluefinctl sysupdate`: when `/etc/bluefin/channel` is
-absent or `stable` (the default), it runs plain `systemd-sysupdate update`;
-when set to `testing` (`bluefinctl channel testing`), it resolves the latest
-tag from `ghcr.io/projectbluefin/bluefin-server:testing` and runs a host-only
-update with temporary definitions (enabled features follow the OS in
-lock-step; `k0s` and `nvidia-container-toolkit` remain manual). The reboot
-unit runs `systemd-sysupdate reboot`, which reboots only when a newer version
-than the booted one is installed.
+`systemd-sysupdate-reboot.timer` (04:10, randomized), which FSDK's
+`90-sysupdate.preset` would otherwise disable. `systemd-sysupdate.service` runs
+stock `systemd-sysupdate update` directly against `/usr/lib/sysupdate.d/`
+(`stable`, `releases/latest/download/`). To follow `testing`, link
+`/run/sysupdate.d` to `/usr/lib/sysupdate-testing.d` via
+`/etc/tmpfiles.d/bluefin-testing.conf` (pointing at the rolling `testing`
+GitHub pre-release). The reboot unit runs `systemd-sysupdate reboot`, which
+reboots only when a newer version than the booted one is installed.
 
 - **Boot health gate.** The preset enables
   `systemd-boot-check-no-failures.service` (`RequiredBy=boot-complete.target`,
@@ -97,7 +93,7 @@ than the booted one is installed.
   good only after `boot-complete.target`. A good boot is one that reaches
   `multi-user.target` with no failed unit. Only sysupdate-installed UKIs are
   counted, so diskless boots never pull in `boot-complete.target`.
-  `systemd-sysupdate.service.d/30-update-status.conf` orders every update
+  `systemd-sysupdate.service.d/30-boot-complete.conf` orders every update
   check after `boot-complete.target`, so an update source that cannot be
   reached never fails a unit before a counted boot is judged.
 - **Rollback.** systemd-boot only moves on at the *next* boot, so the preset
@@ -122,8 +118,7 @@ than the booted one is installed.
     `auto-restart` sub-state, never `failed`) the node is `NotReady`, has
     nothing to drain and cannot run kured, so it reboots directly.
   - *Operator hold*: `/run/reboot-lock` or `/etc/reboot-lock` stops the
-    reboot and the kured flag, like the nightly reboot below. With a fleet
-    reboot lock configured the reboot also waits for a slot (below).
+    reboot and the kured flag, like the nightly reboot below.
   - After a rollback, `systemd-sysupdate pending` still reports the failed
     version, which would bring the node back to it every night (or through
     kured every two hours). `/usr/libexec/bluefin-update-pending` wraps it and
@@ -147,65 +142,12 @@ than the booted one is installed.
     touches `/run/reboot-required` after each run once `bluefin-update-pending`
     reports an update. Without kured, a Kubernetes node keeps the staged update
     until someone reboots it.
-- **Fleet reboot lock.** Hosts that serve together without Kubernetes can
-  take turns: every local reboot, the nightly one and the boot deadline's,
-  first takes a reboot slot from a
-  [FleetLock](https://coreos.github.io/zincati/development/fleetlock/protocol/)
-  server, the protocol Zincati uses on Fedora CoreOS (for example
-  [poseidon/fleetlock](https://github.com/poseidon/fleetlock) or
-  [coreos/airlock](https://github.com/coreos/airlock)). Configure it in
-  `/etc/bluefin/reboot-lock.conf` (not shipped; write it with Ignition or by
-  hand):
-
-  ```ini
-  URL=https://<fleetlock-host>/
-  GROUP=web
-  ```
-
-  or with the system credentials `bluefin.reboot-lock.url` and
-  `bluefin.reboot-lock.group`, which override the file. `GROUP` defaults to
-  `default`. Without a URL nothing changes, so single hosts and Kubernetes
-  nodes (kured) are unaffected. `/usr/libexec/bluefin-reboot-lock` is the
-  client (no daemon); its client id is the machine ID hashed
-  with an application key (`systemd-id128 machine-id
-  --app-specific=924987751bb64ad68c398e4be4e32e2f`), and every message logs it.
-  - *Acquire*: `bluefin-reboot-lock acquire` is the last `ExecCondition=` of
-    `20-interlock.conf`, so a slot is requested only when the reboot would
-    happen; anything but HTTP 200 (all slots taken, server unreachable) skips
-    that run. `bluefin-fleet-reboot.timer` starts the reboot unit again at
-    04:40 and 05:10, each with up to 30 minutes of random delay, so a group
-    takes turns within one night; only nodes that have the file, or the URL
-    as a system credential PID 1 received (SMBIOS, a `.cred` on the ESP), get
-    these runs: a URL placed only in `/etc/credstore` still works for the
-    lock but gets the single upstream run. `bluefin-boot-deadline` takes a slot
-    before it reboots a counted boot and, when the server refuses one, runs
-    again every 5 minutes (exit 75, `RestartForceExitStatus=`). When the server
-    cannot be reached at all (the client exits 3, not 1) it reboots without a
-    slot, since the update it rolls back may be what broke the network. A node
-    that rebooted for an update still holds its slot, so its tries and the
-    fallback are not delayed.
-  - *Release*: `bluefin-reboot-lock-release.service` gives the slot back after
-    `boot-complete.target`, only when `systemd-bless-boot status` is `good` or
-    `clean` (not counted, e.g. the previous UKI after a rollback), and retries
-    with backoff (1 minute up to 1 hour) until the server confirms. It is
-    enabled in /usr, so nodes that updated into it run it too. A node whose
-    boot is not blessed keeps its slot and holds back its group; release it
-    from anywhere with `curl -H 'fleet-lock-protocol: true' -d
-    '{"client_params":{"id":"<id>","group":"<group>"}}'
-    https://<fleetlock-host>/v1/steady-state`.
 - **Opting out.** `systemctl disable --now systemd-sysupdate-reboot.timer`
   stages updates without rebooting; also disable `systemd-sysupdate.timer` to
   stop updating. Presets apply on first boot only, so nodes installed before
   this preset need `systemctl preset systemd-sysupdate.timer
   systemd-sysupdate-reboot.timer systemd-boot-check-no-failures.service
-  bluefin-boot-deadline.timer` once. `bluefin-update-status.service` is the
-  exception: `bluefin-update-status-migrate.service` (enabled in /usr, run
-  once per installed node) enables and starts it on the first boot into an
-  image that ships it if it is not enabled yet. It never touches the update
-  timers, so an opt-out survives updates.
-- **Update health** (version, last check, staged update, last error) is on
-  the console and SSH login banners; see "Update health on the node" in
-  [systemd-sysupdate-verification.md](systemd-sysupdate-verification.md).
+  bluefin-boot-deadline.timer` once.
 
 ## Diskless and installer boots
 
@@ -215,44 +157,17 @@ drop-ins condition `systemd-sysupdate.service`,
 `/run/machines/rootdisk.raw` exists or the command line has `root=tmpfs`. A
 diskless node updates by rebooting into whatever its boot server serves.
 
-`bluefin-diskless-update-check.timer` (5 min after boot, then hourly; only
-when `/run/machines/rootdisk.raw` exists) tells the node when that would be a
-newer image. `/usr/libexec/bluefin-boot-origin`, which Ignition also uses,
-finds the boot directory from the `StubDeviceURL` EFI variable, the explicit
-http(s) `rd.systemd.pull=` source, or the `import.pull` credential.
-`bluefin-diskless-update-check` then fetches `SHA256SUMS` and `SHA256SUMS.gpg`
-from that directory, verifies them with `gpgv` against the image keyring, and
-compares the `bluefin-server_<ver>.raw` entry with the running `IMAGE_VERSION`
-(`systemd-analyze compare-versions`). When the release is newer and the next
-boot would pull it, it touches `/run/reboot-required` and logs `Bluefin Server
-<ver> is available from <url>`. That holds when the origin resolves the
-version at boot: a netboot UKI served under a fixed name (Booty's
-`bluefin-server-netboot.efi`, via `StubDeviceURL`) that the server swaps for
-the new release. An origin that names a versioned file,
-`bluefin-server_<ver>.raw` (an explicit `rd.systemd.pull=` URL or the
-`import.pull` credential) or `bluefin-server-netboot_<ver>.efi`, is pinned:
-the node would pull the same version again, and kured would drain and reboot
-it on every check. A pinned node only logs `... but this node is pinned to
-<file>; not flagging`; repoint its boot origin to update it. Network and
-signature errors are logged and leave the flag alone; the unit never fails and
-never reboots. Kured reboots a diskless Kubernetes node on the flag. Other
-nodes wait for an operator or fleet tooling to act on it (`test -e
-/run/reboot-required`, `journalctl -u bluefin-diskless-update-check`). The
-boot server (Booty) decides what the next boot pulls.
-
 ## Common Rationalizations
 
 | Rationalization | Reality |
 |---|---|
-| "Diskless nodes need sysupdate." | Diskless nodes update by rebooting into a newer image; sysupdate is disabled when booted diskless, and `bluefin-diskless-update-check` only flags that a newer image is being served. |
+| "Diskless nodes need sysupdate." | Diskless nodes update by rebooting into a newer image; sysupdate is disabled when booted diskless, and the boot server (Booty) decides what the next boot pulls. |
 | "The update timer should reboot Kubernetes nodes too." | Kubernetes nodes reboot through kured (drain first); the reboot unit's `ExecCondition=` stands down while kubelet or k0s runs. |
 | "Boot counting alone rolls back a bad update." | Only on the next boot. `bluefin-boot-deadline.timer` supplies that reboot when a counted boot misses `boot-complete.target`, and `bluefin-update-pending` keeps the node from rebooting into the failed version again. |
-| "Flag every diskless node when a newer release is served." | Only when the next boot would pull it; a pinned origin (`bluefin-server_<ver>.raw`) would pull the same version and loop kured. |
 
 ## Verification
 
 - [ ] `just dogfood-install NEXT=<dir>` passes (install, disk boot with both update timers enabled, A/B update through `systemd-sysupdate.service` with the kured flag and interlock, blessed after `boot-complete.target`).
-- [ ] `just dogfood-check` reports `PROBE update-check=success` for the diskless update check.
 - [ ] `DOGFOOD_BROKEN=unit scripts/dogfood-install.sh <dir> <next> <broken>` passes (a unit failing on `<broken>`: three deadline reboots, fallback to `<next>`, then no kured flag and no nightly reboot).
 
 ## See also

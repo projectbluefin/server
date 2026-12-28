@@ -27,12 +27,7 @@ PRESET = PRESETS / "80-bluefin-updates.preset"
 ELEMENTS = ROOT / "elements" / "bluefin-server"
 KURED = UNITS / "systemd-sysupdate.service.d" / "20-kured.conf"
 INTERLOCK = UNITS / "systemd-sysupdate-reboot.service.d" / "20-interlock.conf"
-MIGRATE_UNIT = UNITS / "bluefin-update-status-migrate.service"
-STATUS_HOOK = UNITS / "systemd-sysupdate.service.d" / "30-update-status.conf"
-STATUS_UNIT = UNITS / "bluefin-update-status.service"
-# bluefin-update-status and bluefin-update-status-migrate (bluefinctl).
-STATUS_SOURCE = ROOT / "files" / "homelab" / "cluster" / "internal" / "host" / "updatestatus" / "updatestatus.go"
-MOTD_LINK = ROOT / "files" / "os" / "tmpfiles.d" / "40-bluefin-motd.conf"
+BOOT_COMPLETE_HOOK = UNITS / "systemd-sysupdate.service.d" / "30-boot-complete.conf"
 DISKLESS_ONLY = "/run/machines/rootdisk.raw"
 
 
@@ -74,8 +69,6 @@ def test_preset_enables_the_update_timers_and_the_health_gate() -> None:
         ["enable", "systemd-sysupdate-reboot.timer"],
         ["enable", "systemd-boot-check-no-failures.service"],
         ["enable", "bluefin-boot-deadline.timer"],
-        ["enable", "bluefin-update-status.service"],
-        ["enable", "bluefin-diskless-update-check.timer"],
     ]
 
 
@@ -84,10 +77,6 @@ def test_preset_enables_the_update_timers_and_the_health_gate() -> None:
     [
         "bluefin-boot-deadline.service",
         "bluefin-boot-deadline.timer",
-        "bluefin-fleet-reboot.timer",
-        "bluefin-reboot-lock-release.service",
-        "bluefin-update-status-migrate.service",
-        "bluefin-update-status.service",
         "systemd-sysupdate-reboot.service.d/10-diskless.conf",
         "systemd-sysupdate-reboot.timer.d/10-diskless.conf",
         "systemd-sysupdate.service.d/10-diskless.conf",
@@ -112,12 +101,12 @@ def test_sysupdated_masks_the_uki_transfer_only_on_diskless_boots(tmp_path: Path
     assert needs_boot == ["20-uki.transfer", "21-uki-mainline.transfer"]
 
     argv = shlex.split(ini(UNITS / "systemd-sysupdated.service.d" / "10-diskless.conf")["Service"]["ExecStartPre"])
-    assert argv == ["/usr/bin/bluefinctl", "mask-uki-transfer"]
+    assert argv == ["/usr/libexec/bluefin-host", "mask-uki-transfer"]
     if diskless:
         (tmp_path / "run" / "machines").mkdir(parents=True)
         (tmp_path / "run" / "machines" / "rootdisk.raw").touch()
     for _ in range(2):
-        subprocess.run([str(host_bin / "bluefinctl"), argv[1], f"--root={tmp_path}"], check=True)
+        subprocess.run([str(host_bin / "bluefin-host"), argv[1], f"--root={tmp_path}"], check=True)
 
     for name in needs_boot:
         mask = tmp_path / "run" / "sysupdate.d" / name
@@ -132,62 +121,13 @@ def test_kured_flag_is_set_only_when_an_update_is_pending() -> None:
     cmd = service["ExecStopPost"]
     # bluefin-update-pending wraps `systemd-sysupdate pending` and says no
     # when that version already failed its boot tries (test_update_pending.py).
-    # `bluefinctl kured-flag` touches /run/reboot-required when
+    # `bluefin-host kured-flag` touches /run/reboot-required when
     # bluefin-update-pending reports an update (test_update_pending.py runs it).
-    assert cmd == "/usr/bin/bluefinctl kured-flag"
+    assert cmd == "/usr/libexec/bluefin-host kured-flag"
     for dropin in (UNITS / "systemd-sysupdate.service.d").iterdir():
         keys = {key for section in ini(dropin).values() for key in section}
         assert "ExecStartPost" not in keys, dropin
-        if dropin.name == "15-channel.conf":
-            assert values(dropin, "ExecStart") == ["", "/usr/bin/bluefinctl sysupdate"]
-        else:
-            # Only 15-channel.conf overrides ExecStart; it dispatches to plain
-            # `systemd-sysupdate update` on stable or GHCR-resolved testing.
-            assert "ExecStart" not in keys, dropin
-
-
-def test_sysupdate_dispatches_plain_on_stable_and_rejects_invalid_channel(tmp_path: Path, host_bin: Path) -> None:
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    log = tmp_path / "calls.log"
-    fake = bindir / "systemd-sysupdate"
-    fake.write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n', encoding="utf-8")
-    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-    ch_file = tmp_path / "channel"
-    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", BLUEFIN_CHANNEL_FILE=str(ch_file))
-
-    res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
-    assert res.returncode == 0, res.stderr
-    assert log.read_text(encoding="utf-8").splitlines() == ["update"]
-
-    ch_file.write_text("stable\n", encoding="utf-8")
-    res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
-    assert res.returncode == 0, res.stderr
-    assert log.read_text(encoding="utf-8").splitlines() == ["update", "update"]
-
-    ch_file.write_text("invalid\n", encoding="utf-8")
-    res = subprocess.run([str(host_bin / "bluefinctl"), "sysupdate"], capture_output=True, text=True, env=env)
-    assert res.returncode == 1
-    assert "<3>bluefinctl sysupdate: invalid update channel" in res.stdout
-
-
-def test_channel_command_gets_and_sets_channel(tmp_path: Path, host_bin: Path) -> None:
-    ch_file = tmp_path / "etc" / "bluefin" / "channel"
-    env = dict(os.environ, BLUEFIN_ROOT=str(tmp_path), BLUEFIN_CHANNEL_FILE=str(ch_file), BLUEFIN_SYSTEMCTL="true")
-
-    res = subprocess.run([str(host_bin / "bluefinctl"), "channel"], capture_output=True, text=True, env=env)
-    assert res.returncode == 0 and res.stdout == "stable\n"
-
-    res = subprocess.run([str(host_bin / "bluefinctl"), "channel", "testing"], capture_output=True, text=True, env=env)
-    assert res.returncode == 0, res.stderr
-    assert ch_file.read_text(encoding="utf-8") == "testing\n"
-
-    res = subprocess.run([str(host_bin / "bluefinctl"), "channel"], capture_output=True, text=True, env=env)
-    assert res.returncode == 0 and res.stdout == "testing\n"
-
-    res = subprocess.run([str(host_bin / "bluefinctl"), "channel", "stable"], capture_output=True, text=True, env=env)
-    assert res.returncode == 0, res.stderr
-    assert not ch_file.exists()
+        assert "ExecStart" not in keys, dropin
 
 
 def test_reboot_is_held_by_the_operator_lock_files() -> None:
@@ -202,7 +142,7 @@ def test_reboot_is_held_by_the_operator_lock_files() -> None:
 
 def test_reboot_skips_an_update_that_already_failed_its_tries() -> None:
     conds = values(INTERLOCK, "ExecCondition")
-    assert len(conds) == 3
+    assert len(conds) == 2
     assert conds[0] == "/usr/libexec/bluefin-update-pending"
 
 
@@ -210,7 +150,7 @@ def _run_interlock(
     tmp_path: Path, host_bin: Path, states: dict[str, str], substates: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     argv = shlex.split(values(INTERLOCK, "ExecCondition")[1])
-    assert argv == ["/usr/bin/bluefinctl", "kube-interlock"], argv
+    assert argv == ["/usr/libexec/bluefin-host", "kube-interlock"], argv
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     fake = bindir / "systemctl"
@@ -224,7 +164,7 @@ def _run_interlock(
     fake.write_text("\n".join(lines) + "\n", encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}")
-    return subprocess.run([str(host_bin / "bluefinctl"), argv[1]], capture_output=True, text=True, env=env)
+    return subprocess.run([str(host_bin / "bluefin-host"), argv[1]], capture_output=True, text=True, env=env)
 
 
 def test_reboot_proceeds_without_kubernetes(tmp_path: Path, host_bin: Path) -> None:
@@ -268,56 +208,7 @@ def test_kured_hook_moved_into_the_unit_directory() -> None:
     assert not (ROOT / "files" / "os" / "systemd" / "systemd-sysupdate.service.d").exists()
 
 
-def test_every_update_run_refreshes_the_login_banners() -> None:
-    # A failed run stays a failed unit and also reaches the console and SSH
-    # banners; a successful one clears the error there.
-    unit = ini(STATUS_HOOK)["Unit"]
-    assert unit["OnSuccess"] == "bluefin-update-status.service"
-    assert unit["OnFailure"] == "bluefin-update-status.service"
-
-
 def test_update_checks_wait_for_a_counted_boot_to_be_judged() -> None:
     # An unreachable update source must never fail a unit before
     # systemd-boot-check-no-failures has blessed a boot-counted image.
-    assert ini(STATUS_HOOK)["Unit"]["After"] == "boot-complete.target"
-
-
-def test_the_banner_unit_runs_the_status_helper_with_persistent_state() -> None:
-    service = ini(STATUS_UNIT)["Service"]
-    assert service["Type"] == "oneshot"
-    assert service["ExecStart"] == "/usr/libexec/bluefin-update-status"
-    assert service["StateDirectory"] == "bluefin-update-status"
-    assert '"/var/lib/bluefin-update-status"' in STATUS_SOURCE.read_text(encoding="utf-8")
-    assert ini(STATUS_UNIT)["Install"]["WantedBy"] == "multi-user.target"
-
-
-def test_the_banners_are_the_files_agetty_login_and_sshd_read() -> None:
-    script = STATUS_SOURCE.read_text(encoding="utf-8")
-    # agetty merges /run/issue.d with the image's /usr/lib/issue.d banner.
-    assert '"/run/issue.d/40-bluefin-update.issue"' in script
-    assert (ROOT / "files" / "os" / "issue.d" / "30-bluefin.issue").name < "40-bluefin-update.issue"
-    # shadow's login (MOTD_FILE /etc/motd) and sshd (PrintMotd) read only
-    # /etc/motd; it links to the runtime file, never over an operator's own.
-    assert '"/run/motd"' in script
-    lines = [line.split() for line in MOTD_LINK.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
-    assert lines == [["L", "/etc/motd", "-", "-", "-", "-", "../run/motd"]]
-
-
-def test_nodes_that_updated_into_the_banner_unit_enable_it_once() -> None:
-    # Presets apply on first boot only (#367). The migration is enabled in
-    # /usr so it runs on updated nodes, once, on installed nodes only.
-    unit = ini(MIGRATE_UNIT)
-    assert unit["Service"]["Type"] == "oneshot"
-    assert unit["Service"]["ExecStart"] == "/usr/libexec/bluefin-update-status-migrate"
-    assert "!/var/lib/bluefin/update-status-migrate.stamp" in values(MIGRATE_UNIT, "ConditionPathExists")
-    usr = (ROOT / "elements" / "oci" / "bluefin-server-usr.bst").read_text(encoding="utf-8")
-    assert "multi-user.target.wants/bluefin-update-status-migrate.service" in usr
-
-
-def test_the_migration_never_reenables_the_update_timers() -> None:
-    # An operator who disabled the update or reboot timer keeps them off.
-    source = STATUS_SOURCE.read_text(encoding="utf-8")
-    migrate = source[source.index("func Migrate("):]
-    code = [line.strip() for line in migrate.splitlines() if not line.lstrip().startswith("//")]
-    assert 'const unit = "bluefin-update-status.service"' in code
-    assert not [line for line in code if ".timer" in line or "preset-all" in line or "system-preset" in line]
+    assert ini(BOOT_COMPLETE_HOOK)["Unit"]["After"] == "boot-complete.target"

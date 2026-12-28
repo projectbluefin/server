@@ -28,8 +28,8 @@ def sysext_names() -> list[str]:
     return sorted(p.name.removesuffix("-sysext.bst") for p in elems)
 
 
-def bluefinctl_commands() -> set[str]:
-    src = (ROOT / "files" / "homelab" / "cluster" / "cmd" / "bluefinctl" / "main.go").read_text(encoding="utf-8")
+def bluefin_host_commands() -> set[str]:
+    src = (ROOT / "files" / "homelab" / "cluster" / "cmd" / "bluefin-host" / "main.go").read_text(encoding="utf-8")
     return set(re.findall(r'"([a-z0-9-]+)":\s+[a-z]+\.[A-Z]', src))
 
 
@@ -69,13 +69,13 @@ def test_all_sysupdate_features_and_components_are_documented() -> None:
         assert f"component:{comp}" in sysext_docs, f"component:{comp} missing from docs/sysexts/"
 
 
-def test_documented_bluefinctl_subcommands_exist() -> None:
-    valid = bluefinctl_commands()
-    assert valid, "failed to parse bluefinctl commands"
+def test_documented_bluefin_host_subcommands_exist() -> None:
+    valid = bluefin_host_commands()
+    assert valid, "failed to parse bluefin-host commands"
     for doc in operator_doc_files():
         text = doc.read_text(encoding="utf-8")
-        for cmd in re.findall(r"bluefinctl\s+([a-z0-9-]+)", text):
-            assert cmd in valid, f"{doc}: unknown bluefinctl command '{cmd}'"
+        for cmd in re.findall(r"bluefin-host\s+([a-z0-9-]+)", text):
+            assert cmd in valid, f"{doc}: unknown bluefin-host command '{cmd}'"
 
 
 def test_documented_bluefin_units_exist() -> None:
@@ -92,7 +92,7 @@ def test_operator_docs_contain_no_banned_regressions() -> None:
         (r"exo-prime", "internal lab hostname"),
         (r"user=jorge", "personal username"),
         (r"bluefin\.install-home-server=1", "wrong karg syntax (use systemd.set_credential=)"),
-        (r"\bbluefin-host\b", "renamed to bluefinctl"),
+        (r"\bbluefinctl\b", "removed in favor of private /usr/libexec/bluefin-host"),
     ]
     for doc in operator_doc_files():
         text = doc.read_text(encoding="utf-8")

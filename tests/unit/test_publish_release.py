@@ -1192,3 +1192,88 @@ def test_verify_parity_detects_tampered_file(tmp_path: Path) -> None:
     bad = subprocess.run(["bash", str(SCRIPT), "verify-parity", str(rel), VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
     assert bad.returncode != 0
     assert "do not match SHA256SUMS" in bad.stderr
+
+
+def test_release_channel_uploads_manifest_last_and_cleans_stale(tmp_path: Path) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    (rel / "bluefin-server_26.12.200.raw").write_bytes(b"img")
+    (rel / "SHA256SUMS").write_text("0" * 64 + "  bluefin-server_26.12.200.raw\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    echo \'published\' ;;\n'
+        '  "release view")\n'
+        '    echo \'bluefin-server_26.12.100.raw\'\n'
+        '    echo \'SHA256SUMS\'\n'
+        '    echo \'SHA256SUMS.gpg\' ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "GITHUB_SHA": "deadbeef",
+        "GITHUB_OUTPUT": str(out),
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "release-channel", str(rel), "26.12.200", "testing"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "moved=true\n"
+    calls = log.read_text().splitlines()
+    assert not any(c.startswith("release create ") for c in calls)
+    payload_idx = next(i for i, c in enumerate(calls) if "release upload testing " in c and "bluefin-server_26.12.200.raw" in c)
+    manifest_idx = next(i for i, c in enumerate(calls) if "release upload testing " in c and "SHA256SUMS.gpg" in c)
+    delete_idx = next(i for i, c in enumerate(calls) if "release delete-asset testing bluefin-server_26.12.100.raw" in c)
+    assert payload_idx < manifest_idx < delete_idx
+
+
+def test_release_channel_refuses_downgrade(tmp_path: Path) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    (rel / "bluefin-server_26.12.90.raw").write_bytes(b"img")
+    (rel / "SHA256SUMS").write_text("0" * 64 + "  bluefin-server_26.12.90.raw\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    echo \'published\' ;;\n'
+        '  "release view")\n'
+        '    echo \'bluefin-server_26.12.100.raw\' ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "GITHUB_SHA": "deadbeef",
+        "GITHUB_OUTPUT": str(out),
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "release-channel", str(rel), "26.12.90", "testing"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "moved=false\n"
+    assert not any("upload" in c or "delete-asset" in c for c in log.read_text().splitlines())

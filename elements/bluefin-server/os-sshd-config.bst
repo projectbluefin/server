@@ -1,16 +1,10 @@
 kind: manual
 description: |
-  sshd configuration. The main sshd_config, which only includes
-  /etc/ssh/sshd_config.d/*.conf, goes to the factory /etc. The vendor
-  drop-in goes to /usr/lib/bluefin/sshd_config.d:
-  bluefin-migrate-etc-vendor (os-host.bst) copies it into
-  /etc/ssh/sshd_config.d as a regular file and refreshes that copy every
-  boot while it is still a version an image shipped. A disk install keeps
-  /etc across A/B updates, so a factory copy would stay at the version the
-  node first booted; a link would follow /usr but dangle in the persistent
-  /etc after a fallback to the previous UKI, whose /usr has no
-  /usr/lib/bluefin, and sshd would refuse to start. An operator's own file
-  of that name is left alone.
+  sshd configuration. The main sshd_config includes
+  /etc/ssh/sshd_config.d/*.conf, and the vendor drop-in installs directly
+  into the factory /etc/ssh/sshd_config.d/ so new installs and diskless
+  boots get UsePAM yes and key-only defaults without a boot-time migration
+  helper.
 
 build-depends:
   - base/base-stack.bst
@@ -31,4 +25,4 @@ config:
     - |
       set -eu
       install -Dm0644 ssh-src/sshd_config "%{install-root}/etc/ssh/sshd_config"
-      install -Dm0644 dropin-src/*.conf -t "%{install-root}/usr/lib/bluefin/sshd_config.d/"
+      install -Dm0644 dropin-src/*.conf -t "%{install-root}/etc/ssh/sshd_config.d/"

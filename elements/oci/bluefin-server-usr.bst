@@ -83,8 +83,6 @@ config:
     # Vendor drop-ins go to /usr/lib, not the factory /etc: tmpfiles' C
     # never overwrites, so a copy in /etc would stay at the version an
     # installed node first booted. An /etc file of the same name overrides.
-    # bluefin-migrate-etc-vendor removes the sysctl/journald copies older
-    # images left and refreshes the sshd one in place, every boot.
     mkdir -p /sysroot/usr/lib/systemd/journald.conf.d /sysroot/usr/lib/sysctl.d
     printf '[Journal]\nForwardToConsole=no\nMaxLevelConsole=warning\n' > /sysroot/usr/lib/systemd/journald.conf.d/10-console.conf
     printf 'kernel.printk = 3 4 1 3\n' > /sysroot/usr/lib/sysctl.d/10-console.conf
@@ -132,75 +130,8 @@ config:
     # world-writable. /etc is copied from the factory tree with its modes,
     # which would let any local user rewrite /etc/sudoers.d or unit files.
     # Clear group/other write on everything but sticky directories.
-    factory=/sysroot/usr/share/factory/etc
-    # tmpfiles C only copies what is missing, and a disk install keeps /etc
-    # across A/B updates, so a fixed image does not by itself fix a node
-    # installed from an older one. Record what needs repairing there; the
-    # one-shot unit below clears the same bits on the node's next boot.
-    # A z line would do it too, but z asserts the factory mode on *every*
-    # boot and would undo an operator's own tightening of, say, a
-    # sshd_config.d drop-in; chmod go-w only ever removes access.
-    # /usr/libexec/bluefin-repair-etc-modes (bluefinctl, os-host.bst)
-    # reads the list.
-    mkdir -p /sysroot/usr/lib/bluefin
-    list=/sysroot/usr/lib/bluefin/etc-mode-repair.list
-    find "${factory}" -mindepth 1 \( -type d ! -perm -1000 -o -type f \) -perm /022 -printf '%P\n' | LC_ALL=C sort > "${list}"
-    test -L /sysroot/usr/libexec/bluefin-repair-etc-modes
-
-    unit=/sysroot/usr/lib/systemd/system/bluefin-repair-etc-modes.service
-    cat > "${unit}" <<'EOF'
-    [Unit]
-    Description=Clear group/other write from /etc paths left by older images
-    Documentation=file:/usr/libexec/bluefin-repair-etc-modes
-    ConditionPathExists=!/var/lib/bluefin/etc-mode-repair.stamp
-    ConditionPathExists=/usr/lib/bluefin/etc-mode-repair.list
-    After=systemd-tmpfiles-setup.service
-    # Finish before anything can log in and before sshd reads its drop-ins.
-    Before=systemd-user-sessions.service sshd.service
-
-    [Service]
-    Type=oneshot
-    RemainAfterExit=yes
-    ExecStart=/usr/libexec/bluefin-repair-etc-modes
-
-    [Install]
-    WantedBy=multi-user.target
-    EOF
-    # Enabled in /usr, not by preset, so nodes that updated into it run it.
-    # The unit itself orders after systemd-tmpfiles-setup (factory /etc in
-    # place) and before sshd.service (which reads the drop-in it refreshes).
-    mkdir -p /sysroot/usr/lib/systemd/system/sysinit.target.wants
-    ln -sf ../bluefin-migrate-etc-vendor.service \
-      /sysroot/usr/lib/systemd/system/sysinit.target.wants/bluefin-migrate-etc-vendor.service
-    mkdir -p /sysroot/usr/lib/systemd/system/multi-user.target.wants
-    ln -sf ../bluefin-repair-etc-modes.service \
-      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-repair-etc-modes.service
-    # Presets apply on first boot only, so a node that updated from an image
-    # without bluefin-update-status.service never enables it; this one-shot
-    # does, once per installed node (projectbluefin/server#367).
-    ln -sf ../bluefin-update-status-migrate.service \
-      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-update-status-migrate.service
-    # The same for 80-bluefin-unused.preset (isnsd, systemd-homed).
-    ln -sf ../bluefin-disable-unused-migrate.service \
-      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-disable-unused-migrate.service
-    # Presets apply on first boot only; enable the sysupdate feature prune in
-    # /usr so nodes updating into this image run it too (#688).
-    ln -sf ../bluefin-sysupdate-migrate.service \
-      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-sysupdate-migrate.service
-    # Enabled in /usr, not by preset: a node that updated into this image
-    # must still give its FleetLock slot back once an operator configures a
-    # server, or its group stops rebooting. Inert without a server.
-    ln -sf ../bluefin-reboot-lock-release.service \
-      /sysroot/usr/lib/systemd/system/multi-user.target.wants/bluefin-reboot-lock-release.service
-    # The fleet reboot lock's extra nightly runs, for the same reason. Wanted
-    # by the reboot timer rather than timers.target, so disabling that timer
-    # still stops every automatic reboot. Inert without a configured server.
-    mkdir -p /sysroot/usr/lib/systemd/system/systemd-sysupdate-reboot.timer.wants
-    ln -sf ../bluefin-fleet-reboot.timer \
-      /sysroot/usr/lib/systemd/system/systemd-sysupdate-reboot.timer.wants/bluefin-fleet-reboot.timer
-
     find /sysroot \( -type d ! -perm -1000 -o -type f \) -perm /022 -exec chmod go-w {} +
-    echo "Cleared group/other write; /etc paths to repair in place: $(wc -l < "${list}")"
+    echo "Cleared group/other write from /sysroot"
 
   - |
     set -eu
