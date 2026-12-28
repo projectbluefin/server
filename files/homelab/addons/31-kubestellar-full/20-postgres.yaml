@@ -32,7 +32,7 @@ spec:
     spec:
       containers:
       - name: postgresql
-        image: docker.io/library/postgres:17.9-alpine@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
+        image: docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         args: ["-c", "max_connections=1000"]
         env:
         - name: POSTGRES_PASSWORD

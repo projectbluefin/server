@@ -233,6 +233,23 @@ def test_renovate_tracks_every_justfile_tool_image_by_tag_and_digest() -> None:
     assert found == set(pinned.values()), "a Justfile tool image the docker manager does not match"
 
 
+def test_renovate_tracks_the_hand_written_kubeflex_postgres_image() -> None:
+    patterns = [js_regex(p) for p in RENOVATE["kubernetes"]["managerFilePatterns"]]
+    managed = [p for p in tracked_files() if any(r.search(p) for r in patterns)]
+    assert managed == ["files/homelab/addons/31-kubestellar-full/20-postgres.yaml"]
+
+    images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[0]).read_text(encoding="utf-8"), re.M)
+    assert len(images) == 1, images
+    pin = re.fullmatch(r"docker\.io/library/postgres:17\.([0-9]+)-alpine@sha256:[0-9a-f]{64}", images[0])
+    assert pin, images[0]
+    assert int(pin.group(1)) >= 12, "17.10 to 17.12 are security releases"
+
+    rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["docker.io/library/postgres"]]
+    assert [r.get("matchManagers") for r in rules] == [["kubernetes"]] * len(rules)
+    assert any(r.get("matchUpdateTypes") == ["major"] and r.get("enabled") is False for r in rules)
+    assert any("matchUpdateTypes" not in r and r.get("automerge") is False for r in rules)
+
+
 def test_renovate_leaves_the_oras_version_to_track_binaries() -> None:
     # track-binaries.py moves the Justfile tag together with the setup-oras
     # url and checksum; a Renovate tag bump would split them.
