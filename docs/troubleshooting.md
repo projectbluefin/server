@@ -52,6 +52,40 @@ On diskless nodes, the journal lives in RAM and is lost on reboot unless you eit
 - **Stuck counted boot**: `bluefin-boot-deadline.timer` reboots after 15 minutes if `boot-complete.target` is never reached.
 - **Broken `/etc` state on a diskless node**: Fix the Ignition config and reboot; diskless nodes start from a clean `/etc` every boot.
 
+## Updates stuck on "No update needed"
+
+**Symptom**: an installed node stays on an old version while newer releases exist, and `systemd-sysupdate` reports "No update needed".
+
+**Cause**: an optional feature enabled under `/etc/sysupdate.d/<feature>.feature.d/` has been retired from the releases. `systemd-sysupdate` only applies an update when the release provides every enabled feature. The known example is `homebrew`: Homebrew is now [part of the base image](system-containers.md).
+
+Newer releases archive retired drop-ins automatically. A node that stalled before getting that cleanup needs this manual fix once.
+
+1. List the features that have a drop-in:
+
+   ```bash
+   ls -d /etc/sysupdate.d/*.feature.d
+   ```
+
+2. If `homebrew` is not the one, check each listed feature. Find its transfer files and the file names they expect, then compare those names with the newest release manifest:
+
+   ```bash
+   grep -l 'Features=.*<feature>' /usr/lib/sysupdate.d/*.transfer
+   grep '^MatchPattern=' <transfer-file>
+   curl -fsSL https://github.com/projectbluefin/server/releases/latest/download/SHA256SUMS
+   ```
+
+   The first `MatchPattern=` is the release file name, with `@v` standing for the version. A feature is retired if the manifest lists no matching file.
+
+3. Move the retired feature's drop-in aside and start the update (shown for `homebrew`):
+
+   ```bash
+   sudo mv /etc/sysupdate.d/homebrew.feature.d /etc/sysupdate.d/homebrew.feature.d.disabled
+   sudo systemctl start systemd-sysupdate.service
+   journalctl -u systemd-sysupdate.service -b
+   ```
+
+The update is staged into the inactive slot and takes effect after a reboot. See [Automatic Updates and Rollback](updates.md#automatic-updates-and-rollback).
+
 ## Opt into the testing branch
 
 Use `testing` to validate fixes before the weekly Tuesday `stable` promotion. `testing` updates every time a new change goes into Bluefin. 

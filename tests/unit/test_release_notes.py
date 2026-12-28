@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -108,6 +109,32 @@ def test_render_resources_image_sizes_zero_and_nonzero_deltas() -> None:
         "USB installer 922.0 MiB (+4.0 KiB (+0.0%))"
     ) in out
     assert "* **OCI**: `ghcr.io/projectbluefin/bluefin-server:26.11.3142`" in out
+
+
+def test_render_resources_links_stuck_update_recovery() -> None:
+    sha = "0" * 40
+    out = rn.render_resources(
+        version="26.12.3358",
+        sha=sha,
+        repo="projectbluefin/server",
+        server_url="https://github.com",
+        report=None,
+    )
+    url = f"https://github.com/projectbluefin/server/blob/{sha}/docs/troubleshooting.md#"
+    bullet = (
+        '* **Updates stuck on "No update needed"?** An optional feature you enabled may have been retired: '
+        f"[how to fix it]({url}"
+    )
+    assert bullet in out
+    anchor = out.split(url, 1)[1].split(")", 1)[0]
+    troubleshooting = (ROOT / "docs" / "troubleshooting.md").read_text(encoding="utf-8")
+    # GitHub heading slugs: lowercase, drop punctuation, spaces become hyphens.
+    slugs = {
+        re.sub(r"[^\w\- ]", "", line.lstrip("#").strip().lower()).replace(" ", "-")
+        for line in troubleshooting.splitlines()
+        if line.startswith("#")
+    }
+    assert anchor in slugs
 
 
 def test_render_size_details_with_and_without_baseline() -> None:

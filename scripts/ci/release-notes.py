@@ -140,6 +140,12 @@ def render_resources(
         f"[Extensions (`systemd-sysext`)]({docs}/systemd-sysext-extensions.md) · "
         f"[Homelab profiles]({docs}/homelab-profile.md)"
     )
+    # Fixed text on every release: stalled nodes never receive the automatic cleanup,
+    # and they may jump to any later release from any earlier one.
+    lines.append(
+        '* **Updates stuck on "No update needed"?** An optional feature you enabled may have been retired: '
+        f"[how to fix it]({base_url}/blob/{sha}/docs/troubleshooting.md#updates-stuck-on-no-update-needed)"
+    )
     return "\n".join(lines)
 
 
