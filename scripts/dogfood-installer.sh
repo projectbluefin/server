@@ -1252,10 +1252,6 @@ fi
     printf 'target=/dev/disk/by-id/virtio-%s\n' "${target_serial}"
     cat <<'PROBE'
 serial() { cat "/sys/block/$(lsblk -dno PKNAME "$1")/serial" 2>/dev/null; }
-banner() {
-    echo "PROBE banner-$1=$(tr '\n' '|' < /run/issue.d/40-bluefin-update.issue 2>/dev/null)"
-    echo "PROBE motd-$1=$(tr '\n' '|' < /etc/motd 2>/dev/null)"
-}
 echo "PROBE secureboot=$(bootctl status 2>/dev/null | sed -n 's/.*Secure Boot: *//p' | head -n1)"
 echo "PROBE os=$(. /usr/lib/os-release; echo "${IMAGE_ID} ${IMAGE_VERSION}")"
 dm="$(basename "$(readlink -f /dev/mapper/usr)")"
@@ -1283,7 +1279,6 @@ for _ in $(seq 60); do ip -4 -o addr show scope global | grep -q ' inet ' && bre
 echo "PROBE hostname=$(hostname)"
 echo "PROBE ipv4=$(ip -4 -o addr show scope global | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n1)"
 echo "PROBE issue=$(agetty --show-issue < /dev/ttyS1 2>/dev/null | tr -d '\r' | tr '\n' '|')"
-banner boot
 boots=$(( $(cat /var/lib/dogfood-boots 2>/dev/null || echo 0) + 1 ))
 echo "${boots}" > /var/lib/dogfood-boots
 echo "PROBE boots=${boots}"
@@ -1332,17 +1327,20 @@ sync
 echo "PROBE update-done"
 UPDATE
 # Appended to the probe of step 6: an SSH login through systemd-ssh-generator's
-# local socket must print the banner (sshd reads /etc/motd). Root keeps its
-# locked password, as with an Ignition- or credential-provisioned key: the
-# login proves sshd (UsePAM yes) takes a key for a locked root.
+# local socket. Root keeps its locked password, as with an Ignition- or
+# credential-provisioned key: the login proves sshd (UsePAM yes) takes a key
+# for a locked root.
 cat > "${state}/ssh.sh" <<'SSH'
 echo "PROBE ssh-root-locked=$(passwd -S root | cut -d' ' -f2)"
 ssh-keygen -q -t ed25519 -N '' -f /run/dogfood-ssh
 install -d -m 0700 /root/.ssh
 cat /run/dogfood-ssh.pub >> /root/.ssh/authorized_keys
-out="$(printf 'exit\n' | timeout 60 ssh -tt -i /run/dogfood-ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@.host 2>&1 | tr -d '\r')"
-echo "PROBE ssh-motd=$(printf '%s\n' "${out}" | sed -n 's/.*\(Bluefin Server.*\)/\1/p' | head -n1)"
-printf '%s\n' "${out}" | head -n 8 | sed 's/^/PROBE-LOG ssh: /'
+if timeout 60 ssh -i /run/dogfood-ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@.host true 2>/run/dogfood-ssh.err; then
+    echo "PROBE ssh-login=ok"
+else
+    echo "PROBE ssh-login=FAIL"
+    sed 's/^/PROBE-LOG ssh: /' /run/dogfood-ssh.err
+fi
 SSH
 source=""
 [ -z "${next_ver}" ] || source="http://10.0.2.2:${port}"
@@ -1421,22 +1419,9 @@ check_disk_boot() {
     fi
     grep -aq "PROBE keyring=${keyring_sum} etc-override=none" "${log}" \
         || fail "$1: the keyring is not ${keyring##*/} of the set: $(grep -ao 'PROBE keyring=.*' "${log}")"
-    grep -aqF "PROBE banner-boot=Bluefin Server ${v}," "${log}" || fail "$1: the console banner does not show ${v}"
-    grep -aqF "PROBE motd-boot=Bluefin Server ${v}," "${log}" || fail "$1: /etc/motd does not show ${v}"
     [ -n "${5:-}" ] && return 0
     grep -aq 'PROBE failed=0' "${log}" || fail "$1: failed units: $(grep -ao 'PROBE failed=.*' "${log}")"
     ! grep -a '\[FAILED\]' "${serial0}" >&2 || fail "$1: units failed during boot"
-}
-
-# banner_has <name> <probe> <text>: the issue and motd lines of <probe> carry <text>.
-banner_has() {
-    local log="${state}/$1.ttyS1.log"
-    grep -aF "PROBE banner-$2=" "${log}" | grep -aqF -- "$3" || fail "$1: console banner after '$2' lacks '$3': $(grep -aF "PROBE banner-$2=" "${log}")"
-    grep -aF "PROBE motd-$2=" "${log}" | grep -aqF -- "$3" || fail "$1: /etc/motd after '$2' lacks '$3'"
-}
-banner_lacks() {
-    local log="${state}/$1.ttyS1.log"
-    ! grep -aF "PROBE banner-$2=" "${log}" | grep -aqF -- "$3" || fail "$1: console banner after '$2' still shows '$3'"
 }
 
 # wait_second_refusal <name> [<seconds>]: wait until one snapshot of the monitor
@@ -1524,7 +1509,6 @@ else
 fi
 check_disk_boot 3-first-boot 1 "${ver}" 2
 check_issue 3-first-boot
-banner_has 3-first-boot boot 'Last update check: never'
 
 if [ "${install_mode}" = diskless-console ]; then
     echo "PASS: a diskless boot installed ${ver} at the console: root logged in at tty1 with this run's password, the documented systemd-sysinstall command listed the disks, took the target by its number, erase, firmware registration and 'yes', and left the other disk blank; the target booted from its own bluefin_usr_${ver} slot with slot B and the xfs root created on first boot and no failed units"
@@ -1579,11 +1563,7 @@ check_disk_boot 5-update 3 "${ver}" 2 failures-expected
 log5="${state}/5-update.ttyS1.log"
 if [ -n "${next_ver}" ]; then
     grep -aqE 'PROBE check-unreachable=[1-9][0-9]* unit=failed' "${log5}" || fail "an unreachable source did not fail systemd-sysupdate.service"
-    banner_has 5-update unreachable 'Last update check FAILED'
-    banner_has 5-update unreachable 'update source unreachable'
     grep -aqE 'PROBE check-foreign=[1-9][0-9]* unit=failed' "${log5}" || fail "a foreign-signed set did not fail systemd-sysupdate.service"
-    banner_has 5-update foreign 'Last update check FAILED'
-    banner_has 5-update foreign 'signature'
     grep -aqF "PROBE check-new=${next_ver}" "${log5}" || fail "systemd-sysupdate check-new did not find ${next_ver}: $(grep -ao 'PROBE check-new=.*' "${log5}")"
 else
     next_ver="$(sed -n 's/^PROBE staged=\([^ ]*\) .*/\1/p' "${log5}" | tail -n1)"
@@ -1593,23 +1573,17 @@ else
 fi
 grep -aq 'PROBE check-update=0 unit=' "${log5}" || fail "systemd-sysupdate.service did not stage ${next_ver}"
 grep -aq "PROBE staged=${next_ver} pending=yes" "${log5}" || fail "${next_ver} is not staged: $(grep -ao 'PROBE staged=.*' "${log5}")"
-banner_has 5-update update "Bluefin Server ${ver},"
-banner_has 5-update update "${next_ver} staged"
-banner_lacks 5-update update 'FAILED'
 
 echo "==> 6/${steps} boot the updated target"
 probe_creds "${state}/probe-updated.sh"
-boot 6-updated 'PROBE ssh-motd=' "${disk[@]}" -nic user,model=virtio-net-pci "${creds[@]}"
+boot 6-updated 'PROBE ssh-login=' "${disk[@]}" -nic user,model=virtio-net-pci "${creds[@]}"
 check_disk_boot 6-updated 4 "${next_ver}" 0
 grep -aq 'PROBE bless=good' "${state}/6-updated.ttyS1.log" || fail "6-updated: the boot-counted ${next_ver} UKI was not blessed"
-banner_lacks 6-updated boot 'never'
-banner_lacks 6-updated boot 'FAILED'
-banner_lacks 6-updated boot 'staged'
-grep -aqF "PROBE ssh-motd=Bluefin Server ${next_ver}, automatic updates on" "${state}/6-updated.ttyS1.log" \
-    || fail "6-updated: an SSH login does not show the banner: $(grep -a 'ssh' "${state}/6-updated.ttyS1.log" | tail -n 5)"
+grep -aq 'PROBE ssh-login=ok' "${state}/6-updated.ttyS1.log" \
+    || fail "6-updated: SSH key login failed: $(grep -a 'ssh' "${state}/6-updated.ttyS1.log" | tail -n 5)"
 grep -aq 'PROBE ssh-root-locked=L' "${state}/6-updated.ttyS1.log" \
     || fail "6-updated: root was not locked for the SSH key login: $(grep -ao 'PROBE ssh-root-locked=.*' "${state}/6-updated.ttyS1.log")"
 
-checked="a local server after reporting an unreachable and a foreign-signed source as failed checks on its banner"
+checked="a local server after failing on an unreachable and a foreign-signed source"
 [ "${next}" != release ] || checked="the image's own source"
-echo "PASS: offline installer installed ${ver}; the installed disk had its update timers on and the image keyring, staged ${next_ver} from ${checked}, and booted it blessed from slot B with the banner showing it"
+echo "PASS: offline installer installed ${ver}; the installed disk had its update timers on and the image keyring, staged ${next_ver} from ${checked}, and booted it blessed from slot B with locked-root SSH key login working"

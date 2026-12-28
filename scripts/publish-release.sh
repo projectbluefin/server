@@ -748,7 +748,7 @@ cmd_release_channel() {
 
     local stale=()
     for asset in "${existing_assets[@]}"; do
-        if ! printf '%s\n' "${names[@]}" | grep -qxF "${asset}"; then
+        if ! grep -qxF "${asset}" < <(printf '%s\n' "${names[@]}"); then
             stale+=("${asset}")
         fi
     done
