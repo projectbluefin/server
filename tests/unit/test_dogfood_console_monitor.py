@@ -282,10 +282,63 @@ def test_console_install_types_every_wrong_disk_answer_before_the_right_one() ->
     body = function("console_install")
     steps = ["type_keys \"${name}\" $'9\\n'", "There is no disk 9",
              "type_keys \"${name}\" $'disk\\n'", "Not a disk number: disk",
-             "type_keys \"${name}\" $'\\n'\n    wait_disk_question \"${name}\"",
+             "type_keys \"${name}\" $'\\n'\n        wait_disk_question \"${name}\"",
              "type_keys \"${name}\" \"${n}\"$'\\n'"]
     at = [body.index(step) for step in steps]
     assert at == sorted(at)
+
+
+def run_disk_question(tmp_path: Path, disks: int, rows: list[str]) -> subprocess.CompletedProcess:
+    """Run console_install up to the summary against a fixed disk list; print each answer typed."""
+    (tmp_path / "list").write_text("".join(f"{row}\n" for row in rows))
+    stubs = "".join(f"{name}() {{ :; }}\n" for name in (
+        "cred", "boot_menu", "hold_console", "screen_capture", "wait_disk_question"))
+    script = (
+        'set -euo pipefail\nstate="$1"; console_disks="$2"; console_failure=none; profile=minimal\n'
+        "target_dev=/dev/disk/by-id/virtio-bluefin-target; stick=(); disk=(); install_creds=()\n"
+        + stubs
+        + 'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        'boot_start() { echo "qemu: $*"; }\n'
+        'last_screen() { cat "${state}/list"; }\n'
+        "disk_questions() { echo 1; }\n"
+        'wait_prompt() { echo "asked: $2"; }\n'
+        "wait_screen() { [ \"$2\" != \"type 'yes' to confirm\" ] || exit 0; }\n"
+        'type_keys() { printf "typed: %q\\n" "$2"; }\n'
+        + function("console_install") + "console_install t\n"
+    )
+    return subprocess.run(["bash", "-c", script, "disks", str(tmp_path), str(disks)],
+                          capture_output=True, text=True, timeout=30)
+
+
+TARGET_ROW = "  1) 16G      0x1af4                         virtio-bluefin-target"
+DECOY_ROW = "  2) 8G       0x1af4                         virtio-bluefin-decoy"
+
+
+def test_the_only_disk_is_picked_with_enter_alone(tmp_path: Path) -> None:
+    result = run_disk_question(tmp_path, 1, [TARGET_ROW])
+    assert result.returncode == 0, result.stderr
+    assert [line for line in result.stdout.splitlines() if line.startswith("typed: ")] == [r"typed: $'\n'"]
+    assert r"asked: Disk number \[1\], or q to cancel:$" in result.stdout.splitlines()
+    assert "bluefin-decoy" not in result.stdout
+    assert not (tmp_path / "decoy.raw").exists()
+    assert "decoy-parts=none" in (tmp_path / "done-probe.conf").read_text()
+
+
+def test_the_only_disk_must_be_the_only_one_listed(tmp_path: Path) -> None:
+    result = run_disk_question(tmp_path, 1, [TARGET_ROW, DECOY_ROW])
+    assert result.returncode != 0
+    assert "more than the only disk" in result.stderr
+    assert "typed: " not in result.stdout
+
+
+def test_two_disks_still_need_the_number(tmp_path: Path) -> None:
+    result = run_disk_question(tmp_path, 2, [TARGET_ROW, DECOY_ROW])
+    assert result.returncode == 0, result.stderr
+    assert [line for line in result.stdout.splitlines() if line.startswith("typed: ")] == [
+        r"typed: $'9\n'", r"typed: $'disk\n'", r"typed: $'\n'", r"typed: $'1\n'"]
+    assert "serial=bluefin-decoy" in result.stdout
+    assert ("decoy-parts=$$(lsblk -rno TYPE /dev/disk/by-id/virtio-bluefin-decoy | grep -cx part)"
+            in (tmp_path / "done-probe.conf").read_text())
 
 
 def wait_disk_question(tmp_path: Path, screen: str, count: int) -> subprocess.CompletedProcess:

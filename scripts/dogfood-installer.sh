@@ -61,6 +61,9 @@
 #   DOGFOOD_CONSOLE_FAILURE=unanswered presses Enter alone there;
 #   DOGFOOD_CONSOLE_FAILURE=cancelled answers "q" at the disk question, so
 #   sysinstall must never start.
+#   DOGFOOD_CONSOLE_DISKS=1 leaves the second disk out: the disk list must
+#   then hold the target alone, Enter alone must pick it, and steps 2 to 4 go
+#   on as above.
 #   Every install also checks the "installed" screen, and every first boot
 #   the serial console's login banner (hostname and IP address).
 #   DOGFOOD_INSTALL=diskless-console (no <next>, blank target, Secure Boot on,
@@ -130,6 +133,9 @@
 #                              unanswered (Enter alone at the summary)
 #                              or cancelled ("q" at the disk question);
 #                              console only, all before any disk write
+#   DOGFOOD_CONSOLE_DISKS=2|1  disks the installer can offer (default 2); with 1,
+#                              Enter alone picks it; console only, not with
+#                              DOGFOOD_CONSOLE_FAILURE
 #   DOGFOOD_CONSOLE_HOLD=<s>   hold each installer prompt (default 3; 2-8)
 #   DOGFOOD_PROFILE=<id>      minimal (existing root scenarios) or home-server
 #   DOGFOOD_MEM=<MiB>          guest memory (default 4096)
@@ -176,6 +182,7 @@ esac
 console_noise="${DOGFOOD_CONSOLE_NOISE:-0}"
 console_failure="${DOGFOOD_CONSOLE_FAILURE:-none}"
 console_hold="${DOGFOOD_CONSOLE_HOLD:-3}"
+console_disks="${DOGFOOD_CONSOLE_DISKS:-2}"
 case "${console_noise}" in
     0|1) ;;
     *) echo "ERROR: DOGFOOD_CONSOLE_NOISE must be 0 or 1" >&2; exit 1 ;;
@@ -190,6 +197,12 @@ case "${console_hold}" in
 esac
 [ "${install_mode}" = console ] || { [ "${console_noise}" = 0 ] && [ "${console_failure}" = none ]; } \
     || { echo "ERROR: console noise/failure requires DOGFOOD_INSTALL=console" >&2; exit 1; }
+case "${console_disks}" in
+    2) ;;
+    1) [ "${install_mode}" = console ] && [ "${console_failure}" = none ] \
+        || { echo "ERROR: DOGFOOD_CONSOLE_DISKS=1 requires DOGFOOD_INSTALL=console and no DOGFOOD_CONSOLE_FAILURE" >&2; exit 1; } ;;
+    *) echo "ERROR: DOGFOOD_CONSOLE_DISKS must be 1 or 2" >&2; exit 1 ;;
+esac
 # Monitor sockets must fit sun_path even when DOGFOOD_STATE is deeply nested.
 monitor_socket_dir=""
 profile="${DOGFOOD_PROFILE:-minimal}"
@@ -894,9 +907,10 @@ run_install() {
 }
 
 check_console_install() {
-    local name="$1" log="${state}/$1"
-    grep -aq "PROBE sysinstall=success installed-slot-b=0 installed-parts=3 decoy-parts=0" "${log}.ttyS1.log" \
-        || fail "${name}: expected the ESP and usr slot A (+ verity) on the target and the other disk untouched: $(grep -ao 'PROBE sysinstall=.*' "${log}.ttyS1.log")"
+    local name="$1" log="${state}/$1" decoy_parts=0 others=" and the other disk untouched"
+    if [ "${console_disks}" = 1 ]; then decoy_parts=none others=""; fi
+    grep -aq "PROBE sysinstall=success installed-slot-b=0 installed-parts=3 decoy-parts=${decoy_parts}" "${log}.ttyS1.log" \
+        || fail "${name}: expected the ESP and usr slot A (+ verity) on the target${others}: $(grep -ao 'PROBE sysinstall=.*' "${log}.ttyS1.log")"
     grep -aqF "PROBE-LOG disk-choice BLUEFIN_INSTALL_TARGET=${target_dev}" "${log}.ttyS1.log" \
         || fail "${name}: the disk question did not hand ${target_dev} to sysinstall"
     check_done_screen "${name}"
@@ -1024,17 +1038,26 @@ check_console_failure() {
 }
 
 # console_install <name>: install the way a person at the monitor does: pick
-# the target by its number among two disks, confirm with "yes" after a wrong
+# the target by its number among two disks (or, with DOGFOOD_CONSOLE_DISKS=1,
+# with Enter alone as the only disk), confirm with "yes" after a wrong
 # answer, see the "installed" screen, press Enter to restart (or retain a
 # genuine failure, cancel the disk question with "q", or decline the summary
 # with "no" or with Enter alone).
 console_install() {
     local name="$1" decoy="${state}/decoy.raw" list n asked
+    local decoy_disk=() decoy_parts=none question='Disk number \[1\], or q to cancel:'
     rm -f "${decoy}"
-    truncate -s 8G "${decoy}"
+    if [ "${console_disks}" = 2 ]; then
+        truncate -s 8G "${decoy}"
+        decoy_disk=(-drive "if=none,id=decoy,format=raw,file=${decoy}" -device "virtio-blk-pci,drive=decoy,serial=bluefin-decoy")
+        # $$ is systemd's escape for $: the guest's shell runs this.
+        # shellcheck disable=SC2016
+        decoy_parts='$$(lsblk -rno TYPE /dev/disk/by-id/virtio-bluefin-decoy | grep -cx part)'
+        question='Disk number \(1-2\), or q to cancel:'
+    fi
     cat > "${state}/done-probe.conf" <<EOF
 [Service]
-ExecStartPre=/bin/bash -c 'exec >/dev/ttyS1 2>&1; udevadm settle -t 10 || true; echo "PROBE sysinstall=\$\$(systemctl show -P Result systemd-sysinstall.service) installed-slot-b=\$\$(lsblk -rno PARTLABEL ${target_dev} | grep -cx _empty) installed-parts=\$\$(lsblk -rno TYPE ${target_dev} | grep -cx part) decoy-parts=\$\$(lsblk -rno TYPE /dev/disk/by-id/virtio-bluefin-decoy | grep -cx part)"; sed "s/^/PROBE-LOG disk-choice /" /run/bluefin-installer-disk/sysinstall.env'
+ExecStartPre=/bin/bash -c 'exec >/dev/ttyS1 2>&1; udevadm settle -t 10 || true; echo "PROBE sysinstall=\$\$(systemctl show -P Result systemd-sysinstall.service) installed-slot-b=\$\$(lsblk -rno PARTLABEL ${target_dev} | grep -cx _empty) installed-parts=\$\$(lsblk -rno TYPE ${target_dev} | grep -cx part) decoy-parts=${decoy_parts}"; sed "s/^/PROBE-LOG disk-choice /" /run/bluefin-installer-disk/sysinstall.env'
 EOF
     local console_creds=(-smbios "$(cred systemd.unit-dropin.bluefin-installer-done.service "${state}/done-probe.conf")")
     if [ "${console_failure}" = kernel ]; then
@@ -1047,8 +1070,7 @@ ExecStartPost=/bin/bash -c 'echo BLUEFIN_INSTALL_KERNEL=/run/bluefin/installer/b
 FAILURE
         console_creds+=(-smbios "$(cred systemd.unit-dropin.bluefin-installer-disk.service~dogfood-failure "${state}/failure-kernel.conf")")
     fi
-    boot_start "${name}" "${stick[@]}" "${disk[@]}" \
-        -drive "if=none,id=decoy,format=raw,file=${decoy}" -device virtio-blk-pci,drive=decoy,serial=bluefin-decoy \
+    boot_start "${name}" "${stick[@]}" "${disk[@]}" "${decoy_disk[@]}" \
         -nic none "${install_creds[@]}" "${console_creds[@]}"
     # The installer UKI's profiles, in menu order: minimal, Home Server, Homelab.
     if [ "${profile}" = home-server ]; then boot_menu "${name}" 1; else boot_menu "${name}" 0; fi
@@ -1059,26 +1081,33 @@ FAILURE
             type_keys "${name}" $'\n'
         done
     fi
-    wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
-    hold_console "${name}" disk 'Disk number \(1-2\), or q to cancel:'
+    wait_prompt "${name}" "${question}\$" 300 console
+    hold_console "${name}" disk "${question}"
     screen_capture "${name}" disk-question
     list="$(last_screen "${name}" | grep -E '^  [0-9]\) ')"
     printf '%s\n' "${list}" | sed 's/^/    screen| /'
     n="$(printf '%s\n' "${list}" | sed -n 's/^  \([0-9]\)) .* virtio-bluefin-target$/\1/p')"
     [ -n "${n}" ] || fail "${name}: the target is not in the installer's disk list"
     printf '%s\n' "${list}" | grep -qE "^  ${n}\) 16G +.* virtio-bluefin-target$" || fail "${name}: the disk list does not show the target's size"
-    printf '%s\n' "${list}" | grep -qE '^  [0-9]\) 8G +.* virtio-bluefin-decoy$' || fail "${name}: the disk list does not show the other disk"
     ! printf '%s\n' "${list}" | grep -q 'bluefin-installer' || fail "${name}: the installer offers its own stick"
-    type_keys "${name}" $'9\n'
-    wait_screen "${name}" 'There is no disk 9\.'
-    wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
-    type_keys "${name}" $'disk\n'
-    wait_screen "${name}" 'Not a disk number: disk$'
-    wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
-    # Two disks have no default: Enter alone asks again, without a message.
-    asked="$(disk_questions "${name}")"
-    type_keys "${name}" $'\n'
-    wait_disk_question "${name}" "$(( asked + 1 ))"
+    if [ "${console_disks}" = 1 ]; then
+        [ "$(printf '%s\n' "${list}" | wc -l)" -eq 1 ] || fail "${name}: the disk list shows more than the only disk"
+        # One disk is the default: type no number, so that the Enter below
+        # answers alone.
+        n=""
+    else
+        printf '%s\n' "${list}" | grep -qE '^  [0-9]\) 8G +.* virtio-bluefin-decoy$' || fail "${name}: the disk list does not show the other disk"
+        type_keys "${name}" $'9\n'
+        wait_screen "${name}" 'There is no disk 9\.'
+        wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
+        type_keys "${name}" $'disk\n'
+        wait_screen "${name}" 'Not a disk number: disk$'
+        wait_prompt "${name}" 'Disk number \(1-2\), or q to cancel:$' 300 console
+        # Two disks have no default: Enter alone asks again, without a message.
+        asked="$(disk_questions "${name}")"
+        type_keys "${name}" $'\n'
+        wait_disk_question "${name}" "$(( asked + 1 ))"
+    fi
     if [ "${console_failure}" = cancelled ]; then
         type_keys "${name}" $'q\n'
         check_console_failure "${name}" 'Installation cancelled: no disk was chosen\.' disk
@@ -1533,7 +1562,7 @@ fi
 if [ "${install_mode}" = console ]; then
     login_proof="the first boot refused an empty root password twice in a row and two that differ, took one typed at tty1, showed the hostname and IP address on the login banner, and root logged in at tty1 with it"
     [ "${profile}" != home-server ] || login_proof="${login_proof}; the Homebrew seed archive and its first-boot unit were in place"
-    echo "PASS: offline installer installed ${ver} at the console: the target picked by number from a list with size and model, confirmed, 'installed, remove the USB stick' shown before the restart; ${login_proof}"
+    echo "PASS: offline installer installed ${ver} at the console: the target picked $([ "${console_disks}" = 1 ] && echo 'with Enter alone as the only disk' || echo 'by number') from a list with size and model, confirmed, 'installed, remove the USB stick' shown before the restart; ${login_proof}"
     exit 0
 fi
 [ -n "${next}" ] || { echo "PASS: offline installer installed ${ver} onto a ${target_kind} disk$([ "${target_kind}" = prior-install ] && echo ' and again over that install')$([ "${secure_boot}" = off ] && echo ' without Secure Boot, only once a credential allowed it'); the target booted from its own bluefin_usr_${ver} slot (also with the installer attached) with slot B and the xfs root created on first boot and no failed units"; exit 0; }
