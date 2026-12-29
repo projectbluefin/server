@@ -9,6 +9,8 @@
 - Pins every action by full 40-char SHA and matches promote-stable.yml's oras pin.
 - Fails the status job if an upgrade job is unexpectedly skipped when a
   stable baseline exists.
+- Tests nothing, and reports a failure, when resolve or its provenance check
+  fails.
 """
 
 import json
@@ -99,7 +101,9 @@ def test_oras_pin_matches_promote_stable() -> None:
 def test_e2e_job_calls_reusable_e2e_opt_in() -> None:
     assert JOBS["e2e"]["uses"] == "./.github/workflows/e2e-opt-in.yml"
     assert JOBS["e2e"]["with"] == {"release": "${{ needs.resolve.outputs.tag }}"}
-    assert JOBS["e2e"]["if"] == "${{ !cancelled() && needs.resolve.outputs.run == 'true' }}"
+    assert JOBS["e2e"]["if"] == (
+        "${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.run == 'true' }}"
+    )
 
 
 def test_upgrade_jobs_match_promote_stable_contract() -> None:
@@ -107,6 +111,8 @@ def test_upgrade_jobs_match_promote_stable_contract() -> None:
         job = JOBS[name]
         assert job["needs"] == "resolve"
         assert "needs.resolve.outputs.previous_tag != ''" in job["if"]
+        # Outputs survive a failed provenance step, so run == 'true' alone would test it.
+        assert "needs.resolve.result == 'success'" in job["if"]
         runs = "\n".join(s.get("run", "") for s in job["steps"])
         assert "bash scripts/dogfood-upgrade.sh dist/stable dist/testing" in runs
     sysexts_step = next(
@@ -214,6 +220,7 @@ def test_status_reports_failures_and_unexpected_skips(
         "VERSION": "26.12.5952",
         "SHA": "deadbeef" * 5,
         "PREV_TAG": prev_tag,
+        "RESOLVE_RESULT": "success",
         "E2E_RESULT": e2e,
         "UPGRADE_RESULT": upg,
         "UPGRADE_SYSEXTS_RESULT": upgs,
@@ -230,3 +237,55 @@ def test_status_reports_failures_and_unexpected_skips(
     else:
         assert "compare/" not in subject
     assert later == "a later testing verification run"
+
+
+def test_status_runs_when_resolve_fails_but_not_when_it_skips() -> None:
+    cond = JOBS["status"]["if"]
+    assert "needs.resolve.outputs.run == 'true' ||" in cond
+    assert """contains(fromJSON('["failure", "cancelled"]'), needs.resolve.result)""" in cond
+
+
+@pytest.mark.parametrize(
+    ("resolve", "version", "sha", "prev_tag", "expected_subject"),
+    [
+        # The provenance check failed: the outputs were already written.
+        (
+            "failure",
+            "26.12.5952",
+            "deadbeef",
+            "v26.12.5800",
+            "Testing verification of v26.12.5952 "
+            "(https://github.com/projectbluefin/server/compare/v26.12.5800...deadbeef) [resolve:failure]",
+        ),
+        # The manifest could not be read, or the job timed out: no outputs.
+        ("failure", "", "", "", "Testing verification [resolve:failure]"),
+        ("cancelled", "", "", "", "Testing verification [resolve:cancelled]"),
+    ],
+)
+def test_status_reports_a_failed_resolve(
+    tmp_path: Path, resolve: str, version: str, sha: str, prev_tag: str, expected_subject: str
+) -> None:
+    step = next(s for s in JOBS["status"]["steps"] if "tracking-issue.sh" in s.get("run", ""))
+    assert step["env"]["RESOLVE_RESULT"] == "${{ needs.resolve.result }}"
+    scripts_dir = tmp_path / ".github" / "scripts"
+    scripts_dir.mkdir(parents=True)
+    record = tmp_path / "record.txt"
+    (scripts_dir / "tracking-issue.sh").write_text(
+        f'printf "%s|%s\\n" "$FAILED" "$2" > "{record}"\n', encoding="utf-8"
+    )
+    env = {
+        **os.environ,
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "VERSION": version,
+        "SHA": sha,
+        "PREV_TAG": prev_tag,
+        "RESOLVE_RESULT": resolve,
+        "E2E_RESULT": "skipped",
+        "UPGRADE_RESULT": "skipped",
+        "UPGRADE_SYSEXTS_RESULT": "skipped",
+        "RUN_URL": "https://github.com/projectbluefin/server/actions/runs/12345",
+    }
+    res = subprocess.run([BASH, "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert record.read_text(encoding="utf-8").strip() == f"true|{expected_subject}"
