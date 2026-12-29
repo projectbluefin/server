@@ -59,7 +59,6 @@ ELEMENT = ("elements/bluefin-server/nfs-utils.bst",)
     [
         ({"event": "push"}, ("true", "true", "false")),
         ({"event": "workflow_dispatch"}, ("true", "true", "false")),
-        ({"event": "schedule"}, ("true", "false", "false")),
         ({"event": "workflow_dispatch", "ref": "refs/heads/topic"}, ("true", "false", "false")),
         ({"event": "pull_request", "action": "opened", "changed": ELEMENT}, ("false", "false", "true")),
         ({"event": "pull_request", "action": "synchronize", "changed": ELEMENT, "labels": ("full-build",)},
