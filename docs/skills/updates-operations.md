@@ -34,10 +34,13 @@ Installed nodes update with `systemd-sysupdate` against the transfers in
 - `21-uki-mainline.transfer` (`kernel-mainline` feature, opt-in) installs the
   mainline FSDK disk UKI (`bluefin-server_mainline-<ver>.efi`) alongside LTS
   with boot counting (`TriesLeft=3`, at most 2 UKIs kept). Out-of-tree
-  kernel-module sysexts (`zfs`, `nvidia-open-595`) target LTS only.
+  kernel-module sysexts (`zfs`, `nvidia-open-620`, `nvidia-open-595`) target
+  LTS only.
 - `30-zfs.transfer`, `31-kubestellar.transfer`, `32-kubeadm.transfer`,
-  `33-nvidia-open-595.transfer`, `35-homelab.transfer`,
-  `36-argo-workflows.transfer` and `37-mcp.transfer` are optional **features**
+  `33-nvidia-open-595.transfer`, `34-nvidia-open-620.transfer`,
+  `35-homelab.transfer`, `36-argo-workflows.transfer`, `37-mcp.transfer`,
+  `41-podman.transfer`, `42-docker.transfer`, `43-nspawn-org.transfer`,
+  `44-tailscale.transfer`, and `45-netbird.transfer` are optional **features**
   (enabled with `updatectl enable zfs` or a drop-in
   `/etc/sysupdate.d/zfs.feature.d/enable.conf` with `[Feature] Enabled=true`).
   When enabled, the matching sysext is downloaded with every OS update into

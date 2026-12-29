@@ -7,7 +7,7 @@ Bluefin Server enforces UEFI Secure Boot with `lockdown=integrity` across the bo
 | Key | Format / Location | Purpose |
 |---|---|---|
 | **PK / KEK / DB** | `efi-keys/*.auth` in release set | UEFI Secure Boot chain verifying `systemd-boot` and signed UKIs. |
-| **Module signing key** | Embedded public cert in kernel | Signs in-tree kernel modules and out-of-tree sysext modules (`zfs`, `nvidia-open-595`). |
+| **Module signing key** | Embedded public cert in kernel | Signs in-tree kernel modules and out-of-tree sysext modules (`zfs`, `nvidia-open-620`, `nvidia-open-595`). |
 | **Release signing key** | `/usr/lib/systemd/import-pubring.pgp` | Signs `SHA256SUMS.gpg` verified by `systemd-sysupdate` and initrd `rd.systemd.pull`. |
 | **Ignition signing key** | `ignition-pubring.pgp` | Signs per-node `bluefin-node.ign` configs served over UEFI HTTP boot. |
 
@@ -41,6 +41,6 @@ Direct `systemd-boot` DB signing is the default layout. An optional `shim` build
 ## Key Rotation
 
 - **Release signing key**: Rotate via a bridge release that ships both old and new public keys in `/usr/lib/systemd/import-pubring.pgp`, so existing nodes verify the transition release before the old key is retired.
-- **Secure Boot / module keys**: Rotating PK/KEK/DB or the module certificate requires re-enrolling updated `efi-keys/` and rebuilding all kernel-module sysexts (`zfs`, `nvidia-open-595`).
+- **Secure Boot / module keys**: Rotating PK/KEK/DB or the module certificate requires re-enrolling updated `efi-keys/` and rebuilding all kernel-module sysexts (`zfs`, `nvidia-open-620`, `nvidia-open-595`).
 
 For CI secrets and key generation during local development, see `docs/skills/secure-boot-keys.md` in the repository.
