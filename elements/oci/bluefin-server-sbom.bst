@@ -71,6 +71,8 @@ build-depends:
       - oci/amd-gpu-sysext.bst
       - amd/amd-smi.bst
       - amd/libdrm-amdgpu.bst
+      - amd/amd-ctk.bst
+      - amd/amdgpu-top.bst
       - oci/intel-gpu-sysext.bst
 
 config:

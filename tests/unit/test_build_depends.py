@@ -202,6 +202,8 @@ def test_sbom_lists_every_published_sysext_and_its_payload():
         "nvidia/nvidia-container-toolkit.bst",
         "amd/amd-smi.bst",
         "amd/libdrm-amdgpu.bst",
+        "amd/amd-ctk.bst",
+        "amd/amdgpu-top.bst",
         "freedesktop-sdk.bst:components/linux-firmware.bst",
     } <= sbom
 

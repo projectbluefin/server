@@ -29,6 +29,10 @@ sudo updatectl enable --now amd-gpu
 sudo systemd-sysext refresh
 ```
 
+On an already-booted host, `systemd-sysext refresh` reloads units without
+starting `multi-user.target` wants. Either reboot or run
+`sudo systemctl start amd-gpu-ldconfig.service amd-gpu-load.service amd-gpu-cdi.service`.
+
 The extension is locked to the OS `VERSION_ID` (`amd-gpu_<version>.raw`) and
 tracked in lock-step with OS updates by `46-amd-gpu.transfer`.
 

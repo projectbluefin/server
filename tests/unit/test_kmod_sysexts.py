@@ -213,5 +213,5 @@ def test_boot_refreshers_never_overlap() -> None:
 @pytest.mark.parametrize("refresher", boot_refreshers())
 def test_boot_refreshers_wait_for_the_module_loads(refresher: str) -> None:
     after = " ".join(SystemdFile(OS_UNITS / refresher).values("Unit", "After")).split()
-    for unit in (*LOAD_UNITS, "amd-gpu-ldconfig.service", "firmware-server-nic-rebind.service"):
+    for unit in (*LOAD_UNITS, "amd-gpu-ldconfig.service", "amd-gpu-cdi.service", "firmware-server-nic-rebind.service"):
         assert unit in after, f"{refresher} must be After={unit}"
