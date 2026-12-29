@@ -56,7 +56,7 @@ def test_build_runs_on_native_arm_with_scoped_environments() -> None:
     job = load()["jobs"]["build"]
     assert job["needs"] == "select"
     assert job["if"] == "${{ !cancelled() && needs.select.outputs.run == 'true' }}"
-    assert job["runs-on"] == "ubuntu-24.04-arm"
+    assert job["runs-on"] == "ubuntu-26.04-arm"
     assert job["environment"] == (
         "${{ needs.select.outputs.publish == 'true' && 'release' "
         "|| (github.ref == 'refs/heads/main' && 'bst-cache' || '') }}"
@@ -121,7 +121,7 @@ def test_publish_job_pushes_attested_ghcr_and_ota_channel() -> None:
 def test_actionlint_declares_the_arm_runner_label() -> None:
     config = yaml.safe_load((ROOT / ".github" / "actionlint.yaml").read_text(encoding="utf-8"))
     labels = config["self-hosted-runner"]["labels"]
-    assert "ubuntu-24.04-arm" in labels
+    assert "ubuntu-26.04-arm" in labels
 
 
 def test_roadmap_records_the_weekly_aarch64_publish() -> None:
