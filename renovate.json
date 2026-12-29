@@ -6,6 +6,11 @@
   "platformAutomerge": true,
   "internalChecksFilter": "strict",
   "timezone": "UTC",
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^files/homelab/addons/31-kubestellar-full/20-postgres\\.yaml$/"
+    ]
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -84,6 +89,19 @@
       "matchPackageNames": ["ghcr.io/oras-project/oras"],
       "matchUpdateTypes": ["major", "minor", "patch"],
       "enabled": false
+    },
+    {
+      "description": "KubeFlex's Postgres is the one homelab image written by hand; the others come from render-homelab-manifests.py. Stays on its major version: a new one cannot open the existing data directory. No CI job starts this add-on, so a human reviews each bump.",
+      "matchManagers": ["kubernetes"],
+      "matchPackageNames": ["docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "See the rule above: KubeFlex's Postgres bumps wait for review.",
+      "matchManagers": ["kubernetes"],
+      "matchPackageNames": ["docker.io/library/postgres"],
+      "automerge": false
     },
     {
       "description": "GitHub Actions edits live in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release, and keep human review.",
