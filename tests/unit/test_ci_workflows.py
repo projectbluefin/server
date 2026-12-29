@@ -84,6 +84,13 @@ def test_unit_workflow_tests_every_go_module() -> None:
         assert command in runs, command
 
 
+def test_fuzz_smoke_stops_after_a_count_not_a_duration() -> None:
+    runs = "\n".join(s.get("run", "") for s in workflow("checks.yml")["jobs"]["go"]["steps"])
+    budgets = re.findall(r"-fuzztime=(\S+)", runs)
+    assert budgets and len(budgets) == len(re.findall(r"-fuzz=\S+", runs))
+    for budget in budgets:
+        assert re.fullmatch(r"[1-9][0-9]*x", budget), budget
+
 
 def test_pip_installs_only_the_pinned_requirements() -> None:
     installs = []
