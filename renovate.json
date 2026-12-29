@@ -373,15 +373,16 @@
       "automerge": false
     },
     {
-      "description": "kubeadm pause image waits 5 days and joins the weekly Tuesday post-release batch.",
+      "description": "kubeadm pause image stays tag-only (matches kubeadm-flags.env and test_kubeadm_sysext.py) so pinDigests cannot fail renovate/pin-dependencies; waits 5 days for owner review.",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
         "registry.k8s.io/pause"
       ],
+      "pinDigests": false,
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": false
     },
     {
       "description": "GitHub Actions edits live in .github/workflows/; enforce 5-day cooldown and hold for owner review inside the weekly Tuesday post-release batch.",

@@ -388,8 +388,9 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
         assert rule["automerge"] is True
 
     pause_rule = next(r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["registry.k8s.io/pause"])
+    assert pause_rule["pinDigests"] is False
     assert pause_rule["minimumReleaseAge"] == "5 days"
-    assert pause_rule["automerge"] is True
+    assert pause_rule["automerge"] is False
 
     vendored_rule = next(
         r for r in RENOVATE["packageRules"]
