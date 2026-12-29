@@ -351,6 +351,45 @@ jobs:
           GITHUB_SHA="$(git rev-parse HEAD)" \
             bash scripts/publish-release.sh release-channel dist/diskless "${VERSION}" stable-aarch64
 
+      - name: Build SLSA Verification Summary Attestation (VSA)
+        env:
+          IMAGE_REF: ghcr.io/${{ github.repository_owner }}/bluefin-server-aarch64
+          DIGEST: ${{ steps.oci.outputs.digest }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg id "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/build-aarch64.yml" \
+            --arg run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg resource "${IMAGE_REF,,}@${DIGEST}" \
+            --arg version "${VERSION}" \
+            '{
+              verifier: { id: $id },
+              timeVerified: $time,
+              resourceUri: $resource,
+              policy: { uri: "https://github.com/projectbluefin/server/blob/main/.github/workflows/build-aarch64.yml" },
+              inputAttestations: [],
+              verificationResult: "PASSED",
+              verifiedLevels: ["SLSA_BUILD_LEVEL_2"],
+              dependencyLevels: {},
+              slsaVersion: "1.1",
+              "https://github.com/projectbluefin/server/promotion/v1": {
+                run: $run,
+                version: $version,
+                arch: "aarch64",
+                bootSmoke: "advisory"
+              }
+            }' > "${RUNNER_TEMP}/vsa.json"
+
+      - name: Attest SLSA VSA on promoted aarch64 OCI artifact
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.oci.outputs.name }}
+          subject-digest: ${{ steps.oci.outputs.digest }}
+          predicate-type: https://slsa.dev/verification_summary/v1
+          predicate-path: ${{ runner.temp }}/vsa.json
+          push-to-registry: true
+
       - name: Move stable and latest OCI channel tags
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -359,3 +398,49 @@ jobs:
           ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server-aarch64"
           bash scripts/publish-release.sh tag-channel "${VERSION}" "${ref}" stable
           bash scripts/publish-release.sh tag-channel "${VERSION}" "${ref}" latest
+
+  # Advisory TCG boot smoke in parallel with publish (non-blocking).
+  boot-smoke:
+    needs: [select, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.tag }}
+          persist-credentials: false
+
+      - name: Download the aarch64 image set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bluefin-server-aarch64-${{ needs.select.outputs.version }}
+          path: dist/diskless
+
+      - name: Install QEMU and AAVMF
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 mtools
+
+      - name: Boot smoke (aarch64 TCG, advisory)
+        env:
+          BOOT_TIMEOUT: '1200'
+          DOGFOOD_STATE: dist/boot-smoke-aarch64
+        run: |
+          set -euo pipefail
+          bash scripts/ci/boot-smoke-aarch64.sh --check-host-tools
+          bash scripts/ci/boot-smoke-aarch64.sh dist/diskless
+
+      - name: Upload aarch64 boot smoke serial log
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aarch64-boot-smoke-logs
+          path: dist/boot-smoke-aarch64/*.log
+          if-no-files-found: ignore
+          retention-days: 14

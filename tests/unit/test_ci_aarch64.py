@@ -115,7 +115,22 @@ def test_publish_job_pushes_attested_ghcr_and_ota_channel() -> None:
     assert "publish-release.sh release " not in runs
     assert "gh release create" not in runs
     attest = [s for s in pub["steps"] if s.get("uses", "").startswith("actions/attest@")]
-    assert len(attest) == 2 and all(s["with"]["push-to-registry"] is True for s in attest)
+    assert len(attest) == 3 and all(s["with"]["push-to-registry"] is True for s in attest)
+    assert attest[-1]["with"]["predicate-type"] == "https://slsa.dev/verification_summary/v1"
+
+
+def test_boot_smoke_is_advisory_read_only_and_parallel_with_publish() -> None:
+    wf = load()
+    smoke = wf["jobs"]["boot-smoke"]
+    assert smoke["needs"] == ["select", "build"]
+    assert smoke["continue-on-error"] is True
+    assert smoke["runs-on"] == "ubuntu-24.04-arm"
+    assert smoke["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(smoke)
+    assert "environment" not in smoke
+    assert isinstance(smoke.get("timeout-minutes"), int)
+    runs = "\n".join(s.get("run", "") for s in smoke["steps"])
+    assert "scripts/ci/boot-smoke-aarch64.sh dist/diskless" in runs
 
 
 def test_actionlint_declares_the_arm_runner_label() -> None:
