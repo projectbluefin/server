@@ -166,13 +166,18 @@ def _build_depends(element, arch="x86_64"):
     return {d if isinstance(d, str) else d["filename"] for d in deps}
 
 
-def test_arm_release_excludes_x86_payloads():
+def test_arm_release_has_full_sysext_parity():
     for element in ("oci/bluefin-server-image.bst", "oci/bluefin-server-sbom.bst"):
         arm = _build_depends(element, "aarch64")
-        assert "oci/kubeadm-sysext.bst" in arm
-        assert "oci/nspawn-org-sysext.bst" not in arm
-        assert not any("nvidia-open-" in dep for dep in arm)
-    assert "runtimes/nspawn-org-bin.bst" not in arm
+        x86 = _build_depends(element, "x86_64")
+        assert arm == x86
+        assert {
+            "oci/kubeadm-sysext.bst",
+            "oci/nvidia-open-595-sysext.bst",
+            "oci/nvidia-open-620-sysext.bst",
+            "oci/nspawn-org-sysext.bst",
+        } <= arm
+    assert "runtimes/nspawn-org-bin.bst" in _build_depends("oci/bluefin-server-sbom.bst", "aarch64")
 
 
 def test_sbom_lists_every_published_sysext_and_its_payload():

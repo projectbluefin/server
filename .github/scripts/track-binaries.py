@@ -39,9 +39,9 @@ amd64 sources and the arm64 ones under `(?): arch == "aarch64"`. Every
 bump refreshes all architectures at once, and a release counts as a candidate
 only when every architecture's asset and checksum file is attached. ORAS is
 CI tooling and pinned for amd64 runners only; its Justfile image is pinned
-by the digest of the tag's multi-arch index, read from ghcr.io. An NVIDIA driver flavour is
-x86_64 only, and its sha256 is an atom next to its version, which the
-element's `ref:` reads. The NVIDIA Container Toolkit is built from source
+by the digest of the tag's multi-arch index, read from ghcr.io. An NVIDIA driver flavour's
+two sha256 atoms, one per architecture, sit next to its version and the
+element's `ref:` lines read them. The NVIDIA Container Toolkit is built from source
 fetched with git, and NVIDIA publishes no checksum for any archive of it, so
 its pin is the release tag's commit instead of a sha256
 (GitTagComponent). iana-etc (/etc/protocols and /etc/services) is a data
@@ -58,8 +58,8 @@ check   Newest release of each component inside its pinned MAJOR.MINOR series:
         Kubernetes from dl.k8s.io/release/stable-X.Y.txt, an NVIDIA driver
         flavour from the directory index at
         download.nvidia.com/XFree86/Linux-x86_64/ (its series is its driver
-        branch; a newer release counts once its .run and .run.sha256sum both
-        answer a HEAD request), the rest from the project's GitHub releases
+        branch; a newer release counts once both architectures' .run and
+        .run.sha256sum answer a HEAD request), the rest from the project's GitHub releases
         (iana-etc: the newest date tag, whatever the series).
         Drafts, prereleases and releases that lack the pinned assets do not
         count.

@@ -66,6 +66,7 @@ echo "PROBE libcuda=\$(ldconfig -p | grep -c 'libcuda.so.1 ')"
 echo "PROBE firmware=\$(ls /usr/lib/firmware/nvidia/*/ | tr '\n' ' ')"
 echo "PROBE nvidia-smi=\$(nvidia-smi -L > /dev/null 2>&1; echo \$?)"
 echo "PROBE nvidia-toolkit=\$(test -e /usr/lib/extension-release.d/extension-release.nvidia-container-toolkit && echo merged || echo missing) activate=\$(systemctl show -P Result nvidia-container-toolkit-activate.service) ctk=\$(nvidia-ctk --version 2>/dev/null | head -n1)"
+echo "PROBE cdi-dirs=\$(stat -c '%a' /run/cdi 2>/dev/null || echo missing) \$(stat -c '%a' /etc/cdi 2>/dev/null || echo missing)"
 EOF
 
 echo "==> 2/3 download ${name} and nvidia-container-toolkit into /var/lib"
@@ -91,6 +92,7 @@ check "PROBE no-gpu=1"
 check "PROBE sig-rejected=0"
 check "PROBE libcuda=1"
 check "PROBE nvidia-toolkit=merged activate=success ctk=NVIDIA Container Toolkit CLI version ${ctk_ver}"
+check "PROBE cdi-dirs=755 755"
 check "PROBE failed=0"
 [ "${rc}" = 0 ] || exit 1
 echo "PASS: ${name} and nvidia-container-toolkit-${ctk_ver} merged on a disk install; the driver loads signed and finds no GPU, libcuda is in the linker cache, nvidia-ctk matches, no unit failed"

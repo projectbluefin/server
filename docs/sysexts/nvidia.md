@@ -65,7 +65,24 @@ updatectl check component:nvidia-container-toolkit
 sudo systemd-sysupdate --component=nvidia-container-toolkit list
 ```
 
-When activated, the toolkit provides `nvidia-cdi-refresh.service` and `nvidia-cdi-refresh.path`, plus a containerd drop-in configuring the `nvidia` runtime handler (`nvidia-container-runtime.cdi`).
+When activated, the toolkit provides `nvidia-cdi-refresh.service` and `nvidia-cdi-refresh.path` plus a containerd drop-in configuring the `nvidia` runtime handler (`nvidia-container-runtime.cdi`). Activation also creates `/run/cdi` and `/etc/cdi` (`0755`) and restarts any running rootless Docker daemon so it picks up those directories and `/usr/bin/nvidia-cdi-hook`. The restart stops running Docker containers; those without a restart policy stay stopped.
+
+### Rootless Podman and Docker
+
+With the driver and toolkit sysexts merged, rootless Podman and rootless Docker both consume CDI specs from `/var/run/cdi/` and `/etc/cdi/`:
+
+```bash
+# Rootless Podman
+/usr/lib/bluefin/podman/podman run --rm --device nvidia.com/gpu=all <image> nvidia-smi
+
+# Rootless Docker (native CDI)
+DOCKER_HOST=unix://$XDG_RUNTIME_DIR/bluefin-docker/api.sock \
+  /usr/lib/bluefin/docker/bin/docker run --rm --device nvidia.com/gpu=all <image> nvidia-smi
+
+# Rootless Docker (--gpus via native CDI hook)
+DOCKER_HOST=unix://$XDG_RUNTIME_DIR/bluefin-docker/api.sock \
+  /usr/lib/bluefin/docker/bin/docker run --rm --gpus all <image> nvidia-smi
+```
 
 ## Kubernetes and GPU Operator
 

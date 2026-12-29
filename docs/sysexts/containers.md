@@ -65,6 +65,8 @@ API socket endpoints:
 
 If [base-image Homebrew](../system-containers.md#base-image-homebrew) is seeded, `/etc/profile.d/90-bluefin-homebrew.sh` exports `CONTAINER_HOST` and `DOCKER_HOST` automatically for the seed owner's login shells.
 
+For GPU passthrough via CDI on rootless Podman or Docker, see [NVIDIA Sysexts](nvidia.md#rootless-podman-and-docker).
+
 ## nspawn.org
 
 The `nspawn-org` sysext provides the `/usr/bin/nspawn` CLI tool and is enabled by default in the **Bluefin Home Server** profile.

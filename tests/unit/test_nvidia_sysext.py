@@ -111,6 +111,7 @@ def test_only_the_open_kernel_modules_are_built() -> None:
     assert re.findall(r"make -C (\S+)", build) == ["payload/kernel-open", "payload/kernel-open"]
     assert "payload/kernel " not in build and "payload/kernel/" not in build
     assert "INSTALL_MOD_DIR=extra/nvidia" in build
+    assert "TARGET_ARCH=" not in build
     assert build.count('NV_KERNEL_MODULES="%{nvidia-modules}"') == 2
     assert recipe()["nvidia-modules"].split() == ["nvidia", "nvidia-uvm", "nvidia-modeset", "nvidia-drm"]
 

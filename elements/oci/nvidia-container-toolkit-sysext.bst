@@ -6,8 +6,9 @@ description: |
   nvidia-cdi-refresh.{service,path} from nvidia/nvidia-container-toolkit.bst,
   plus a containerd drop-in that registers the `nvidia` runtime handler
   (files/nvidia-container-toolkit/sysext/containerd-nvidia-container-runtime.toml,
-  imported by the kubeadm sysext's containerd config). No OCI hook or
-  libnvidia-container, and no CDI spec: nvidia-cdi-refresh.service writes
+  imported by the kubeadm sysext's containerd config). Rootless Podman and
+  Docker consume /var/run/cdi and /usr/bin/nvidia-cdi-hook natively. No OCI
+  hook or libnvidia-container, and no CDI spec: nvidia-cdi-refresh.service writes
   /var/run/cdi/nvidia.yaml at boot, where containerd's CRI plugin (CDI on by
   default in containerd 2.x) and the runtime pick it up.
 

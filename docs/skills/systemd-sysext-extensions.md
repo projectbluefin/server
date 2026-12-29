@@ -10,21 +10,23 @@ metadata:
 ---
 # Sysext Packaging and Internals
 
-Operator documentation (complete 14-sysext matrix, `updatectl` workflow, and troubleshooting) lives in [`docs/sysexts/index.md`](../sysexts/index.md). This skill covers element packaging and invariants.
+Operator documentation (complete 15-sysext matrix, `updatectl` workflow, and troubleshooting) lives in [`docs/sysexts/index.md`](../sysexts/index.md). This skill covers element packaging and invariants.
 
 ## When to Use
 
 - Adding or modifying a `systemd-sysext` element under `elements/oci/` or `elements/runtimes/`.
 - Debugging `bluefin-sysext-modules`, `bluefin-sysext-fetch.service`, or `bluefin-sysext-activate.service`.
 
-## Shipped Extensions (14)
+## Shipped Extensions (15)
 
-- **Image-locked (12)** (`ID=bluefin-server`, `VERSION_ID=<image-version>`, `extension-release.<name>_<ver>`):
-  `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
+Both `x86_64` and `aarch64` ship all 15 extensions:
+
+- **Image-locked (13)** (`ID=bluefin-server`, `VERSION_ID=<image-version>`, `extension-release.<name>_<ver>`):
+  `zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `nvidia-open-620`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`.
 - **Independent (2)** (`ID=_any`, unversioned `extension-release.<name>`):
   `k0s`, `nvidia-container-toolkit`.
 
-All 14 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-server-image.bst`. Ten are bundled on the USB installer ESP (`bluefin/extensions/`); `k0s`, `zfs`, `nvidia-open-595`, and `nvidia-container-toolkit` are not.
+All 15 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-server-image.bst`. Ten are bundled on the USB installer ESP (`bluefin/extensions/`); `k0s`, `zfs`, `nvidia-open-595`, `nvidia-open-620`, and `nvidia-container-toolkit` are not.
 
 ## Delivery and Activation
 
@@ -36,7 +38,7 @@ All 14 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-se
 
 ## Kernel-module sysexts
 
-- Each kernel-module extension (`zfs`, `nvidia-open-595`) ships no `modules.*` index (an index inside an extension would shadow the base image's or another extension's index).
+- Each kernel-module extension (`zfs`, `nvidia-open-595`, `nvidia-open-620`) ships no `modules.*` index (an index inside an extension would shadow the base image's or another extension's index).
 - `/usr/libexec/bluefin-sysext-modules` (symlink to `bluefin-host`) builds a combined index under `/run/bluefin/kmods` and invokes `modprobe`.
 - Both elements enforce exactly one kernel version under `/usr/lib/modules` (`tests/unit/test_kmod_sysexts.py`).
 
