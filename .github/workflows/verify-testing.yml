@@ -1,0 +1,279 @@
+name: Verify testing channel
+
+# Event-driven verification of every newly published :testing build on main:
+# runs the same opt-in e2e matrix and stable -> testing live upgrade checks
+# (bare, and with sysexts + rollback) that promote-stable.yml gates on, so
+# regressions surface immediately on publish rather than on Tuesday.
+# No secrets; only the isolated status job holds issues: write to keep a single
+# deduplicated tracking issue via .github/scripts/tracking-issue.sh.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] safe: push-only main workflow_run verified against signed GHCR :testing revision; zero secrets
+    workflows: ["Build image artifacts"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Testing tag to verify (v<version>); empty for current :testing
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-testing
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      run: ${{ steps.pick.outputs.run }}
+      tag: ${{ steps.pick.outputs.tag }}
+      version: ${{ steps.pick.outputs.version }}
+      sha: ${{ steps.pick.outputs.sha }}
+      previous_tag: ${{ steps.pick.outputs.previous_tag }}
+      last_green_sha: ${{ steps.pick.outputs.last_green_sha }}
+    steps:
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
+      - name: Resolve testing candidate and baseline
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REQUESTED: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          image_ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server"
+          if [ -n "${REQUESTED}" ]; then
+            [[ "${REQUESTED}" =~ ^v[0-9][0-9A-Za-z.]{0,16}$ ]] || { echo "::error::not a release tag: ${REQUESTED}"; exit 1; }
+            version="${REQUESTED#v}"
+            target_ref="${image_ref}:${version}"
+          else
+            version=""
+            target_ref="${image_ref}:testing"
+          fi
+
+          manifest="$(oras manifest fetch "${target_ref}")"
+          manifest_ver="$(jq -r '.annotations["org.opencontainers.image.version"] // empty' <<<"${manifest}")"
+          sha="$(jq -r '.annotations["org.opencontainers.image.revision"] // empty' <<<"${manifest}")"
+          if [ -z "${version}" ]; then
+            version="${manifest_ver}"
+          elif [ "${manifest_ver}" != "${version}" ]; then
+            echo "::error::${target_ref} declares version '${manifest_ver}', expected '${version}'"
+            exit 1
+          fi
+          [ -n "${version}" ] || { echo "::error::${target_ref} has no org.opencontainers.image.version annotation"; exit 1; }
+          [ -n "${sha}" ] || { echo "::error::${target_ref} has no org.opencontainers.image.revision annotation"; exit 1; }
+
+          if [ "${EVENT_NAME}" = "workflow_run" ] && [ "${sha}" != "${HEAD_SHA}" ]; then
+            echo "::notice::no new :testing artifact published for ${HEAD_SHA} (current :testing is ${version} @ ${sha}); skipping"
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          previous_tag="$(gh release view --repo "${GH_REPO}" --json tagName --jq '.tagName' 2>/dev/null || true)"
+          last_green_sha="$(gh run list --repo "${GH_REPO}" --workflow verify-testing.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)"
+
+          {
+            echo "run=true"
+            echo "tag=v${version}"
+            echo "version=${version}"
+            echo "sha=${sha}"
+            echo "previous_tag=${previous_tag}"
+            echo "last_green_sha=${last_green_sha}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Verifying :testing candidate v${version} (${sha}); stable baseline: ${previous_tag:-none}"
+
+  e2e:
+    needs: resolve
+    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' }}
+    # actionlint 1.7.12 does not yet accept $/.github/workflows/...
+    uses: ./.github/workflows/e2e-opt-in.yml # zizmor: ignore[self-repository]
+    with:
+      release: ${{ needs.resolve.outputs.tag }}
+
+  e2e-upgrade:
+    needs: resolve
+    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' && needs.resolve.outputs.previous_tag != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout the candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - name: Put dist/ on the runner's large disk
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/dist
+          mkdir dist
+          sudo mount --bind /mnt/dist dist
+
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
+      - name: Download and verify stable and testing release sets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREV_TAG: ${{ needs.resolve.outputs.previous_tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release download "${PREV_TAG}" --dir dist/stable
+          existing=()
+          if grep -q -- --existing scripts/publish-release.sh; then existing=(--existing); fi
+          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg "${existing[@]}"
+          oras pull -o dist/testing "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server:${VERSION}"
+          bash scripts/publish-release.sh verify dist/testing "${VERSION}" files/os/sysupdate-keys/import-pubring.gpg
+
+      - name: Install QEMU and OVMF
+        run: bash scripts/ci/install-qemu-ovmf.sh
+
+      - name: Live upgrade check (stable -> testing)
+        run: bash scripts/dogfood-upgrade.sh dist/stable dist/testing
+
+      - name: Upload upgrade logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-testing-upgrade
+          path: dist/dogfood-upgrade/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e-upgrade-sysexts:
+    needs: resolve
+    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' && needs.resolve.outputs.previous_tag != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout main (its checks also cover older candidates)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Put dist/ on the runner's large disk
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/dist
+          mkdir dist
+          sudo mount --bind /mnt/dist dist
+
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
+      - name: Download and verify stable and testing release sets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREV_TAG: ${{ needs.resolve.outputs.previous_tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release download "${PREV_TAG}" --dir dist/stable
+          bash scripts/publish-release.sh verify dist/stable "${PREV_TAG#v}" files/os/sysupdate-keys/import-pubring.gpg --existing
+          oras pull -o dist/testing "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server:${VERSION}"
+          bash scripts/publish-release.sh verify dist/testing "${VERSION}" files/os/sysupdate-keys/import-pubring.gpg --existing
+
+      - name: Install QEMU and OVMF
+        run: bash scripts/ci/install-qemu-ovmf.sh
+
+      - name: Live upgrade with sysexts and release-signed rollback (stable -> testing -> stable)
+        env:
+          DOGFOOD_UPGRADE_SYSEXTS: '1'
+          DOGFOOD_UPGRADE_ROLLBACK: '1'
+          DOGFOOD_STATE: dist/dogfood-upgrade-sysexts
+        run: bash scripts/dogfood-upgrade.sh dist/stable dist/testing
+
+      - name: Upload upgrade logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-testing-upgrade-sysexts
+          path: dist/dogfood-upgrade-sysexts/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  status:
+    needs: [resolve, e2e, e2e-upgrade, e2e-upgrade-sysexts]
+    if: ${{ !cancelled() && github.event_name == 'workflow_run' && needs.resolve.outputs.run == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Checkout the tracking-issue script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/tracking-issue.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+          PREV_TAG: ${{ needs.resolve.outputs.previous_tag }}
+          LAST_GREEN_SHA: ${{ needs.resolve.outputs.last_green_sha }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          UPGRADE_RESULT: ${{ needs.e2e-upgrade.result }}
+          UPGRADE_SYSEXTS_RESULT: ${{ needs.e2e-upgrade-sysexts.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          failed=false
+          failed_jobs=()
+          for pair in "e2e=${E2E_RESULT}" "e2e-upgrade=${UPGRADE_RESULT}" "e2e-upgrade-sysexts=${UPGRADE_SYSEXTS_RESULT}"; do
+            name="${pair%%=*}"
+            result="${pair#*=}"
+            if [ "${result}" = "failure" ] || [ "${result}" = "cancelled" ]; then
+              failed=true
+              failed_jobs+=("${name}:${result}")
+            elif [ "${result}" = "skipped" ] && [ "${name}" != "e2e" ] && [ -n "${PREV_TAG}" ]; then
+              failed=true
+              failed_jobs+=("${name}:skipped")
+            fi
+          done
+
+          base="${LAST_GREEN_SHA:-${PREV_TAG}}"
+          if [ -n "${base}" ] && [ "${base}" != "${SHA}" ]; then
+            compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${base}...${SHA}"
+            subject="Testing verification of v${VERSION} (${compare})"
+          else
+            subject="Testing verification of v${VERSION}"
+          fi
+          if [ "${#failed_jobs[@]}" -gt 0 ]; then
+            subject="${subject} [${failed_jobs[*]}]"
+          fi
+
+          FAILED="${failed}" RUN_URL="${RUN_URL}" \
+            bash .github/scripts/tracking-issue.sh \
+              "Testing verification failing" \
+              "${subject}" \
+              "a later testing verification run"
