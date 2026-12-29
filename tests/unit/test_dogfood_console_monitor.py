@@ -573,7 +573,7 @@ CANCELLED = {
     ("ttyS1", "exit-code status=1", "success status=0", "the disk question did not fail"),
     ("ttyS1", "inactive invocation=", "active invocation=0123", "systemd-sysinstall ran after the cancel"),
     ("ttyS1", "disk-choice=", "disk-choice=BLUEFIN_INSTALL_TARGET=/dev/target", "still names a disk"),
-    ("ttyS1", "cancel-disks=2", "cancel-disks=1", "were not both checked"),
+    ("ttyS1", "cancel-disks=2", "cancel-disks=1", "expected 2 disks besides the stick: PROBE cancel-disks=1"),
     ("ttyS1", "failure-parts=0", "failure-parts=2", "left partitions on the target or other disk"),
     ("ttyS1", "done-invocation=", "done-invocation=0123", "the done unit ran after failure"),
     ("ttyS2", "Dependency failed for", "Starting", "did not stop systemd-sysinstall from starting"),
@@ -590,7 +590,7 @@ def test_a_cancelled_disk_question_must_not_start_sysinstall(
     for name, text in CANCELLED.items():
         (tmp_path / f"t.{name}.log").write_text(text.replace(old, new) if name == log and old else text)
     script = (
-        'set -euo pipefail\nstate="$1"; target_dev=/dev/target; timeout_s=5\n'
+        'set -euo pipefail\nstate="$1"; target_dev=/dev/target; timeout_s=5; console_failure=cancelled\n'
         '(exec sleep 60) & qemu_pid=$!\n'
         'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
         'wait_screen() { :; }; hold_console() { :; }; boot_wait() { :; }; sleep() { :; }\n'
@@ -604,3 +604,54 @@ def test_a_cancelled_disk_question_must_not_start_sysinstall(
         assert error in result.stderr
     else:
         assert result.returncode == 0, result.stderr
+
+
+NO_DISK = "Installation cancelled: no disk to install to was found (the USB stick itself is never offered)."
+
+
+def run_no_disk(tmp_path: Path, screen: str = f"{NO_DISK}\nNo disk was changed.\n",
+                disks: int = 0) -> subprocess.CompletedProcess:
+    """Run console_install for no-disk against fixed logs of the guest."""
+    (tmp_path / "t.screen.log").write_text(screen)
+    (tmp_path / "t.ttyS1.log").write_text(CANCELLED["ttyS1"].replace("cancel-disks=2", f"cancel-disks={disks}"))
+    (tmp_path / "t.ttyS2.log").write_text(
+        CANCELLED["ttyS2"].replace("no disk was chosen", "no disk to install to was found"))
+    script = (
+        'set -euo pipefail\nstate="$1"; console_disks=2; console_failure=no-disk; profile=minimal; timeout_s=5\n'
+        "target_dev=/dev/disk/by-id/virtio-bluefin-target; stick=(the-stick); disk=(the-target); install_creds=()\n"
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; kill "${qemu_pid}" 2>/dev/null || true; exit 1; }\n'
+        + "".join(f"{name}() {{ :; }}\n" for name in (
+            "cred", "boot_menu", "hold_console", "screen_capture", "wait_screen", "boot_wait", "sleep"))
+        + 'boot_start() { echo "qemu: $*"; }\n'
+        'wait_prompt() { echo "asked: $2"; }\n'
+        'type_keys() { printf "typed: %q\\n" "$2"; }\n'
+        + function("last_screen") + function("wait_question") + function("check_disk_cancelled")
+        + function("check_console_failure") + function("console_install") + "console_install t\n"
+    )
+    return subprocess.run(["bash", "-c", script, "no-disk", str(tmp_path)],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_no_disk_attaches_the_stick_alone_and_types_nothing(tmp_path: Path) -> None:
+    result = run_no_disk(tmp_path)
+    assert result.returncode == 0, result.stderr
+    qemu = next(line for line in result.stdout.splitlines() if line.startswith("qemu: "))
+    assert "the-stick" in qemu
+    assert "the-target" not in qemu
+    assert "bluefin-decoy" not in qemu
+    assert not (tmp_path / "decoy.raw").exists()
+    assert "typed: " not in result.stdout
+    assert "asked: " not in result.stdout
+
+
+def test_no_disk_fails_when_the_installer_asks_for_a_disk(tmp_path: Path) -> None:
+    result = run_no_disk(tmp_path, f"Disk number [1], or q to cancel: \n{NO_DISK}\nNo disk was changed.\n")
+    assert result.returncode != 0
+    assert "asked for a disk without having one" in result.stderr
+
+
+def test_no_disk_fails_when_the_guest_has_a_disk(tmp_path: Path) -> None:
+    result = run_no_disk(tmp_path, disks=1)
+    assert result.returncode != 0
+    assert "expected 0 disks besides the stick: PROBE cancel-disks=1" in result.stderr
