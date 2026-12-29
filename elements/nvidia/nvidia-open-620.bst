@@ -32,6 +32,10 @@ sources:
     - kind: remote
       url: nvidia_download:XFree86/Linux-aarch64/%{nvidia-version}/NVIDIA-Linux-aarch64-%{nvidia-version}.run
       ref: "%{nvidia-open-620-arm64-sha256}"
+    variables:
+      # The arm64 libnvidia-eglcore, libnvidia-glcore and libnvidia-glsi link
+      # against it; the x86_64 and 595 builds do not need it.
+      nvidia-extra-libs: libnvidia-rmapi-tegra
 
 variables:
   nvidia-flavour: nvidia-open-620

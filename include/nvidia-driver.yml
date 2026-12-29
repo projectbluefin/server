@@ -31,6 +31,10 @@ variables:
     libEGL_nvidia libGLESv2_nvidia libGLESv1_CM_nvidia libnvidia-eglcore
     libnvidia-glsi libGLX_nvidia libnvidia-glcore libnvidia-tls
     libnvidia-glvkspirv libnvidia-egl-gbm libnvidia-allocator
+    %{nvidia-extra-libs}
+
+  # Libraries only one branch and architecture has, set by its element.
+  nvidia-extra-libs: ""
 
   nvidia-tools: nvidia-smi nvidia-persistenced nvidia-modprobe nvidia-debugdump
 

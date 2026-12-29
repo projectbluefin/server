@@ -94,6 +94,18 @@ def test_the_run_file_is_pinned_by_sha256(flavour: str) -> None:
     assert "ld-linux-x86-64.so.2" in external and "ld-linux-aarch64.so.1" in external
 
 
+def test_only_the_arm64_620_driver_ships_the_tegra_rmapi_library() -> None:
+    assert "%{nvidia-extra-libs}" in recipe()["nvidia-libs"].split()
+    assert recipe()["nvidia-extra-libs"] == ""
+    extra = {}
+    for flavour in flavours():
+        element = load(element_files(flavour)["driver"])
+        assert "nvidia-extra-libs" not in element["variables"], "set for arm64 only"
+        (arm_block,) = element["(?)"]
+        extra[flavour] = arm_block['arch == "aarch64"'].get("variables", {}).get("nvidia-extra-libs", "")
+    assert extra == {"nvidia-open-595": "", "nvidia-open-620": "libnvidia-rmapi-tegra"}
+
+
 def test_only_the_open_kernel_modules_are_built() -> None:
     build = recipe()["nvidia-driver-build"] + recipe()["nvidia-driver-install"]
     assert re.findall(r"make -C (\S+)", build) == ["payload/kernel-open", "payload/kernel-open"]
