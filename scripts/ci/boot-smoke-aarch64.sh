@@ -130,9 +130,11 @@ qemu-system-aarch64 \
     -serial "file:${work}/serial.log" </dev/null >"${work}/qemu.log" 2>&1 &
 qemu_pid=$!
 
+# The probe logs through journald (StandardOutput=journal+console), so its lines
+# reach the console as "[   72.1] bash[123]: PROBE ok\r": never anchor on them.
 deadline=$(( $(date +%s) + boot_timeout ))
 while [ "$(date +%s)" -lt "${deadline}" ]; do
-    if [ -f "${work}/serial.log" ] && grep -aq '^PROBE ok$' "${work}/serial.log"; then
+    if [ -f "${work}/serial.log" ] && grep -aq 'PROBE ok' "${work}/serial.log"; then
         break
     fi
     if [ -f "${work}/serial.log" ] && [ "$(grep -ac 'BOOT FAILED' "${work}/serial.log" 2>/dev/null || true)" -ge 2 ]; then
@@ -147,10 +149,10 @@ done
 elapsed=$((SECONDS - started))
 echo "aarch64 TCG boot smoke ran for ${elapsed}s"
 if [ -f "${work}/serial.log" ]; then
-    grep -a '^PROBE ' "${work}/serial.log" || true
+    grep -aoE 'PROBE .*' "${work}/serial.log" || true
 fi
 
-if [ ! -f "${work}/serial.log" ] || ! grep -aq '^PROBE ok$' "${work}/serial.log"; then
+if [ ! -f "${work}/serial.log" ] || ! grep -aq 'PROBE ok' "${work}/serial.log"; then
     echo "ERROR: aarch64 boot smoke did not reach PROBE ok within ${elapsed}s (serial log: ${state}/serial.log)" >&2
     if [ -s "${work}/qemu.log" ]; then
         echo "--- qemu.log ---" >&2
@@ -162,7 +164,7 @@ if [ ! -f "${work}/serial.log" ] || ! grep -aq '^PROBE ok$' "${work}/serial.log"
     fi
     exit 1
 fi
-if grep -aq '^PROBE failed=[1-9]' "${work}/serial.log"; then
+if grep -aq 'PROBE failed=[1-9]' "${work}/serial.log"; then
     echo "ERROR: aarch64 boot smoke reported failed systemd units (serial log: ${state}/serial.log)" >&2
     exit 1
 fi
