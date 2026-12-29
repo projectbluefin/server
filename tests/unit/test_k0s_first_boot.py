@@ -154,7 +154,10 @@ def test_installed_os_configures_wired_dhcp_with_networkd() -> None:
 
 
 def test_k0s_sysupdate_transfer_is_packaged_as_a_component() -> None:
-    assert installed_at(K0S_UPDATE_ELEMENT)["files/os/sysupdate.k0s.d"] == "/usr/lib/sysupdate.k0s.d"
+    data = yaml.safe_load(K0S_UPDATE_ELEMENT.read_text(encoding="utf-8"))
+    assert data["kind"] == "manual"
+    assert [s["path"] for s in data["sources"]] == ["files/os/sysupdate.k0s.d"]
+    assert "/usr/lib/sysupdate.k0s.d" in "".join(data["config"]["install-commands"])
     assert in_os_stack(K0S_UPDATE_ELEMENT)
 
 

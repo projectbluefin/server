@@ -9,6 +9,12 @@ Bluefin Server uses `systemd-sysupdate` (`updatectl`) for atomic A/B OS updates 
 | **testing** | Rolling GitHub Pre-release `testing` (and immutable `v<ver>`), `ghcr.io/projectbluefin/bluefin-server:testing` | Every merge to `main` | Continuous integration builds. |
 | **stable** | GitHub Latest `v<ver>`, `ghcr.io/projectbluefin/bluefin-server:stable`, `:latest` | Promoted weekly on Tuesdays | Releases aged ≥ 48h that pass provenance and E2E checks. |
 
+## ARM64 (`aarch64`) Servers
+
+ARM64 servers do not update themselves yet. GitHub Releases carry only x86_64 files, so `updatectl`, `systemd-sysupdate`, and the k0s and NVIDIA Container Toolkit component fetches are pointed at a release location that does not exist on ARM64: they fail with a download error and write nothing. Automatic updates are switched off as well, so an ARM64 server receives no OS or kernel security fixes until you move it yourself.
+
+To move to a newer version, pull the newer ARM64 image `ghcr.io/projectbluefin/bluefin-server-aarch64:stable` and reinstall or network-boot from it. Check for a new version every Tuesday, when a new image is published.
+
 ## Check and Apply Updates
 
 Installed nodes expose three `updatectl` targets: `host` (the OS and image-locked sysexts), `component:k0s`, and `component:nvidia-container-toolkit`.

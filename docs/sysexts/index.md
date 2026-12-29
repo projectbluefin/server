@@ -8,6 +8,8 @@ On x86_64, Bluefin Server ships 16 **image-locked** extensions (pinned to `VERSI
 
 On ARM64 (`aarch64`), Bluefin Server ships 14 image-locked extensions and the same 2 independent extensions (`amd-gpu` and `intel-gpu` are x86_64 only).
 
+ARM64 servers cannot fetch extensions from GitHub Releases yet (it carries x86_64 files only), so `updatectl enable --now <feature>` and `component:` updates fail there without changing anything. Today, install the ARM64 extensions from the ARM64 image set: copy them from the offline USB installer (the extensions marked **Yes** under USB ESP) or serve them from a network-boot server built from `ghcr.io/projectbluefin/bluefin-server-aarch64`. See [Updates](../updates.md#arm64-aarch64-servers).
+
 | Extension | Feature / Component | Version Axis | USB ESP | Purpose |
 |---|---|---|---|---|
 | [OpenZFS](zfs.md) | `zfs` | Image-locked | No | ZFS kernel modules and `zpool`/`zfs` tools. |

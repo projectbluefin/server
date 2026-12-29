@@ -323,3 +323,54 @@ def test_k0s_transfer_keeps_the_running_and_the_next_version_only():
     sysexts."""
     target = load_transfer(COMPONENTS["k0s"]["transfer"])["Target"]
     assert target.get("InstancesMax") == "2"
+
+
+ARM_UNAVAILABLE = "https://github.com/projectbluefin/server/releases/download/aarch64-unavailable/"
+ARM_SOURCE_ELEMENTS = [
+    "os-sysupdate.bst",
+    "os-k0s-sysupdate.bst",
+    "os-nvidia-container-toolkit-sysupdate.bst",
+]
+
+
+@pytest.mark.parametrize("name", ARM_SOURCE_ELEMENTS)
+def test_aarch64_builds_do_not_point_at_x86_64_release_files(name: str) -> None:
+    """GitHub Releases carry only x86_64 files; an aarch64 build must fail the fetch.
+
+    The element rewrites every https ``[Source] Path=`` to a release tag that
+    does not exist on aarch64 only, and leaves x86_64 untouched.
+    """
+    import yaml
+
+    data = yaml.safe_load((ELEMENTS_DIR / "bluefin-server" / name).read_text(encoding="utf-8"))
+    variables = data["variables"]
+    assert variables["arm-unavailable-url"] == ARM_UNAVAILABLE
+    conditions = {k: v for entry in variables["(?)"] for k, v in entry.items()}
+    assert "%{arm-unavailable-url}" in conditions['arch == "aarch64"']["sources-sed"]
+    assert conditions['arch != "aarch64"']["sources-sed"] == ""
+
+    script = "".join(data["config"]["install-commands"])
+    assert "sed -i '%{sources-sed}'" in script
+    assert "freedesktop-sdk.bst:components/sed.bst" in data["build-depends"]
+
+
+@pytest.mark.parametrize("name", ARM_SOURCE_ELEMENTS)
+def test_aarch64_rewrite_replaces_every_release_source(name: str) -> None:
+    import subprocess
+
+    import yaml
+
+    data = yaml.safe_load((ELEMENTS_DIR / "bluefin-server" / name).read_text(encoding="utf-8"))
+    expr = next(e for e in data["variables"]["(?)"] if 'arch == "aarch64"' in e)['arch == "aarch64"']
+    expr = expr["sources-sed"].replace("%{arm-unavailable-url}", ARM_UNAVAILABLE)
+    for src in (SYSUPDATE_DIR, K0S_SYSUPDATE_DIR, CTK_SYSUPDATE_DIR):
+        for transfer in src.glob("*.transfer"):
+            text = transfer.read_text(encoding="utf-8")
+            out = subprocess.run(
+                ["sed", expr], input=text, capture_output=True, text=True, check=True
+            ).stdout
+            assert "releases/latest/download" not in out
+            assert "releases/download/testing" not in out
+            if "https://github.com/projectbluefin/server/releases" in text:
+                assert f"Path={ARM_UNAVAILABLE}\n" in out
+            assert "Path=/var/lib" in out or "Path=/EFI" in out or "Path=auto" in out

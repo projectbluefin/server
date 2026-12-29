@@ -38,9 +38,11 @@ def in_os_stack(element: Path) -> bool:
 
 def test_component_transfer_ships_in_usr() -> None:
     data = load(COMPONENT_ELEMENT)
-    assert data["kind"] == "import"
+    assert data["kind"] == "manual"
     assert [s["path"] for s in data["sources"]] == ["files/os/sysupdate.nvidia-container-toolkit.d"]
-    assert data["config"]["target"] == "/usr/lib/sysupdate.nvidia-container-toolkit.d"
+    assert "/usr/lib/sysupdate.nvidia-container-toolkit.d" in "".join(
+        data["config"]["install-commands"]
+    )
     assert in_os_stack(COMPONENT_ELEMENT)
 
 

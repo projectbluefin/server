@@ -5,6 +5,11 @@ description: |
   pointing at the rolling `testing` GitHub pre-release tag
   (releases/download/testing/).
 
+  GitHub Releases carry only x86_64 files, under names with no architecture.
+  On an aarch64 build every Source Path= points at a release tag that does not
+  exist, so updatectl and systemd-sysupdate fail without writing anything.
+  Remove the aarch64 branch once ARM download sources are published.
+
 build-depends:
   - base/base-stack.bst
   - freedesktop-sdk.bst:components/sed.bst
@@ -15,6 +20,12 @@ sources:
 
 variables:
   strip-binaries: ""
+  arm-unavailable-url: "https://github.com/projectbluefin/server/releases/download/aarch64-unavailable/"
+  (?):
+    - arch == "aarch64":
+        sources-sed: "s|^Path=https://github.com/projectbluefin/server/releases/[^ ]*$|Path=%{arm-unavailable-url}|"
+    - arch != "aarch64":
+        sources-sed: ""
 
 config:
   install-commands:
@@ -26,3 +37,8 @@ config:
         sed 's|^Path=https://github.com/projectbluefin/server/releases/latest/download/$|Path=https://github.com/projectbluefin/server/releases/download/testing/|' \
           "${f}" > "%{install-root}/usr/lib/sysupdate-testing.d/${f}"
       done
+      if [ -n '%{sources-sed}' ]; then
+        sed -i '%{sources-sed}' \
+          "%{install-root}"/usr/lib/sysupdate.d/*.transfer \
+          "%{install-root}"/usr/lib/sysupdate-testing.d/*.transfer
+      fi
