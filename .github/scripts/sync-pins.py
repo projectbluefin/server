@@ -37,7 +37,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 TIMEOUT = 60
@@ -57,10 +57,10 @@ class SyncError(Exception):
 
 def _request(
     url: str,
-    read: Callable[[http.client.HTTPResponse], object],
+    read: Callable[[http.client.HTTPResponse], Any],
     method: str = "GET",
     extra: dict[str, str] | None = None,
-) -> object:
+) -> Any:
     headers = {"User-Agent": "projectbluefin-server-sync-pins", **(extra or {})}
     if url.startswith("https://api.github.com/"):
         headers["Accept"] = "application/vnd.github+json"
@@ -751,18 +751,15 @@ class OrasComponent(Component):
         tree["Justfile"] = self.IMAGE_RE.sub(lambda m: m["head"] + m["version"] + "@" + digest, tree["Justfile"])
 
 
-KUBEADM = {"include": "include/kubeadm.yml", "element": "elements/kubeadm/kubeadm-bin.bst"}
-RUNTIMES = {"include": "include/runtimes.yml", "element": "elements/runtimes/docker-bin.bst"}
-
 COMPONENTS: dict[str, Component] = {
     c.name: c
     for c in (
         # kubeadm sysext
-        BstComponent("kubernetes", "{url}.sha256", variables=("kubernetes-version",), marker="%{kubernetes-version}", **KUBEADM),
-        BstComponent("cri-tools", "{url}.sha256", variables=("crictl-version",), marker="%{crictl-version}", **KUBEADM),
-        BstComponent("containerd", "{url}.sha256sum", variables=("containerd-version",), marker="%{containerd-version}", **KUBEADM),
-        BstComponent("runc", "{dir}/runc.sha256sum", variables=("runc-version",), marker="%{runc-version}", **KUBEADM),
-        BstComponent("cni-plugins", "{url}.sha256", variables=("cni-plugins-version",), marker="%{cni-plugins-version}", **KUBEADM),
+        BstComponent("kubernetes", "{url}.sha256", include="include/kubeadm.yml", variables=("kubernetes-version",), element="elements/kubeadm/kubeadm-bin.bst", marker="%{kubernetes-version}"),
+        BstComponent("cri-tools", "{url}.sha256", include="include/kubeadm.yml", variables=("crictl-version",), element="elements/kubeadm/kubeadm-bin.bst", marker="%{crictl-version}"),
+        BstComponent("containerd", "{url}.sha256sum", include="include/kubeadm.yml", variables=("containerd-version",), element="elements/kubeadm/kubeadm-bin.bst", marker="%{containerd-version}"),
+        BstComponent("runc", "{dir}/runc.sha256sum", include="include/kubeadm.yml", variables=("runc-version",), element="elements/kubeadm/kubeadm-bin.bst", marker="%{runc-version}"),
+        BstComponent("cni-plugins", "{url}.sha256", include="include/kubeadm.yml", variables=("cni-plugins-version",), element="elements/kubeadm/kubeadm-bin.bst", marker="%{cni-plugins-version}"),
         # k0s sysext
         K0sComponent(),
         # NVIDIA drivers + container toolkit
@@ -825,10 +822,10 @@ COMPONENTS: dict[str, Component] = {
             version_re=r"(\d{8})",
         ),
         # Host runtimes (include/runtimes.yml)
-        BstComponent("docker", "{url}", variables=("docker-version",), marker="%{docker-version}", download_only=True, **RUNTIMES),
-        BstComponent("docker-compose", "{url}.sha256", variables=("docker-compose-version",), marker="%{docker-compose-version}", **RUNTIMES),
-        BstComponent("docker-buildx", "{dir}/checksums.txt", variables=("docker-buildx-version",), marker="%{docker-buildx-version}", **RUNTIMES),
-        BstComponent("slirp4netns", "{dir}/SHA256SUMS", variables=("slirp4netns-version",), marker="%{slirp4netns-version}", **RUNTIMES),
+        BstComponent("docker", "{url}", include="include/runtimes.yml", variables=("docker-version",), element="elements/runtimes/docker-bin.bst", marker="%{docker-version}", download_only=True),
+        BstComponent("docker-compose", "{url}.sha256", include="include/runtimes.yml", variables=("docker-compose-version",), element="elements/runtimes/docker-bin.bst", marker="%{docker-compose-version}"),
+        BstComponent("docker-buildx", "{dir}/checksums.txt", include="include/runtimes.yml", variables=("docker-buildx-version",), element="elements/runtimes/docker-bin.bst", marker="%{docker-buildx-version}"),
+        BstComponent("slirp4netns", "{dir}/SHA256SUMS", include="include/runtimes.yml", variables=("slirp4netns-version",), element="elements/runtimes/docker-bin.bst", marker="%{slirp4netns-version}"),
         # Other sysexts & seeds
         StandaloneShaComponent(
             "nspawn-org",
