@@ -26,6 +26,9 @@ BuildStream source ref.
                    nvidia-container-toolkit-version                                    commit in the same include
   iana-etc         elements/bluefin-server/iana-etc.bst     iana-etc-<date>.tar.gz     ref: in the same element
                    iana-etc-version
+  intel-ucode      include/microcode.yml                    microcode-<date>.tar.gz    intel-ucode-sha256
+  amd-smi          include/amd-smi.yml                      rocm-<version>.tar.gz      amd-smi-sha256
+  libdrm-amdgpu    include/amd-smi.yml                      libdrm-<version>.tar.xz    libdrm-amdgpu-sha256
   tailscale        include/tailscale.yml                    tailscale_<version>_       tailscale-x86-64-sha256 and
                    tailscale-version                        {amd64,arm64}.tgz          tailscale-arm64-sha256 in
                                                                                        the same include
@@ -54,23 +57,31 @@ same two-atom shape in include/netbird.yml, but its tarballs are GitHub release
 assets whose sha256s sit in the release's netbird_<version>_checksums.txt
 (NetBirdComponent).
 
+Intel microcode, AMD SMI and libdrm ship tagged archives without standalone
+checksums. ArchiveTagComponent checks the upstream git tag and hashes the
+exact archive BuildStream fetches. Intel follows date tags like iana-etc.
+GitHub supplies the release date and libdrm uses the tarball's Last-Modified
+header. Unknown dates stay on hold when a minimum age is required.
+
 check   Newest release of each component inside its pinned MAJOR.MINOR series:
         Kubernetes from dl.k8s.io/release/stable-X.Y.txt, an NVIDIA driver
         flavour from the directory index at
         download.nvidia.com/XFree86/Linux-x86_64/ (its series is its driver
         branch; a newer release counts once both architectures' .run and
-        .run.sha256sum answer a HEAD request), the rest from the project's GitHub releases
+        .run.sha256sum answer a HEAD request), hardware archives from git
+        tags, the rest from the project's GitHub releases
         (iana-etc: the newest date tag, whatever the series).
         Drafts, prereleases and releases that lack the pinned assets do not
         count.
 apply   Moves one component to a version (default: the newest in its series)
-        and rewrites every pin derived from it. Each sha256 is read from the
-        checksum file the project publishes next to the asset, then confirmed
-        by downloading the asset and hashing it; a tag's commit must be the
+        and rewrites every pin derived from it. Except for tagged archives,
+        each sha256 is read from the checksum file the project publishes
+        next to the asset, then confirmed by downloading and hashing it.
+        For git sources, a tag's commit must be the
         same in the GitHub API and on the git remote. Nothing is written
         unless every pin verifies.
 
-Only patch releases are proposed automatically. A minor bump is a decision: the
+Only patch releases and newer dated snapshots are proposed automatically. A minor bump is a decision: the
 kubeadm payload follows the minor of the cluster it joins
 (docs/skills/kubeadm-sysext.md). Make it by hand with
 `apply COMPONENT --version X.Y.Z`, which runs the same verification. An NVIDIA
@@ -280,7 +291,8 @@ class Pin:
     """A sha256 on the `key:` line in the same mapping as `url: anchor` in `path`.
 
     `url` is what the pin pins and `sums` where its value is read: a checksum
-    file for a sha256, the GitHub API's commit for a git tag (GitTagComponent).
+    file for a sha256, the GitHub API's commit for a git tag (GitTagComponent),
+    or the archive itself when upstream publishes no checksum.
     """
 
     path: str
@@ -793,10 +805,8 @@ class GitTagComponent(Component):
         return lines
 
 
-def _git_tag_commit(url: str, tag: str) -> str:
-    """The commit `tag` points to on the git remote at `url`, peeled if the tag is annotated."""
-    ref = f"refs/tags/{tag}"
-    command = ["git", "ls-remote", url, ref, ref + "^{}"]
+def _remote_refs(url: str, *patterns: str) -> dict[str, str]:
+    command = ["git", "ls-remote", url, *patterns]
     try:
         listing = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT, check=True,
                                  env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout
@@ -807,12 +817,88 @@ def _git_tag_commit(url: str, tag: str) -> str:
     for line in listing.splitlines():
         oid, _, name = line.partition("\t")
         refs[name] = oid
+    return refs
+
+
+def _git_tag_commit(url: str, tag: str) -> str:
+    """The commit `tag` points to on the git remote at `url`, peeled if the tag is annotated."""
+    ref = f"refs/tags/{tag}"
+    refs = _remote_refs(url, ref, ref + "^{}")
     commit = refs.get(ref + "^{}") or refs.get(ref)
     if commit is None:
         raise TrackError(f"{url} has no {ref}")
     if not GitTagComponent.COMMIT_RE.fullmatch(commit):
         raise TrackError(f"{url}: {ref} is `{commit}`, not a commit id")
     return commit
+
+
+class ArchiveTagComponent(BstComponent):
+    """Track a single source archive whose upstream publishes no checksum file."""
+
+    multi_arch = False
+
+    def __init__(self, name: str, tag_prefix: str, include: str, element: str, *,
+                 repo: str = "", git_url: str = "", version_re: str | None = None) -> None:
+        variable = f"{name}-version"
+        super().__init__(name, repo, "{url}", include, (variable,), element, f"%{{{variable}}}",
+                         version_re=version_re)
+        self.git_url = git_url or f"https://github.com/{repo}.git"
+        self.tag_prefix = tag_prefix
+
+    def pins(self, tree: Tree) -> list[Pin]:
+        pins = super().pins(tree)
+        if len(pins) != 1:
+            raise TrackError(f"{self.element}: expected one source url with {self.marker}, found {len(pins)}")
+        return [Pin(self.include, "", f"{self.name}-sha256", pins[0].url, pins[0].url, standalone_key=True)]
+
+    def candidate_dates(self, tree: Tree, series: str) -> list[tuple[str, datetime | None]]:
+        prefix = f"refs/tags/{self.tag_prefix}"
+        refs = _remote_refs(self.git_url, f"{prefix}*")
+        current = self.current(tree)
+        found = []
+        for ref in refs:
+            if not ref.startswith(prefix):
+                continue
+            version = ref[len(prefix):]
+            if not re.fullmatch(self.version_re, version) or self.series(version) != series:
+                continue
+            if _numbers(version) <= _numbers(current):
+                continue
+            (pin,) = _pins_at(self, tree, version)
+            exists, modified = _head_last_modified(pin.url)
+            if exists:
+                found.append((version, self.release_date(version) if self.repo else modified))
+        return found
+
+    def verify(self, tree: Tree) -> list[Change]:
+        (pin,) = self.pins(tree)
+        _git_tag_commit(self.git_url, self.tag_prefix + self.current(tree))
+        digest = _download_sha256(pin.url)
+        change = Change(pin, read_pin(tree, pin), digest)
+        write_pin(tree, pin, digest)
+        return [change]
+
+    def notes(self, version: str) -> str:
+        if self.repo:
+            return super().notes(version)
+        return f"{self.git_url.removesuffix('.git')}/-/tags/{self.tag_prefix}{version}"
+
+    def evidence(self, result: Result) -> list[str]:
+        return [
+            f"Confirmed tag `{self.tag_prefix}{result.new}` on {self.git_url}.",
+            "Upstream publishes no separate checksum. The SHA-256 above comes from hashing the downloaded archive.",
+        ]
+
+
+class MicrocodeComponent(ArchiveTagComponent):
+    def series(self, version: str) -> str:
+        return "date"
+
+    def headline(self, old: str, new: str) -> str:
+        return f"New **{self.name}** release: `{old}` → `{new}`."
+
+    def policy(self) -> str:
+        return "Every newer dated Intel microcode release is eligible."
 
 
 class TailscaleComponent(BstComponent):
@@ -996,6 +1082,13 @@ COMPONENTS: dict[str, Component] = {
         GitTagComponent("nvidia-container-toolkit", "NVIDIA/nvidia-container-toolkit",
                         include="include/nvidia-container-toolkit.yml",
                         element="elements/nvidia/nvidia-container-toolkit.bst"),
+        MicrocodeComponent("intel-ucode", "microcode-", "include/microcode.yml",
+                           "elements/bluefin-server/initrd/initrd-microcode.bst",
+                           repo="intel/Intel-Linux-Processor-Microcode-Data-Files", version_re=r"(\d{8})"),
+        ArchiveTagComponent("amd-smi", "rocm-", "include/amd-smi.yml", "elements/amd/amd-smi.bst",
+                            repo="ROCm/amdsmi"),
+        ArchiveTagComponent("libdrm-amdgpu", "libdrm-", "include/amd-smi.yml", "elements/amd/libdrm-amdgpu.bst",
+                            git_url="https://gitlab.freedesktop.org/mesa/drm.git"),
         TailscaleComponent(),
         NetBirdComponent(),
         OrasComponent(),
