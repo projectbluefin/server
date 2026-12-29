@@ -96,6 +96,14 @@ if [ "${with_sysexts}" = 1 ]; then
     if [ -f "${stable}/zfs_${old_ver}.raw.zst" ]; then
         enable_block+="mkdir -p /var/lib/extensions"$'\n'
         enable_block+="curl -sSf http://10.0.2.2:${DOGFOOD_PORT}/zfs_${old_ver}.raw.zst | zstd -dq -o /var/lib/extensions/zfs_${old_ver}.raw"$'\n'
+        # Seed a real loopback-backed ZFS pool and sentinel file before the upgrade
+        # so both the upgraded and rolled-back boots prove pool and data survival.
+        enable_block+="zfs_seed=fail"$'\n'
+        enable_block+="if systemd-sysext refresh && /usr/libexec/bluefin-sysext-modules zfs; then"$'\n'
+        enable_block+="  rm -f /var/lib/dogfood-zpool.img && truncate -s 256M /var/lib/dogfood-zpool.img"$'\n'
+        enable_block+="  if zpool create -f -m /var/lib/dogfood-zpool dogfoodpool /var/lib/dogfood-zpool.img && printf 'dogfood-zfs-sentinel-${old_ver}\\n' > /var/lib/dogfood-zpool/sentinel.txt && sync && zpool export dogfoodpool; then zfs_seed=ok; fi"$'\n'
+        enable_block+="fi"$'\n'
+        enable_block+="echo \"PROBE zfs-seed=\${zfs_seed}\""$'\n'
     fi
     for feat in "${features[@]}"; do
         enable_block+="mkdir -p /etc/sysupdate.d/${feat}.feature.d"$'\n'
@@ -127,6 +135,14 @@ for _ in \$(seq 120); do
     sleep 1
 done
 echo "PROBE zfs-module=\$(test -d /sys/module/zfs && echo loaded || echo missing)"
+zfs_pool=fail
+if zpool import -d /var/lib dogfoodpool >/run/zfs-import.log 2>&1; then
+    if zpool status -x dogfoodpool | grep -q 'is healthy' && [ "\$(cat /var/lib/dogfood-zpool/sentinel.txt 2>/dev/null)" = "dogfood-zfs-sentinel-${old_ver}" ]; then
+        zfs_pool=ok
+    fi
+    zpool export dogfoodpool >/dev/null 2>&1 || true
+fi
+echo "PROBE zfs-pool=\${zfs_pool}"
 echo "PROBE podman-merged=\$(test -e /usr/lib/extension-release.d/extension-release.podman_${new_ver} && echo yes || echo no)"
 echo "PROBE etc-preserved=\$(grep -c 'dogfood-operator=preserved' /etc/sysctl.d/99-dogfood-operator.conf 2>/dev/null || echo 0)"
 EOF
@@ -156,6 +172,9 @@ else
 fi
 grep -q 'PROBE override=0 count=[1-9]' "${state}/2-update.log"
 grep -q 'PROBE update=0' "${state}/2-update.log"
+if [ "${with_sysexts}" = 1 ] && [ -f "${stable}/zfs_${old_ver}.raw.zst" ]; then
+    grep -q 'PROBE zfs-seed=ok' "${state}/2-update.log"
+fi
 
 if [ "${with_rollback}" = 1 ]; then
     # Snapshot right after staging (before booting new_ver) so the rollback
@@ -171,6 +190,7 @@ grep -q 'PROBE bless=good' "${state}/3-verify.log"
 grep -q 'PROBE failed=0' "${state}/3-verify.log"
 if [ "${with_sysexts}" = 1 ]; then
     grep -q 'PROBE zfs-module=loaded' "${state}/3-verify.log"
+    grep -q 'PROBE zfs-pool=ok' "${state}/3-verify.log"
     grep -q 'PROBE podman-merged=yes' "${state}/3-verify.log"
     grep -q 'PROBE etc-preserved=1' "${state}/3-verify.log"
     if [ "${#nvidia_flavours[@]}" -gt 0 ]; then
@@ -206,12 +226,20 @@ echo "PROBE os=$(. /usr/lib/os-release; echo "${IMAGE_ID} ${IMAGE_VERSION}")"
 echo "PROBE bless=$(/usr/lib/systemd/systemd-bless-boot status 2>/dev/null)"
 EOF
     if [ "${with_sysexts}" = 1 ]; then
-        cat >> "${state}/rollback-verify.probe" <<'EOF'
-for _ in $(seq 120); do
+        cat >> "${state}/rollback-verify.probe" <<EOF
+for _ in \$(seq 120); do
     systemctl list-jobs --no-legend | grep -qE 'zfs-load-module' || break
     sleep 1
 done
-echo "PROBE zfs-module=$(test -d /sys/module/zfs && echo loaded || echo missing)"
+echo "PROBE zfs-module=\$(test -d /sys/module/zfs && echo loaded || echo missing)"
+zfs_pool=fail
+if zpool import -d /var/lib dogfoodpool >/run/zfs-import-rb.log 2>&1; then
+    if zpool status -x dogfoodpool | grep -q 'is healthy' && [ "\$(cat /var/lib/dogfood-zpool/sentinel.txt 2>/dev/null)" = "dogfood-zfs-sentinel-${old_ver}" ]; then
+        zfs_pool=ok
+    fi
+    zpool export dogfoodpool >/dev/null 2>&1 || true
+fi
+echo "PROBE zfs-pool=\${zfs_pool}"
 EOF
     fi
     DOGFOOD_MAX_BOOT_FAILURES=4 DOGFOOD_TIMEOUT="${DOGFOOD_ROLLBACK_TIMEOUT:-1800}" DOGFOOD_BOOT=disk \
@@ -220,6 +248,7 @@ EOF
     grep -q 'PROBE failed=0' "${state}/5-rollback.log"
     if [ "${with_sysexts}" = 1 ]; then
         grep -q 'PROBE zfs-module=loaded' "${state}/5-rollback.log"
+        grep -q 'PROBE zfs-pool=ok' "${state}/5-rollback.log"
     fi
     echo "PASS: live upgrade stable (${old_ver}) -> ${new_ver} and rollback -> ${old_ver} verified"
     exit 0

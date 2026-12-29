@@ -61,3 +61,12 @@ def test_update_probe_creates_missing_dir_and_rewrites_all_transfers(tmp_path: P
         content = (dst / name).read_text(encoding="utf-8")
         assert "Path=http://10.0.2.2:8765/" in content, name
         assert "https://" not in content, name
+
+
+def test_sysext_upgrade_and_rollback_verify_zfs_pool_persistence() -> None:
+    assert "zpool create -f -m /var/lib/dogfood-zpool dogfoodpool /var/lib/dogfood-zpool.img" in TEXT
+    assert "grep -q 'PROBE zfs-seed=ok' \"${state}/2-update.log\"" in TEXT
+    assert "grep -q 'PROBE zfs-pool=ok' \"${state}/3-verify.log\"" in TEXT
+    assert "grep -q 'PROBE zfs-pool=ok' \"${state}/5-rollback.log\"" in TEXT
+    assert TEXT.count("zpool import -d /var/lib dogfoodpool") == 2
+    assert TEXT.count("dogfood-zfs-sentinel-${old_ver}") == 3
