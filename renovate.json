@@ -128,7 +128,8 @@
   ],
   "packageRules": [
     {
-      "description": "The FSDK junction is the whole base OS, so a bump never automerges. git-tags reports no release timestamps, so minimumReleaseAge is omitted. sync-junction.py resolves the git-describe ref and syncs project.conf's installer-version.",
+      "description": "The FSDK junction stays pinned manually; Renovate must not propose upgrades to it. extractVersion stays anchored to the junction's track series for check-renovate-series.py, and minimumReleaseAge is omitted because git-tags reports no release timestamps.",
+      "enabled": false,
       "matchDatasources": [
         "git-tags"
       ],
@@ -137,8 +138,6 @@
       ],
       "extractVersion": "^freedesktop-sdk-(?<version>26\\.08\\.[0-9]+)$",
       "versioning": "semver",
-      "prConcurrentLimit": 0,
-      "prHourlyLimit": 0,
       "automerge": false,
       "postUpgradeTasks": {
         "commands": [

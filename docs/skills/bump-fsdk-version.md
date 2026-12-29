@@ -99,9 +99,9 @@ Before merging a bump:
 
 ## Automated Point-Release Bumps
 
-Point releases are proposed by self-hosted Renovate (`projectbluefin/renovate-config`) using `elements/freedesktop-sdk.bst`'s `git-tags` rule.
-- **Trigger:** Renovate polls `https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git` tags matching `freedesktop-sdk-26.08*`.
-- **Mechanism:** Renovate rewrites `ref:` to the new bare tag and runs `python3 .github/scripts/sync-junction.py` as a `postUpgradeTasks` command. `sync-junction.py` resolves the tag to its `git-describe` form (`-0-g<sha>`), restores `HEAD` if the committed ref is ahead of that tag, and runs `check-release-version.py --fix` to sync `project.conf`'s `installer-version` in the same PR.
+Automated FSDK point-release bumps are currently disabled (`"enabled": false` in `renovate.json`) so `elements/freedesktop-sdk.bst` stays pinned until explicitly bumped or re-enabled.
+- **Trigger (when enabled):** Self-hosted Renovate (`projectbluefin/renovate-config`) polls `https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git` tags matching `freedesktop-sdk-26.08*`.
+- **Mechanism (when enabled):** Renovate rewrites `ref:` to the new bare tag and runs `python3 .github/scripts/sync-junction.py` as a `postUpgradeTasks` command. `sync-junction.py` resolves the tag to its `git-describe` form (`-0-g<sha>`), restores `HEAD` if the committed ref is ahead of that tag, and runs `check-release-version.py --fix` to sync `project.conf`'s `installer-version` in the same PR.
 - **Build Loop:** When the PR is merged to `main`, GitHub Actions compiles the image set (OS DDI, UKIs, netboot ESP) and sysexts, and publishes them to the `testing` channel (immutable GitHub Pre-release `v<image-version>` + GHCR `:testing`). `promote-stable.yml` promotes soaked candidates (≥48h) to `stable` every Tuesday.
 - **Cadence Alignment:** Bluefin Server tracks FSDK's annual major series (`26.08` → `27.08`, 2-year lifecycle), while `stable` ships on a predictable weekly Tuesday cadence rather than FSDK's irregular 2–5 week point releases. Check upstream tag age before merging FSDK point releases, as they occasionally receive 2–5 day regression follow-ups.
 

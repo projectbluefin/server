@@ -199,14 +199,16 @@ def test_renovate_holds_bst2_bumps_for_a_human_to_confirm_the_tag() -> None:
 
 
 def test_renovate_holds_freedesktop_sdk_bumps_for_review() -> None:
-    # The junction is the whole base OS. git-refs has no release timestamps,
-    # so minimumReleaseAge cannot gate it; the human review is the gate.
+    # The junction is the whole base OS and stays pinned manually; Renovate
+    # updates are disabled. git-tags has no release timestamps, so
+    # minimumReleaseAge cannot gate it.
     rules = [
         r
         for r in RENOVATE["packageRules"]
         if r.get("matchPackageNames") == ["https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git"]
     ]
     assert len(rules) == 1, rules
+    assert rules[0]["enabled"] is False
     assert rules[0]["automerge"] is False
     assert "minimumReleaseAge" not in rules[0]
 
