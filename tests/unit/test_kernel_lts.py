@@ -54,6 +54,8 @@ def test_kmod_sysexts_build_against_lts_kernel() -> None:
         "elements/zfs/openzfs.bst",
         "elements/nvidia/nvidia-open-595.bst",
         "elements/nvidia/nvidia-open-620.bst",
+        "elements/amd/amd-gpu-modules-signed.bst",
+        "elements/intel/intel-gpu-modules-signed.bst",
     ):
         deps = [
             d if isinstance(d, str) else d["filename"]
@@ -64,13 +66,14 @@ def test_kmod_sysexts_build_against_lts_kernel() -> None:
 
 
 def test_linux_lts_config_matches_fsdk_server_patches() -> None:
-    """Every option added by patches 0006, 0007, and 0009 must appear in the
+    """Every option added by patches 0006, 0007, 0009, and 0010 must appear in the
     LTS config snapshot, with x86_64 guards preserved for x86-only symbols."""
     config_lines = [line.strip() for line in CONFIG.read_text(encoding="utf-8").splitlines()]
     patches = (
         ROOT / "patches" / "freedesktop-sdk" / "0006-linux-kubernetes-cilium-networking.patch",
         ROOT / "patches" / "freedesktop-sdk" / "0007-linux-watchdog.patch",
         ROOT / "patches" / "freedesktop-sdk" / "0009-linux-server-no-firmware-hw.patch",
+        ROOT / "patches" / "freedesktop-sdk" / "0010-linux-server-kernel-hwe.patch",
     )
     for patch in patches:
         for raw in patch.read_text(encoding="utf-8").splitlines():
@@ -81,8 +84,9 @@ def test_linux_lts_config_matches_fsdk_server_patches() -> None:
                 continue
             assert stmt in config_lines, f"{patch.name}: missing {stmt!r} in {CONFIG}"
 
-    # Verify x86_64 guards surround x86-only watchdogs and KERNEL_ZSTD.
+    # Verify x86_64 guards surround x86-only watchdogs, kexec/SEV, and KERNEL_ZSTD.
     text = CONFIG.read_text(encoding="utf-8")
     tail = text[text.index("enable WATCHDOG") :]
     assert 'case "$arch" in\n    x86_64)\n        module I6300ESB_WDT' in tail
+    assert 'case "$arch" in\n    x86_64)\n        enable INTEL_IDLE\n        module ISCSI_IBFT\n        module VMWARE_VMCI_VSOCKETS\n        enable KEXEC_BZIMAGE_VERIFY_SIG\n        enable AMD_MEM_ENCRYPT\n        module SEV_GUEST' in tail
     assert 'case "$arch" in\n    x86_64)\n        remove KERNEL_GZIP\n        enable KERNEL_ZSTD' in tail

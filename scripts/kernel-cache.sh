@@ -150,6 +150,9 @@ seed() {
             oci/k0s-sysext.bst
             oci/nvidia-container-toolkit-sysext.bst
         )
+        if [[ " ${BST_FLAGS:-} " != *" -o arch aarch64 "* ]] && [[ " ${BST_FLAGS:-} " != *" --option arch aarch64 "* ]]; then
+            elements+=(bluefin-server/initrd/initrd-microcode.bst)
+        fi
     else
         local -a lts_elements=(
             kernel/linux-lts.bst

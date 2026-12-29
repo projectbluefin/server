@@ -1,0 +1,3 @@
+variables:
+  amdgpu-top-version: "0.11.5"
+  amdgpu-top-sha256: "e511ed15a6e0f3ea72321dfc97145ffb85999b37b6b304e9795978945f3f04cd"

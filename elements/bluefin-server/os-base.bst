@@ -34,6 +34,8 @@ depends:
 - freedesktop-sdk.bst:components/iptables.bst
 - freedesktop-sdk.bst:components/openssh-systemd.bst
 - freedesktop-sdk.bst:components/curl.bst
+# Python 3 runtime (used by opt-in sysext CLIs such as amd-smi).
+- freedesktop-sdk.bst:components/python3.bst
 
 - freedesktop-sdk.bst:components/cryptsetup.bst
 - freedesktop-sdk.bst:components/lvm2.bst

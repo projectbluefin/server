@@ -16,7 +16,7 @@
 # need internet access.
 set -euo pipefail
 
-scenarios=(mdns kubeadm nvidia k0s homelab-cluster homelab-templates homelab-installer)
+scenarios=(mdns kubeadm nvidia hardware k0s homelab-cluster homelab-templates homelab-installer)
 
 # helm renders Cilium for dogfood-kubeadm.sh. Bumped by hand, with the
 # checksum from https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum.

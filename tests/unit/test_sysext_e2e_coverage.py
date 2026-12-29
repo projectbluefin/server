@@ -25,6 +25,9 @@ SYSEXT_E2E = {
     "nspawn-org": "scripts/dogfood-sysexts.sh",
     "tailscale": "scripts/dogfood-sysexts.sh",
     "netbird": "scripts/dogfood-sysexts.sh",
+    "amd-gpu": "scripts/dogfood-hardware.sh",
+    "firmware-server-nic": "scripts/dogfood-hardware.sh",
+    "intel-gpu": "scripts/dogfood-hardware.sh",
 }
 
 

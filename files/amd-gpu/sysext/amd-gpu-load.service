@@ -1,0 +1,13 @@
+[Unit]
+Description=Load AMD GPU and XDNA2 NPU kernel modules
+After=systemd-sysext.service systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The sysext ships no module index; the base image's helper indexes the merged
+# module tree under /run and loads amdgpu and amdxdna from it.
+ExecStart=/usr/libexec/bluefin-sysext-modules amdgpu amdxdna
+
+[Install]
+WantedBy=multi-user.target

@@ -140,6 +140,12 @@ variables:
 # still force the unsigned path by answering 404, so this is not yet
 # protection against on-path attackers.
 (?):
+- arch == "x86_64":
+    build-depends:
+      (>):
+      - filename: bluefin-server/initrd/initrd-microcode.bst
+        config:
+          location: /ucode
 - ignition_allow_unsigned:
     variables:
       netboot-ignition-cmdline: systemd.set_credential=bluefin.ignition.allow-unsigned:1
@@ -248,6 +254,10 @@ config:
       shift 4
       printf 'usrhash=%s %s %s' "${usrhash}" "${cmdline}" "%{common-cmdline}" > "/tmp/${name}.cmdline"
       echo "${name}: $(cat "/tmp/${name}.cmdline")"
+      if [ "%{arch}" = "x86_64" ]; then
+        [ -f /ucode/ucode.cpio ] || { echo "ERROR: missing /ucode/ucode.cpio on x86_64" >&2; exit 1; }
+        set -- --microcode=/ucode/ucode.cpio "$@"
+      fi
       ukify build \
         --linux="/tmp/vmlinuz-${tag}" \
         --initrd="/tmp/initrd-${tag}.cpio.zst" \

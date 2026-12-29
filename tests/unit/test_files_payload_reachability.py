@@ -81,7 +81,19 @@ def _local_source_paths(document):
     """Yield every ``path:`` of a ``kind: local`` source in a parsed element."""
     if not isinstance(document, dict):
         return
-    for source in document.get("sources") or []:
+    sources = document.get("sources")
+    if isinstance(sources, list):
+        candidates = sources
+    elif isinstance(sources, dict):
+        candidates = [
+            item
+            for value in sources.values()
+            if isinstance(value, list)
+            for item in value
+        ]
+    else:
+        return
+    for source in candidates:
         if isinstance(source, dict) and source.get("kind") == "local":
             path = source.get("path")
             if isinstance(path, str):

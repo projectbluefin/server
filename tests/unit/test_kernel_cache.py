@@ -257,6 +257,7 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
             "kubeadm/kubeadm-bin.bst",
             "oci/k0s-sysext.bst",
             "oci/nvidia-container-toolkit-sysext.bst",
+            "bluefin-server/initrd/initrd-microcode.bst",
         }),
     ],
 )

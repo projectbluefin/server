@@ -60,6 +60,20 @@ build-depends:
 - nvidia/nvidia-open-620.bst
 - oci/nspawn-org-sysext.bst
 - runtimes/nspawn-org-bin.bst
+- oci/firmware-server-nic-sysext.bst
+- freedesktop-sdk.bst:components/linux-firmware.bst
+
+(?):
+- arch == "x86_64":
+    build-depends:
+      (>):
+      - bluefin-server/initrd/initrd-microcode.bst
+      - oci/amd-gpu-sysext.bst
+      - amd/amd-smi.bst
+      - amd/libdrm-amdgpu.bst
+      - amd/amd-ctk.bst
+      - amd/amdgpu-top.bst
+      - oci/intel-gpu-sysext.bst
 
 config:
   path: /bluefin-server.spdx.json

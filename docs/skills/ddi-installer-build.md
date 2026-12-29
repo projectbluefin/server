@@ -4,7 +4,7 @@ description: Local BuildStream build, export, check-image, reproducibility, and 
 metadata:
   type: how-to
   status: stable
-  last_updated: "2026-12-24"
+  last_updated: "2026-12-27"
 ---
 # Local Build and Dogfood Workflow
 
@@ -32,7 +32,7 @@ Template target: `just homelab-templates [CHECK=1]` compiles `files/homelab/temp
 
 `just export-image` writes the full `oci/bluefin-server-image.bst` output:
 - OS DDI, usr/usr-verity raw images, 5 signed UKIs (LTS `disk`, `netboot`, `installer`, plus mainline `disk` and `netboot`), netboot ESP, offline USB installer.
-- All 13 image-locked sysexts on x86_64 (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-620`, `nvidia-open-595`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and 2 independent sysexts (`k0s`, `nvidia-container-toolkit`).
+- All 16 image-locked sysexts on x86_64 (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-620`, `nvidia-open-595`, `amd-gpu`, `intel-gpu`, `firmware-server-nic`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`) and 2 independent sysexts (`k0s`, `nvidia-container-toolkit`).
 - Homelab and Home Server templates (`.bu` / `.ign`), `efi-keys/`, SPDX 2.3 SBOM, `SHA256SUMS`, `SHA256SUMS.gpg`.
 
 ## `bluefin-host` Go Binary
@@ -47,6 +47,7 @@ just dogfood-check                        # headless diskless boot probe
 just dogfood-install [NEXT] [BROKEN]      # diskless -> install -> A/B update -> rollback
 just dogfood-installer [NEXT]             # offline USB installer E2E
 just dogfood-nvidia [FLAVOUR]             # merge NVIDIA sysext (no GPU)
+just dogfood-hardware [--with-nvidia]     # merge amd-gpu, intel-gpu, firmware-server-nic (no GPU)
 just dogfood-kubeadm                      # single-node kubeadm control plane
 just dogfood-homelab-cluster              # two-node mDNS join + wrong passphrase
 just dogfood-homelab-templates            # diskless homelab templates

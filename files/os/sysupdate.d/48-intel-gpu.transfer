@@ -1,0 +1,15 @@
+[Transfer]
+Features=intel-gpu
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=https://github.com/projectbluefin/server/releases/latest/download/
+MatchPattern=intel-gpu_@v.raw.zst
+
+[Target]
+Type=regular-file
+Path=/var/lib/extensions
+MatchPattern=intel-gpu_@v.raw
+Mode=0444
+InstancesMax=2

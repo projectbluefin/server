@@ -27,6 +27,8 @@ HELPER = ROOT / "files" / "homelab" / "cluster" / "internal" / "host" / "kmods" 
 HELPER_PATH = "/usr/libexec/bluefin-sysext-modules"
 ZFS_SRC = ROOT / "files" / "zfs" / "sysext"
 NVIDIA_SRC = ROOT / "files" / "nvidia" / "sysext"
+AMD_SRC = ROOT / "files" / "amd-gpu" / "sysext"
+INTEL_SRC = ROOT / "files" / "intel-gpu" / "sysext"
 
 
 def load(path: Path) -> dict:
@@ -49,7 +51,13 @@ def module_sysexts() -> dict[str, str]:
 
 
 def test_the_module_sysexts_are_known() -> None:
-    assert sorted(module_sysexts()) == ["nvidia-open-595-sysext.bst", "nvidia-open-620-sysext.bst", "zfs-sysext.bst"]
+    assert sorted(module_sysexts()) == [
+        "amd-gpu-sysext.bst",
+        "intel-gpu-sysext.bst",
+        "nvidia-open-595-sysext.bst",
+        "nvidia-open-620-sysext.bst",
+        "zfs-sysext.bst",
+    ]
 
 
 @pytest.mark.parametrize("element", sorted(module_sysexts()))
@@ -69,7 +77,7 @@ def test_modules_stay_locked_to_the_image_kernel(element: str) -> None:
     assert deps["bluefin-server/kernel-modules.bst"] == "/kernel-modules"
     script = module_sysexts()[element]
     assert 'kver="$(ls "/kernel-modules${moddir}")"' in script
-    assert re.search(r'if \[ "\$\{(zfs|nv)_kver\}" != "\$\{kver\}" \]', script)
+    assert re.search(r'if \[ "\$\{(amd|intel|zfs|nv)_kver\}" != "\$\{kver\}" \]', script)
 
 
 def test_each_sysext_keeps_its_modules_in_its_own_directory() -> None:
@@ -90,6 +98,12 @@ def test_load_units_go_through_the_helper() -> None:
     nvidia = SystemdFile(NVIDIA_SRC / "nvidia-load.service")
     assert nvidia.commands() == [["/usr/libexec/nvidia-load"]]
     assert "systemd-sysext.service" in nvidia.words("Unit", "After")
+    amd = SystemdFile(AMD_SRC / "amd-gpu-load.service")
+    assert amd.commands() == [[HELPER_PATH, "amdgpu", "amdxdna"]]
+    assert "systemd-sysext.service" in amd.words("Unit", "After")
+    intel = SystemdFile(INTEL_SRC / "intel-gpu-load.service")
+    assert intel.commands() == [[HELPER_PATH, "xe", "intel_vpu"]]
+    assert "systemd-sysext.service" in intel.words("Unit", "After")
     # nvidia-load evicts nouveau, then loads the four modules through the helper.
     text = (NVIDIA_SRC / "nvidia-load").read_text(encoding="utf-8")
     assert f'helper="${{NVIDIA_LOAD_HELPER:-{HELPER_PATH}}}"' in text
@@ -97,7 +111,11 @@ def test_load_units_go_through_the_helper() -> None:
     assert '"${helper}" ${modules}' in text
 
 
-@pytest.mark.parametrize("unit", sorted([*ZFS_SRC.glob("*.service"), *NVIDIA_SRC.glob("*.service")]), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "unit",
+    sorted([*ZFS_SRC.glob("*.service"), *NVIDIA_SRC.glob("*.service"), *AMD_SRC.glob("*.service"), *INTEL_SRC.glob("*.service")]),
+    ids=lambda p: p.name,
+)
 def test_no_module_sysext_unit_runs_a_bare_modprobe(unit: Path) -> None:
     for argv in SystemdFile(unit).all_commands():
         text = " ".join(argv)
@@ -149,7 +167,7 @@ def test_docs_state_the_rule_once_and_no_exclusivity() -> None:
 
 
 OS_UNITS = ROOT / "files" / "os" / "systemd" / "system"
-LOAD_UNITS = ("nvidia-load.service", "zfs-load-module.service")
+LOAD_UNITS = ("nvidia-load.service", "zfs-load-module.service", "amd-gpu-load.service", "intel-gpu-load.service")
 
 
 def runs_sysext_refresh(unit: Path) -> bool:
@@ -168,8 +186,13 @@ def boot_refreshers() -> list[str]:
 
 
 def test_the_load_units_and_boot_refreshers_are_known() -> None:
-    assert sorted(p.name for p in NVIDIA_SRC.glob("nvidia-load.service")) + \
-        sorted(p.name for p in ZFS_SRC.glob("zfs-load-module.service")) == list(LOAD_UNITS)
+    assert (
+        sorted(p.name for p in NVIDIA_SRC.glob("nvidia-load.service"))
+        + sorted(p.name for p in ZFS_SRC.glob("zfs-load-module.service"))
+        + sorted(p.name for p in AMD_SRC.glob("amd-gpu-load.service"))
+        + sorted(p.name for p in INTEL_SRC.glob("intel-gpu-load.service"))
+        == list(LOAD_UNITS)
+    )
     assert boot_refreshers() == ["bluefin-sysext-fetch.service", "k0s-first-boot.service",
                                  "nvidia-container-toolkit-activate.service"]
 
@@ -190,5 +213,5 @@ def test_boot_refreshers_never_overlap() -> None:
 @pytest.mark.parametrize("refresher", boot_refreshers())
 def test_boot_refreshers_wait_for_the_module_loads(refresher: str) -> None:
     after = " ".join(SystemdFile(OS_UNITS / refresher).values("Unit", "After")).split()
-    for unit in LOAD_UNITS:
+    for unit in (*LOAD_UNITS, "amd-gpu-ldconfig.service", "amd-gpu-cdi.service", "firmware-server-nic-rebind.service"):
         assert unit in after, f"{refresher} must be After={unit}"

@@ -35,6 +35,8 @@ MODULE_SIGNERS = {
     "zfs/openzfs-signed.bst",
     "nvidia/nvidia-open-595-signed.bst",
     "nvidia/nvidia-open-620-signed.bst",
+    "amd/amd-gpu-modules-signed.bst",
+    "intel/intel-gpu-modules-signed.bst",
 }
 BOOT_SIGNERS = {
     "bluefin-server/keys/efi-keys.bst",

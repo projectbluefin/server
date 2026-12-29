@@ -1,0 +1,3 @@
+# Presets are inert inside a sysext until the admin runs `systemctl preset`;
+# intel-gpu-load.service is also linked into multi-user.target.wants/.
+enable intel-gpu-load.service

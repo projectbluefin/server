@@ -1,0 +1,5 @@
+# Pinned upstream Intel CPU microcode release for early-initrd loading.
+# AMD microcode (amd-ucode/) comes from freedesktop-sdk.bst:components/linux-firmware.bst.
+variables:
+  intel-ucode-version: "20261110"
+  intel-ucode-sha256: "989a5cd345808babee491da69ed80ae5741697bc87743a71d0ba611f3fd6afa5"

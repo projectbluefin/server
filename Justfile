@@ -89,7 +89,7 @@ validate: gen-dev-keys
     python3 .github/scripts/check-release-version.py
     python3 .github/scripts/check-k0s-version.py
     python3 .github/scripts/check-renovate-series.py
-    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
+    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst oci/amd-gpu-sysext.bst oci/firmware-server-nic-sysext.bst oci/intel-gpu-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
 
 # Run the unit test suite (pytest in parallel with coverage + bats; bats from
 # a container if not installed). `pytest -m "not slow"` skips the slow tests
@@ -374,6 +374,42 @@ build-netbird-sysext:
 [group('sysext')]
 export-netbird-sysext: build-netbird-sysext
     just _export-sysext-element netbird-sysext netbird_
+
+# Install dist/diskless/ in QEMU and verify the amd-gpu, intel-gpu, and
+# firmware-server-nic sysexts offline (pass --with-nvidia to also run dogfood-nvidia).
+[group('sysext')]
+dogfood-hardware *ARGS:
+    bash scripts/dogfood-hardware.sh dist/diskless {{ARGS}}
+
+# Build the AMD GPU/NPU + amd-smi systemd-sysext (locked to one image version).
+[group('sysext')]
+build-amd-gpu-sysext: gen-dev-keys
+    just bst build oci/amd-gpu-sysext.bst
+
+# Export the AMD GPU sysext + SHA256SUMS to dist/sysext/.
+[group('sysext')]
+export-amd-gpu-sysext: build-amd-gpu-sysext
+    just _export-sysext-element amd-gpu-sysext amd-gpu_
+
+# Build the server NIC firmware systemd-sysext (locked to one image version).
+[group('sysext')]
+build-firmware-server-nic-sysext:
+    just bst build oci/firmware-server-nic-sysext.bst
+
+# Export the server NIC firmware sysext + SHA256SUMS to dist/sysext/.
+[group('sysext')]
+export-firmware-server-nic-sysext: build-firmware-server-nic-sysext
+    just _export-sysext-element firmware-server-nic-sysext firmware-server-nic_
+
+# Build the Intel GPU/NPU systemd-sysext (locked to one image version).
+[group('sysext')]
+build-intel-gpu-sysext: gen-dev-keys
+    just bst build oci/intel-gpu-sysext.bst
+
+# Export the Intel GPU sysext + SHA256SUMS to dist/sysext/.
+[group('sysext')]
+export-intel-gpu-sysext: build-intel-gpu-sysext
+    just _export-sysext-element intel-gpu-sysext intel-gpu_
 
 # Set up KubeStellar kc-agent for the user in ONE command.
 [group('test')]

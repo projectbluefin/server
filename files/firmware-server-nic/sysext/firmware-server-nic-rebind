@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+
+pci_root="${SYSFS_PCI_ROOT:-/sys/bus/pci}"
+[ -w "${pci_root}/drivers_probe" ] || exit 0
+
+for dev in "${pci_root}"/devices/*; do
+    [ -e "$dev" ] || continue
+    [ -r "$dev/class" ] || continue
+
+    # Never unbind or touch already-bound NICs so active links stay up.
+    if [ -e "$dev/driver" ] || [ -L "$dev/driver" ]; then
+        continue
+    fi
+
+    # Skip SR-IOV VFs so host drivers do not steal passthrough/DPDK functions.
+    if [ -e "$dev/physfn" ] || [ -L "$dev/physfn" ]; then
+        continue
+    fi
+
+    # Respect explicit operator driver overrides (e.g. vfio-pci).
+    if [ -r "$dev/driver_override" ]; then
+        IFS= read -r override < "$dev/driver_override" || override=""
+        if [ -n "$override" ] && [ "$override" != "(null)" ]; then
+            continue
+        fi
+    fi
+
+    IFS= read -r dev_class < "$dev/class" || continue
+    case "$dev_class" in
+        0x0200*)
+            bdf="${dev##*/}"
+            printf '%s\n' "$bdf" > "${pci_root}/drivers_probe" 2>/dev/null || true
+            ;;
+    esac
+done
