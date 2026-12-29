@@ -249,17 +249,23 @@ install() {
     local role="$1" stick target="${state}/$1-disk.raw"
     shift 1
     stick="$(stick_for "${role}")"
-    cp "${vars_tmpl}" "${state}/${role}-vars.fd"
     truncate -s 16G "${target}"
     # The stick is a USB mass-storage device, as on hardware, so the installer
     # initrd's USB path (xhci, usb-storage, sd) is what finds its partitions.
     # shellcheck disable=SC2054 # commas belong to the QEMU options
     local stick_args=(-drive "if=none,id=stick,format=raw,file=${stick}"
                       -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick,serial=bluefin-installer,bootindex=0)
-    MEM=4096 vm "${role}-1-enroll" "${role}" "${stick_args[@]}" -nic none
     # OVMF sometimes hangs in the reset after enrolling: systemd-boot's
     # message on the firmware console ends the boot instead.
-    finish "${role}-1-enroll" "${VM_PID}" 'successfully enrolled' 120 ttyS0 || fail "${role}: key enrollment timed out"
+    for attempt in 1 2; do
+        cp "${vars_tmpl}" "${state}/${role}-vars.fd"
+        MEM=4096 vm "${role}-1-enroll" "${role}" "${stick_args[@]}" -nic none
+        if finish "${role}-1-enroll" "${VM_PID}" 'successfully enrolled' 120 ttyS0; then
+            break
+        fi
+        [ "${attempt}" = 1 ] || fail "${role}: key enrollment timed out"
+        echo "==> ${role}: retrying key enrollment with fresh firmware state"
+    done
     grep -aq 'successfully enrolled' "${state}/${role}-1-enroll.ttyS0.log" || fail "${role}: key enrollment"
     MEM=4096 vm "${role}-2-install" "${role}" "${stick_args[@]}" \
         -drive "if=none,id=target,format=raw,file=${target}" -device "virtio-blk-pci,drive=target,serial=${target_serial}" \
