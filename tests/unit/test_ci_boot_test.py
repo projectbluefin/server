@@ -109,7 +109,7 @@ def test_nightly_adds_unit_rollback_scenario_only_outside_releases() -> None:
 @pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
 def test_console_noise_and_real_failure_use_the_matching_installer(release: bool) -> None:
     console = [words for _, words in scenarios("installer", release) if "DOGFOOD_INSTALL=console" in words]
-    assert len(console) == 6
+    assert len(console) == 7
     states = []
     for words in console:
         env = dict(word.split("=", 1) for word in words[:words.index("bash")])
@@ -121,11 +121,13 @@ def test_console_noise_and_real_failure_use_the_matching_installer(release: bool
     assert "DOGFOOD_CONSOLE_FAILURE=declined" in console[2]
     assert "DOGFOOD_CONSOLE_FAILURE=unanswered" in console[3]
     assert "DOGFOOD_CONSOLE_FAILURE=cancelled" in console[4]
-    assert "DOGFOOD_CONSOLE_DISKS=1" in console[5]
-    assert not any(word.startswith("DOGFOOD_CONSOLE_FAILURE=") for word in console[5])
+    assert "DOGFOOD_CONSOLE_FAILURE=no-disk" in console[5]
+    assert "DOGFOOD_CONSOLE_DISKS=1" in console[6]
+    assert not any(word.startswith("DOGFOOD_CONSOLE_FAILURE=") for word in console[6])
     assert states == ["dist/dogfood-installer-console", "dist/dogfood-installer-console-failure",
                       "dist/dogfood-installer-console-declined", "dist/dogfood-installer-console-unanswered",
-                      "dist/dogfood-installer-console-cancelled", "dist/dogfood-installer-console-one-disk"]
+                      "dist/dogfood-installer-console-cancelled", "dist/dogfood-installer-console-no-disk",
+                      "dist/dogfood-installer-console-one-disk"]
 
 
 def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> None:
@@ -134,7 +136,8 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
     assert upload["with"]["name"] == "boot-test-logs-${{ matrix.scenario }}"
     evidence = {"dist/installer-artifact-identity.txt"}
     failed = ("dist/dogfood-installer-console-failure", "dist/dogfood-installer-console-declined",
-              "dist/dogfood-installer-console-unanswered", "dist/dogfood-installer-console-cancelled")
+              "dist/dogfood-installer-console-unanswered", "dist/dogfood-installer-console-cancelled",
+              "dist/dogfood-installer-console-no-disk")
     installed = ("dist/dogfood-installer-console", "dist/dogfood-installer-console-one-disk")
     for state in (*installed, *failed):
         evidence.update(f"{state}/2-install.{suffix}" for suffix in (
