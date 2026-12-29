@@ -157,12 +157,6 @@ seed() {
         local -a lts_elements=(
             kernel/linux-lts.bst
             zfs/openzfs.bst
-        )
-        local arch="x86_64"
-        if [[ " ${BST_FLAGS:-} " == *" -o arch aarch64 "* ]] || [[ " ${BST_FLAGS:-} " == *" --option arch aarch64 "* ]]; then
-            arch="aarch64"
-        fi
-        lts_elements+=(
             nvidia/nvidia-open-595.bst
             nvidia/nvidia-open-620.bst
         )
