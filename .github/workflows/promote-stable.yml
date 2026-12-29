@@ -437,6 +437,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          E2E_RESULT: ${{ needs.e2e.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -444,7 +445,9 @@ jobs:
           if [ -n "${flaked}" ]; then
             FAILED=true RUN_URL="${RUN_URL}" \
               bash .github/scripts/tracking-issue.sh "Flaky e2e scenario" "Flaky e2e scenario(s) (${flaked}) passed only on retry 2" "a clean run without retries"
-          else
+          elif [ "${E2E_RESULT}" = success ]; then
+            # Only a run that passed every scenario closes the issue: a week with
+            # nothing to promote skips e2e and proves nothing.
             FAILED=false RUN_URL="${RUN_URL}" \
               bash .github/scripts/tracking-issue.sh "Flaky e2e scenario" "Flaky e2e scenario(s)" "a clean run without retries"
           fi

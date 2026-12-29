@@ -21,6 +21,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -240,6 +241,44 @@ def test_promote_stable_rejects_unexpected_upgrade_skips_and_tracks_flakes() -> 
     assert "Download e2e flake markers" in step_names
     assert "Track flaky e2e scenarios" in step_names
     assert "Record forced promotion audit issue" in step_names
+
+
+@pytest.mark.parametrize(
+    ("e2e", "flaked", "expected"),
+    [
+        ("success", False, "false"),
+        ("success", True, "true"),
+        ("failure", True, "true"),
+        # No candidate this week, or a scenario failed outright: the issue stays as it is.
+        ("skipped", False, None),
+        ("failure", False, None),
+        ("cancelled", False, None),
+    ],
+)
+def test_promote_stable_closes_the_flake_issue_only_after_a_clean_e2e_run(
+    tmp_path: Path, e2e: str, flaked: bool, expected: str | None
+) -> None:
+    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))
+    step = next(s for s in promote["jobs"]["status"]["steps"] if s.get("name") == "Track flaky e2e scenarios")
+    assert step["env"]["E2E_RESULT"] == "${{ needs.e2e.result }}"
+    record = tmp_path / "record.txt"
+    tracker = tmp_path / ".github" / "scripts" / "tracking-issue.sh"
+    tracker.parent.mkdir(parents=True)
+    tracker.write_text(f'printf "%s" "$FAILED" > "{record}"\n', encoding="utf-8")
+    if flaked:
+        logs = tmp_path / "e2e-artifacts" / "e2e-logs-mdns"
+        logs.mkdir(parents=True)
+        (logs / "e2e-mdns.flaked.json").write_text("{}", encoding="utf-8")
+    res = subprocess.run(
+        [BASH, "-c", step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "E2E_RESULT": e2e, "RUN_URL": "https://example.com/run"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (record.read_text(encoding="utf-8") if record.exists() else None) == expected
 
 
 def test_workflow_is_read_only_and_secret_free() -> None:
