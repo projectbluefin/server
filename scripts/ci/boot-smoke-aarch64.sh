@@ -32,7 +32,7 @@ dir="${1:?usage: $0 <dist-dir> | --check-host-tools}"
 dir="$(realpath "${dir}")"
 
 port="${DOGFOOD_PORT:-8765}"
-mem="${DOGFOOD_MEM:-2048}"
+mem="${DOGFOOD_MEM:-4096}"
 boot_timeout="${BOOT_TIMEOUT:-1200}"
 state="$(realpath -m "${DOGFOOD_STATE:-dist/boot-smoke-aarch64}")"
 mkdir -p "${state}"
@@ -71,6 +71,9 @@ cleanup() {
     [ -z "${http_pid}" ] || { kill "${http_pid}" 2>/dev/null || true; wait "${http_pid}" 2>/dev/null || true; }
     if [ -f "${work}/serial.log" ]; then
         cp "${work}/serial.log" "${state}/serial.log" 2>/dev/null || true
+    fi
+    if [ -f "${work}/qemu.log" ]; then
+        cp "${work}/qemu.log" "${state}/qemu.log" 2>/dev/null || true
     fi
     rm -rf "${work}"
 }
@@ -118,18 +121,21 @@ qemu-system-aarch64 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=${aavmf_code}" \
     -drive "if=pflash,format=raw,unit=1,file=${work}/vars.fd" \
     -drive "if=virtio,format=raw,file=${work}/esp.raw" \
-    -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+    -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
     -smbios "$(cred systemd.unit-dropin.projectbluefin-countme.service "${countme_off}")" \
     -smbios "$(cred import.pull "${work}/import.pull")" \
     -smbios "$(cred dogfood.probe "${work}/smoke.probe")" \
     -smbios "$(cred systemd.extra-unit.dogfood-probe.service "${work}/smoke.service")" \
-    -nographic -monitor none \
-    -serial "file:${work}/serial.log" </dev/null >/dev/null 2>&1 &
+    -display none -monitor none \
+    -serial "file:${work}/serial.log" </dev/null >"${work}/qemu.log" 2>&1 &
 qemu_pid=$!
 
 deadline=$(( $(date +%s) + boot_timeout ))
 while [ "$(date +%s)" -lt "${deadline}" ]; do
     if [ -f "${work}/serial.log" ] && grep -aq '^PROBE ok$' "${work}/serial.log"; then
+        break
+    fi
+    if [ -f "${work}/serial.log" ] && [ "$(grep -ac 'BOOT FAILED' "${work}/serial.log" 2>/dev/null || true)" -ge 2 ]; then
         break
     fi
     if ! kill -0 "${qemu_pid}" 2>/dev/null; then
@@ -146,6 +152,14 @@ fi
 
 if [ ! -f "${work}/serial.log" ] || ! grep -aq '^PROBE ok$' "${work}/serial.log"; then
     echo "ERROR: aarch64 boot smoke did not reach PROBE ok within ${elapsed}s (serial log: ${state}/serial.log)" >&2
+    if [ -s "${work}/qemu.log" ]; then
+        echo "--- qemu.log ---" >&2
+        tail -n 40 "${work}/qemu.log" >&2
+    fi
+    if [ -s "${work}/serial.log" ]; then
+        echo "--- serial.log ---" >&2
+        tail -n 40 "${work}/serial.log" >&2
+    fi
     exit 1
 fi
 if grep -aq '^PROBE failed=[1-9]' "${work}/serial.log"; then
