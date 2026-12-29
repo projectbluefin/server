@@ -2,12 +2,10 @@
 # Publish one Bluefin Server release set (dist/diskless/), or rehearse it.
 #
 #   publish-release.sh verify            DIR VERSION KEYRING [--existing] [--arch x86_64|aarch64]
-#   publish-release.sh taggable          VERSION
-#   publish-release.sh release           DIR VERSION [--dry-run] [--prerelease]
+#   publish-release.sh release           DIR VERSION [--dry-run] [--built-at TS] [--promoted-at TS]
 #   publish-release.sh oci               DIR VERSION REF [--channel TAG | --no-channel] [--plain-http] [--pull-back]
 #   publish-release.sh tag-channel       VERSION REF CHANNEL [--plain-http]
 #   publish-release.sh release-channel   DIR VERSION CHANNEL [--dry-run]
-#   publish-release.sh verify-parity     DIR VERSION REF [--plain-http]
 #   publish-release.sh promote-candidate [--soak-hours HOURS] [--release TAG] [--ref REF] [--plain-http] [--force] [--reason TEXT]
 #   publish-release.sh promote-stable    VERSION REF [--keyring PATH] [--plain-http]
 #
@@ -83,13 +81,9 @@ is_newest() {
 }
 
 # Published versions of REPO (without the leading v), sorted ascending under sort -V.
-# When --include-prereleases is passed, include pre-releases (excluding drafts).
 published_github_versions() {
-    local repo="$1" flags=(--exclude-drafts --exclude-pre-releases) tags
-    if [ "${2:-}" = --include-prereleases ]; then
-        flags=(--exclude-drafts)
-    fi
-    tags="$(gh release list --repo "${repo}" "${flags[@]}" \
+    local repo="$1" tags
+    tags="$(gh release list --repo "${repo}" --exclude-drafts --exclude-pre-releases \
         --limit 1000 --json tagName --jq '.[].tagName')" \
         || die "cannot list the releases of ${repo}"
     sed -n 's/^v\([0-9]\)/\1/p' <<<"${tags}" | sort -V
@@ -267,52 +261,13 @@ cmd_verify() {
     output subjects "${subjects}"
 }
 
-# GITHUB_TOKEN cannot create a tag (gh release create, the refs API or a git
-# push) at a commit whose copy of the running workflow file differs from the
-# default branch's: that needs the workflows permission, which GITHUB_TOKEN
-# never has. Runs on main queue, so a merge that edits the workflow can land
-# before an earlier run publishes. Its content ships with the newer run under
-# that run's version; this version is skipped with a warning (publish=false)
-# instead of failing with HTTP 403.
-cmd_taggable() {
-    [ $# -eq 1 ] || die "usage: taggable VERSION"
-    local ver="$1"
-    check_version "${ver}"
-    [ -n "${GITHUB_WORKFLOW_REF:-}" ] || die "GITHUB_WORKFLOW_REF is not set"
-    local sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
-    local repo="${GITHUB_REPOSITORY:-projectbluefin/server}"
-    # <owner>/<repo>/.github/workflows/<file>@<ref>
-    local workflow="${GITHUB_WORKFLOW_REF%@*}"
-    workflow=".github/${workflow#*/.github/}"
-
-    local ours theirs
-    ours="$(git rev-parse --verify --quiet "${sha}:${workflow}")" \
-        || die "${workflow} not found at ${sha}"
-    theirs="$(gh api "repos/${repo}/contents/${workflow}" --jq .sha)" \
-        || die "cannot read ${workflow} on the default branch of ${repo}"
-    [[ "${theirs}" =~ ^[0-9a-f]{40}$ ]] || die "unexpected blob id for ${workflow}: ${theirs}"
-
-    if [ "${ours}" = "${theirs}" ]; then
-        echo "${workflow} at ${sha} matches the default branch: v${ver} can be tagged"
-        output publish true
-        return
-    fi
-    local msg="v${ver} is not published: ${workflow} changed on the default branch after ${sha}, and GITHUB_TOKEN may not tag a commit whose running workflow differs from the default branch. The run for the newer commit publishes this content."
-    echo "::warning title=Release skipped::${msg}"
-    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-        echo "${msg}" >> "${GITHUB_STEP_SUMMARY}"
-    fi
-    output publish false
-}
-
 cmd_release() {
-    [ $# -ge 2 ] || die "usage: release DIR VERSION [--dry-run] [--prerelease] [--built-at TS] [--promoted-at TS]"
-    local dir="$1" ver="$2" dry=0 prerelease=0 built_at="" promoted_at=""
+    [ $# -ge 2 ] || die "usage: release DIR VERSION [--dry-run] [--built-at TS] [--promoted-at TS]"
+    local dir="$1" ver="$2" dry=0 built_at="" promoted_at=""
     shift 2
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) dry=1 ;;
-            --prerelease) prerelease=1 ;;
             --built-at)
                 [ $# -ge 2 ] || die "--built-at requires a timestamp"
                 built_at="$2"
@@ -336,14 +291,8 @@ cmd_release() {
 
     # GitHub's own choice of "Latest" goes by creation date, and
     # releases/latest/download/ must never step back to an older version.
-    # Stable releases diff against the previous stable release; pre-releases
-    # diff against the previous release of any kind (including pre-releases).
     local raw_versions versions=() newest="" prev_ver="" cand
-    if [ "${prerelease}" = 1 ]; then
-        raw_versions="$(published_github_versions "${repo}" --include-prereleases)"
-    else
-        raw_versions="$(published_github_versions "${repo}")"
-    fi
+    raw_versions="$(published_github_versions "${repo}")"
     if [ -n "${raw_versions}" ]; then
         mapfile -t versions <<<"${raw_versions}"
         newest="${versions[-1]}"
@@ -354,19 +303,13 @@ cmd_release() {
         done
     fi
 
-    # GitHub rejects --prerelease together with --latest (HTTP 422), so
-    # pre-releases always pass --prerelease --latest=false.
-    local latest=--latest=false publish_flags=()
-    if [ "${prerelease}" = 1 ]; then
-        publish_flags=(--prerelease --latest=false)
+    local latest=--latest=false
+    if is_newest "${ver}" "${newest}"; then
+        latest=--latest
     else
-        if is_newest "${ver}" "${newest}"; then
-            latest=--latest
-        else
-            echo "::notice title=Not the latest release::v${ver} is older than v${newest}, which stays Latest"
-        fi
-        publish_flags=("${latest}")
+        echo "::notice title=Not the latest release::v${ver} is older than v${newest}, which stays Latest"
     fi
+    local publish_flags=("${latest}")
 
     local commits_json="[]"
     local notes_args=(
@@ -562,7 +505,7 @@ cmd_promote_candidate() {
             || die "cannot list open issues of ${repo}"
         issues="$(jq -s 'add' <<<"${hold_issues}"$'\n'"${bot_issues}")"
         blocker="$(jq -r '
-            [ .[] | select(((.title == "Nightly build failing" or .title == "Reproducibility check failing")
+            [ .[] | select((.title == "Reproducibility check failing"
                             and .author.login == "app/github-actions")
                            or any(.labels[]?; .name == "promotion-hold")) | .title ]
             | first // empty
@@ -631,37 +574,6 @@ cmd_promote_candidate() {
     output reason "${reason}"
 }
 
-# Verify that every file in DIR (downloaded from GitHub Release) matches the
-# OCI manifest layers at REF:VERSION byte-for-byte.
-cmd_verify_parity() {
-    [ $# -ge 3 ] || die "usage: verify-parity DIR VERSION REF [--plain-http]"
-    local dir="$1" ver="$2" ref="$3" flags=()
-    shift 3
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            --plain-http) flags+=(--plain-http) ;;
-            *) die "unknown option: $1" ;;
-        esac
-        shift
-    done
-    check_version "${ver}"
-    [ -d "${dir}" ] || die "no such directory: ${dir}"
-    (cd "${dir}" && sha256sum -c --quiet SHA256SUMS) \
-        || die "${dir} files do not match SHA256SUMS"
-    local digest manifest manifest_ver
-    digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
-    manifest="$(oras manifest fetch "${flags[@]}" "${ref}@${digest}")"
-    manifest_ver="$(jq -r '.annotations["org.opencontainers.image.version"] // empty' <<<"${manifest}")"
-    [ "${manifest_ver}" = "${ver}" ] \
-        || die "${ref}@${digest} declares version '${manifest_ver}', expected '${ver}'"
-    diff -u <(published_digests "${dir}" "${ver}") \
-        <(jq -r --arg k "${TITLE_KEY}" '.layers[] | "\(.digest | ltrimstr("sha256:")) \(.annotations[$k])"' <<<"${manifest}" \
-            | LC_ALL=C sort -k2) \
-        || die "${dir} does not match ${ref}@${digest}"
-    echo "parity verified: ${dir} matches ${ref}@${digest}"
-    output digest "${digest}"
-}
-
 cmd_promote_stable() {
     [ $# -ge 2 ] || die "usage: promote-stable VERSION REF [--keyring PATH] [--plain-http]"
     local ver="$1" ref="$2" keyring="files/os/sysupdate-keys/import-pubring.gpg" flags=()
@@ -720,6 +632,12 @@ cmd_promote_stable() {
             || die "promoting ${tag} to stable failed"
     else
         [ -n "${sha}" ] || die "${ref}@${digest} has no org.opencontainers.image.revision annotation"
+        local wf=".github/workflows/promote-stable.yml" wf_head="" wf_cand=""
+        wf_head="$(git rev-parse --verify --quiet "HEAD:${wf}" 2>/dev/null || true)"
+        wf_cand="$(git rev-parse --verify --quiet "${sha}:${wf}" 2>/dev/null || true)"
+        if [ -n "${wf_head}" ] && [ -n "${wf_cand}" ] && [ "${wf_head}" != "${wf_cand}" ]; then
+            echo "::warning title=Workflow changed during soak::${wf} at ${sha} differs from HEAD; GITHUB_TOKEN may fail to create ${tag} with HTTP 403. To unblock, push the tag manually (git tag ${tag} ${sha} && git push origin ${tag}) and re-run." >&2
+        fi
         tmp="$(mktemp -d)"
         # shellcheck disable=SC2064
         trap "rm -rf '${tmp}'" EXIT RETURN
@@ -911,13 +829,11 @@ sub="${1:-}"
 [ $# -gt 0 ] && shift
 case "${sub}" in
     verify) cmd_verify "$@" ;;
-    taggable) cmd_taggable "$@" ;;
     release) cmd_release "$@" ;;
     release-channel) cmd_release_channel "$@" ;;
     oci) cmd_oci "$@" ;;
     tag-channel) cmd_tag_channel "$@" ;;
-    verify-parity) cmd_verify_parity "$@" ;;
     promote-candidate) cmd_promote_candidate "$@" ;;
     promote-stable) cmd_promote_stable "$@" ;;
-    *) die "usage: $0 verify|taggable|release|release-channel|oci|tag-channel|verify-parity|promote-candidate|promote-stable ..." ;;
+    *) die "usage: $0 verify|release|release-channel|oci|tag-channel|promote-candidate|promote-stable ..." ;;
 esac

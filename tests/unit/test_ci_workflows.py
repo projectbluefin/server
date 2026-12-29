@@ -405,9 +405,9 @@ def test_actionlint_knows_every_runner_label() -> None:
     assert "ubuntu-26.04" in used and "ubuntu-26.04" in labels
 
 
-NIGHTLY = workflow("build.yml")["jobs"]["nightly-status"]
+STATUS_JOB = workflow("build-aarch64.yml")["jobs"]["status"]
 STATUS_JOBS = {
-    "build.yml": ("nightly-status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
+    "build-aarch64.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
     "promote-stable.yml": ("status", "${{ !cancelled() && (github.event_name == 'schedule' || needs.select.outputs.forced == 'true') }}"),
 }
 
@@ -419,10 +419,7 @@ def test_status_jobs_hold_issues_write_only_and_run_the_shared_script(name: str)
     job = wf["jobs"][job_name]
     assert job["if"] == cond
     assert job["permissions"] == {"issues": "write"}
-    if name == "build.yml":
-        assert {"changes", "boot-test-preflight", "build", "boot-test-result", "image-check"} <= set(job["needs"])
-    else:
-        assert set(job["needs"]) == set(wf["jobs"]) - {job_name}, "every other job reports"
+    assert set(job["needs"]) == set(wf["jobs"]) - {job_name}, "every other job reports"
     if name == "promote-stable.yml":
         checkout = job["steps"][0]
         report = next(s for s in job["steps"] if s.get("name") == "Open, update or close the tracking issue")
@@ -432,16 +429,9 @@ def test_status_jobs_hold_issues_write_only_and_run_the_shared_script(name: str)
     assert checkout["with"]["sparse-checkout"] == ".github/scripts/tracking-issue.sh"
     assert report["run"].startswith("bash .github/scripts/tracking-issue.sh ")
     assert "${{" not in report["run"], "context goes through env:, not inline"
-    if name == "build.yml":
-        # A failed preflight skips build and every job after it: on a nightly,
-        # which always builds the image, a skipped or cancelled job is a failure.
-        assert report["env"]["FAILED"] == (
-            "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
-            " || (needs.changes.outputs.image == 'true' && contains(needs.*.result, 'skipped')) }}"
-        )
-    elif name == "promote-stable.yml":
+    if name in ("promote-stable.yml", "build-aarch64.yml"):
         # A scenario that hits its job's timeout-minutes is reported as
-        # cancelled, which is a failure the weekly promotion run must report.
+        # cancelled, which is a failure the weekly run must report.
         assert report["env"]["FAILED"] == "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
     else:
         assert report["env"]["FAILED"] == "${{ contains(needs.*.result, 'failure') }}"
@@ -459,13 +449,13 @@ fi
 @pytest.mark.parametrize(
     ("failed", "open_issue", "expected"),
     [
-        ("true", "", "issue create --title Nightly build failing"),
+        ("true", "", "issue create --title Weekly aarch64 build failing"),
         ("true", "42", "issue comment 42 --body Failed again: https://run"),
-        ("false", "42", "issue close 42 --comment The nightly build of main passes again: https://run"),
+        ("false", "42", "issue close 42 --comment The weekly aarch64 release build passes again: https://run"),
         ("false", "", None),
     ],
 )
-def test_nightly_status_script(tmp_path: Path, failed: str, open_issue: str, expected: str | None) -> None:
+def test_status_script(tmp_path: Path, failed: str, open_issue: str, expected: str | None) -> None:
     bindir = tmp_path / "bin"
     bindir.mkdir()
     gh = bindir / "gh"
@@ -480,7 +470,7 @@ def test_nightly_status_script(tmp_path: Path, failed: str, open_issue: str, exp
         "FAILED": failed,
         "RUN_URL": "https://run",
     }
-    subprocess.run(["bash", "-c", NIGHTLY["steps"][1]["run"]], env=env, check=True, cwd=ROOT)
+    subprocess.run(["bash", "-c", STATUS_JOB["steps"][1]["run"]], env=env, check=True, cwd=ROOT)
     calls = log.read_text().splitlines()
     assert calls[0].startswith("issue list --state open")
     if expected is None:
@@ -514,23 +504,23 @@ fi
         (
             "true",
             [
-                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
-                {"number": 11, "title": "Nightly build failing", "author": None},
+                {"number": 10, "title": "Weekly aarch64 build failing", "author": {"login": "someone"}},
+                {"number": 11, "title": "Weekly aarch64 build failing", "author": None},
             ],
-            "issue create --title Nightly build failing",
+            "issue create --title Weekly aarch64 build failing",
         ),
         # A passing run must not close a user-authored issue with the same title.
         (
             "false",
-            [{"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}}],
+            [{"number": 10, "title": "Weekly aarch64 build failing", "author": {"login": "someone"}}],
             None,
         ),
         # When both a squatted user issue and a bot-authored issue are open, comment on the bot's issue.
         (
             "true",
             [
-                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
-                {"number": 42, "title": "Nightly build failing", "author": {"login": "app/github-actions"}},
+                {"number": 10, "title": "Weekly aarch64 build failing", "author": {"login": "someone"}},
+                {"number": 42, "title": "Weekly aarch64 build failing", "author": {"login": "app/github-actions"}},
             ],
             "issue comment 42 --body Failed again: https://run",
         ),
@@ -538,10 +528,10 @@ fi
         (
             "false",
             [
-                {"number": 10, "title": "Nightly build failing", "author": {"login": "someone"}},
-                {"number": 42, "title": "Nightly build failing", "author": {"login": "app/github-actions"}},
+                {"number": 10, "title": "Weekly aarch64 build failing", "author": {"login": "someone"}},
+                {"number": 42, "title": "Weekly aarch64 build failing", "author": {"login": "app/github-actions"}},
             ],
-            "issue close 42 --comment The nightly build of main passes again: https://run",
+            "issue close 42 --comment The weekly aarch64 release build passes again: https://run",
         ),
     ],
 )
@@ -562,7 +552,7 @@ def test_tracking_issue_ignores_non_bot_authors(
         "FAILED": failed,
         "RUN_URL": "https://run",
     }
-    subprocess.run(["bash", "-c", NIGHTLY["steps"][1]["run"]], env=env, check=True, cwd=ROOT)
+    subprocess.run(["bash", "-c", STATUS_JOB["steps"][1]["run"]], env=env, check=True, cwd=ROOT)
     calls = log.read_text().splitlines()
     assert "--json number,title,author" in calls[0], calls[0]
     if expected is None:

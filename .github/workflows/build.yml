@@ -9,20 +9,15 @@ on:
   # every merge group that can change the image set.
   merge_group:
     types: [checks_requested]
-  # Nightly dev-key build of main with the full boot test (A/B update and
-  # rollback included), which pull requests no longer run by default.
-  schedule:
-    - cron: "30 5 * * *"
   workflow_dispatch:
 
 # Pull requests cancel superseded runs. Pushes to main never cancel the
 # running release, but GitHub keeps only one pending run per group: a newer
 # push replaces the pending one, whose version is never published (the newer
-# run ships its content). The nightly build and labels other than full-build
-# get groups of their own, so they neither delay a release nor cancel a pull
-# request's full build.
+# run ships its content). Labels other than full-build get groups of their own,
+# so they neither delay a release nor cancel a pull request's full build.
 concurrency:
-  group: build-${{ github.event_name == 'schedule' && 'nightly' || (github.event.action == 'labeled' && github.event.label.name != 'full-build') && github.run_id || github.ref }}
+  group: build-${{ (github.event.action == 'labeled' && github.event.label.name != 'full-build') && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege by default: this workflow executes PR-controlled build code
@@ -35,8 +30,8 @@ permissions:
 jobs:
   # Decides what this run builds:
   #  - release: a push or dispatch on main. Release-signed, published.
-  #  - image: the full image build and boot test. Always for releases, the
-  #    nightly schedule and dispatches; for a merge group whenever it can
+  #  - image: the full image build and boot test. Always for releases and
+  #    dispatches; for a merge group whenever it can
   #    change the image set; on a pull request only with the full-build
   #    label or when it changes the FSDK junction, its patches, or the LTS kernel. Never when
   #    the change cannot touch the image set (docs, unit tests; see
@@ -94,8 +89,6 @@ jobs:
             push|workflow_dispatch)
               image=true
               if [ "${GITHUB_REF}" = refs/heads/main ]; then release=true; fi ;;
-            schedule)
-              image=true ;;
             merge_group)
               validate=true
               gh api --paginate "repos/${GITHUB_REPOSITORY}/compare/${MERGE_BASE}...${MERGE_HEAD}" \
@@ -569,7 +562,6 @@ jobs:
       - name: Boot test (${{ matrix.scenario }})
         env:
           RELEASE: ${{ needs.changes.outputs.release }}
-          NIGHTLY: ${{ github.event_name == 'schedule' }}
           SCENARIO: ${{ matrix.scenario }}
         run: bash scripts/ci/boot-test.sh "${SCENARIO}"
 
@@ -951,33 +943,3 @@ jobs:
 
       - name: Move testing OCI channel tag on the local registry
         run: bash scripts/publish-release.sh tag-channel "${VERSION}" localhost:5000/bluefin-server testing --plain-http
-
-  # Nightly failures block nothing, so nobody sees them unless this says so:
-  # one open "Nightly build failing" issue gets a comment per failed nightly
-  # run and is closed by the next one that passes. Schedule events only (so
-  # the scheduled main checkout); the job holds nothing but issues: write and
-  # runs only .github/scripts/tracking-issue.sh, shared with the trackers.
-  # A failed boot-test-preflight skips build and everything after it, so a
-  # skipped job fails the nightly too (a nightly always builds the image).
-  nightly-status:
-    needs: [changes, boot-test-preflight, build, boot-test-result, image-check]
-    if: ${{ !cancelled() && github.event_name == 'schedule' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      issues: write
-    steps:
-      - name: Checkout the tracking-issue script
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts/tracking-issue.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Open, update or close the tracking issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (needs.changes.outputs.image == 'true' && contains(needs.*.result, 'skipped')) }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .github/scripts/tracking-issue.sh "Nightly build failing" "The nightly build of main" "a later nightly build"

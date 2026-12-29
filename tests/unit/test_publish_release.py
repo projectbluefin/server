@@ -762,51 +762,6 @@ def checkout(tmp_path: Path) -> tuple[Path, str, str]:
     return repo, sha, blob
 
 
-def taggable(checkout: tuple[Path, str, str], default_branch_blob: str, tmp_path: Path) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
-    repo, sha, _ = checkout
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(FAKE_GH)
-    (bin_dir / "gh").chmod(0o755)
-    files = {name: tmp_path / name for name in ("calls", "output", "summary")}
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "GH_CALLS": str(files["calls"]),
-        "GH_BLOB": default_branch_blob,
-        "GITHUB_SHA": sha,
-        "GITHUB_REPOSITORY": "projectbluefin/server",
-        "GITHUB_WORKFLOW_REF": WORKFLOW_REF,
-        "GITHUB_OUTPUT": str(files["output"]),
-        "GITHUB_STEP_SUMMARY": str(files["summary"]),
-    }
-    result = subprocess.run(["bash", str(SCRIPT), "taggable", VERSION], cwd=repo, env=env, capture_output=True, text=True)
-    return result, {name: path.read_text() if path.exists() else "" for name, path in files.items()}
-
-
-def test_commit_with_the_default_branch_workflow_is_published(checkout, tmp_path: Path) -> None:
-    result, out = taggable(checkout, checkout[2], tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert out["output"] == "publish=true\n"
-    assert out["calls"] == "api repos/projectbluefin/server/contents/.github/workflows/build.yml --jq .sha\n"
-    assert "::warning" not in result.stdout
-
-
-def test_commit_whose_workflow_changed_on_the_default_branch_is_skipped(checkout, tmp_path: Path) -> None:
-    result, out = taggable(checkout, "f" * 40, tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert out["output"] == "publish=false\n"
-    assert f"::warning title=Release skipped::v{VERSION} is not published" in result.stdout
-    assert f"v{VERSION} is not published" in out["summary"]
-
-
-@pytest.mark.parametrize("blob", ["", "not-a-blob"], ids=["api-error", "bad-response"])
-def test_unreadable_default_branch_workflow_fails_instead_of_skipping(checkout, tmp_path: Path, blob: str) -> None:
-    result, out = taggable(checkout, blob, tmp_path)
-    assert result.returncode != 0
-    assert "publish=" not in out["output"]
-
-
 def test_a_missing_homelab_template_is_refused(release: Path, signers) -> None:
     # The templates are release assets like the images: a set without one
     # must not publish, or releases/latest/download/<template> breaks.
@@ -828,29 +783,6 @@ def test_the_image_stages_and_signs_every_homelab_template() -> None:
     assert templates == sorted(HOMELAB_TEMPLATES)
     listed = re.search(r"for t in ([a-z0-9 -]+); do", SCRIPT.read_text(encoding="utf-8"))
     assert listed is not None and sorted(listed[1].split()) == templates
-
-
-def test_release_prerelease_never_passes_latest(release: Path, signers, tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    calls = tmp_path / "gh.calls"
-    gh = bin_dir / "gh"
-    gh.write_text("#!/usr/bin/env bash\necho \"$*\" >> \"$GH_CALLS\"\n")
-    gh.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "GH_CALLS": str(calls),
-        "GITHUB_SHA": "a" * 40,
-        "GITHUB_REPOSITORY": "projectbluefin/server",
-    }
-    result = subprocess.run(
-        ["bash", str(SCRIPT), "release", str(release), VERSION, "--prerelease", "--dry-run"],
-        env=env, capture_output=True, text=True, check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert "--prerelease --latest=false" in result.stdout
-    assert " --latest " not in result.stdout
 
 
 def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
@@ -912,7 +844,7 @@ def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
     assert out.read_text() == "promote=false\n"
 
 
-def test_promote_candidate_nightly_hold_requires_workflow_author(tmp_path: Path) -> None:
+def test_promote_candidate_reproducibility_hold_requires_workflow_author(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "gh.calls"
@@ -948,13 +880,13 @@ def test_promote_candidate_nightly_hold_requires_workflow_author(tmp_path: Path)
 
     cases = [
         # Genuine workflow-opened tracking issue holds promotion.
-        ({"title": "Nightly build failing", "labels": [], "author": {"login": "app/github-actions"}}, True),
+        ({"title": "Reproducibility check failing", "labels": [], "author": {"login": "app/github-actions"}}, True),
         # Any other user opening the same title cannot pause promotion.
-        ({"title": "Nightly build failing", "labels": [], "author": {"login": "someone"}}, False),
+        ({"title": "Reproducibility check failing", "labels": [], "author": {"login": "someone"}}, False),
         # Deleted/null author also does not hold promotion.
-        ({"title": "Nightly build failing", "labels": [], "author": None}, False),
+        ({"title": "Reproducibility check failing", "labels": [], "author": None}, False),
         # Triager-applied promotion-hold label still holds regardless of author.
-        ({"title": "Nightly build failing", "labels": [{"name": "promotion-hold"}], "author": {"login": "someone"}}, True),
+        ({"title": "Reproducibility check failing", "labels": [{"name": "promotion-hold"}], "author": {"login": "someone"}}, True),
     ]
     for issue, held in cases:
         out.write_text("")
@@ -1101,8 +1033,8 @@ def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -
         "        echo '[]'\n"
         "      fi\n"
         '    elif [[ "$*" == *"--author github-actions[bot]"* ]]; then\n'
-        '      if [ "${GH_SCENARIO:-hold}" = nightly ]; then\n'
-        '        echo \'[{"title":"Nightly build failing","labels":[],"author":{"login":"app/github-actions"}}]\'\n'
+        '      if [ "${GH_SCENARIO:-hold}" = reproducibility ]; then\n'
+        '        echo \'[{"title":"Reproducibility check failing","labels":[],"author":{"login":"app/github-actions"}}]\'\n'
         "      else\n"
         "        echo '[]'\n"
         "      fi\n"
@@ -1112,7 +1044,7 @@ def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -
         'esac\n'
     )
     (bin_dir / "gh").chmod(0o755)
-    for scenario in ("hold", "nightly"):
+    for scenario in ("hold", "reproducibility"):
         calls.unlink(missing_ok=True)
         out.unlink(missing_ok=True)
         env = {
@@ -1177,39 +1109,6 @@ def test_promote_candidate_blocks_on_reproducibility_issue(tmp_path: Path) -> No
     )
     assert res.returncode == 0, res.stderr
     assert out.read_text() == "promote=false\n"
-
-
-def test_verify_parity_detects_tampered_file(tmp_path: Path) -> None:
-    rel = tmp_path / "rel"
-    rel.mkdir()
-    asset = rel / "home-server.bu"
-    asset.write_text("variant: fcos\n")
-    asset_hash = hashlib.sha256(asset.read_bytes()).hexdigest()
-    (rel / "SHA256SUMS").write_text(f"{asset_hash}  home-server.bu\n")
-    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
-    layers = [
-        {"digest": f"sha256:{asset_hash}", "annotations": {"org.opencontainers.image.title": "home-server.bu"}},
-        {"digest": f"sha256:{hashlib.sha256((rel / 'SHA256SUMS').read_bytes()).hexdigest()}", "annotations": {"org.opencontainers.image.title": "SHA256SUMS"}},
-        {"digest": f"sha256:{hashlib.sha256((rel / 'SHA256SUMS.gpg').read_bytes()).hexdigest()}", "annotations": {"org.opencontainers.image.title": "SHA256SUMS.gpg"}},
-    ]
-    manifest = {"annotations": {"org.opencontainers.image.version": VERSION}, "layers": layers}
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "oras").write_text(FAKE_ORAS)
-    (bin_dir / "oras").chmod(0o755)
-    state = tmp_path / "state.json"
-    state.write_text(json.dumps({"tags": {VERSION: "sha256:m"}, "manifests": {"sha256:m": manifest}}))
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "ORAS_STATE": str(state), "ORAS_CALLS": str(tmp_path / "calls")}
-    env.pop("GITHUB_OUTPUT", None)
-
-    ok = subprocess.run(["bash", str(SCRIPT), "verify-parity", str(rel), VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
-    assert ok.returncode == 0, ok.stderr
-    assert "parity verified:" in ok.stdout
-
-    asset.write_text("variant: tampered\n")
-    bad = subprocess.run(["bash", str(SCRIPT), "verify-parity", str(rel), VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
-    assert bad.returncode != 0
-    assert "do not match SHA256SUMS" in bad.stderr
 
 
 def test_release_channel_uploads_manifest_last_and_cleans_stale(tmp_path: Path) -> None:

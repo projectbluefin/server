@@ -144,3 +144,12 @@ def test_roadmap_records_the_weekly_aarch64_publish() -> None:
     row = next(line for line in roadmap.splitlines() if "aarch64 build axis" in line)
     assert "build-aarch64.yml" in row
     assert "FSDK artifacts" in row and "dogfood" in row
+
+
+def test_status_job_tracks_scheduled_failures() -> None:
+    job = load()["jobs"]["status"]
+    assert set(job["needs"]) == {"select", "build", "publish", "boot-smoke"}
+    assert job["if"] == "${{ !cancelled() && github.event_name == 'schedule' }}"
+    assert job["permissions"] == {"issues": "write"}
+    assert "secrets." not in json.dumps(job)
+    assert "Weekly aarch64 build failing" in job["steps"][1]["run"]
