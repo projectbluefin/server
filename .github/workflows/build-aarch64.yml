@@ -93,9 +93,9 @@ jobs:
               echo "::error::not a release tag: ${REQUESTED}"
               exit 1
             }
-            draft="$(gh release view "${REQUESTED}" --repo "${GH_REPO}" --json isDraft --jq '.isDraft')"
-            [ "${draft}" != true ] || {
-              echo "::error::release ${REQUESTED} is a draft"
+            unstable="$(gh release view "${REQUESTED}" --repo "${GH_REPO}" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')"
+            [ "${unstable}" = false ] || {
+              echo "::error::release ${REQUESTED} is a draft or pre-release, not a stable release"
               exit 1
             }
             tag="${REQUESTED}"
@@ -113,14 +113,45 @@ jobs:
           fi
 
           ver="${tag#v}"
+          sha="$(gh api "repos/${GH_REPO}/commits/${tag}" --jq .sha)"
+          # "behind" or "identical": the commit is already part of main.
+          case "$(gh api "repos/${GH_REPO}/compare/main...${sha}" --jq .status)" in
+            behind|identical) ;;
+            *) echo "::error::${tag} (${sha}) is not on main"; exit 1 ;;
+          esac
+
+          if ! gh api "repos/${GH_REPO}/contents/scripts/publish-release.sh?ref=${sha}" \
+              -H 'Accept: application/vnd.github.raw' > "${RUNNER_TEMP}/publish-release.sh"; then
+            echo "::error::cannot read publish-release.sh at ${tag} (${sha})"
+            exit 1
+          fi
+          if ! grep -q -- '--arch)' "${RUNNER_TEMP}/publish-release.sh"; then
+            echo "::notice::${tag} predates aarch64 release support; skipping"
+            {
+              echo "run=false"
+              echo "publish=false"
+              echo "tag=${sha}"
+              echo "version=${ver}"
+            } >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
           image_ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server-aarch64"
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          if oras resolve "${image_ref}:${ver}" >/dev/null 2>&1; then
+          # `latest` moves last, so it marks a finished publish. An explicit
+          # older release never moves it; there the version tag has to do.
+          if [ -n "${REQUESTED}" ]; then
+            published="$(oras resolve "${image_ref}:${ver}" 2>/dev/null || true)"
+          else
+            published="$(oras manifest fetch "${image_ref}:latest" 2>/dev/null \
+              | jq -r --arg v "${ver}" 'select(.annotations["org.opencontainers.image.version"] == $v) | "yes"' || true)"
+          fi
+          if [ -n "${published}" ]; then
             echo "::notice::${image_ref}:${ver} is already published; skipping aarch64 build"
             {
               echo "run=false"
               echo "publish=false"
-              echo "tag=${tag}"
+              echo "tag=${sha}"
               echo "version=${ver}"
             } >> "${GITHUB_OUTPUT}"
             exit 0
@@ -129,7 +160,7 @@ jobs:
           {
             echo "run=true"
             echo "publish=true"
-            echo "tag=${tag}"
+            echo "tag=${sha}"
             echo "version=${ver}"
           } >> "${GITHUB_OUTPUT}"
 
@@ -290,7 +321,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server-aarch64" --no-channel
+          # The image is built from the release tag commit, not from GITHUB_SHA (main).
+          GITHUB_SHA="$(git rev-parse HEAD)" \
+            bash scripts/publish-release.sh oci dist/diskless "${VERSION}" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server-aarch64" --no-channel
 
       - name: Attest build provenance of the OCI artifact
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
