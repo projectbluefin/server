@@ -9,6 +9,7 @@ import json
 import re
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -163,6 +164,41 @@ def render_size_details(report: dict[str, Any], report_filename: str) -> str:
     )
 
 
+def _parse_iso_utc(raw: str) -> datetime:
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def render_timeline(
+    *,
+    sha: str,
+    built_at: str | None = None,
+    promoted_at: str | None = None,
+) -> str | None:
+    """Render the single-line build/promotion timestamp banner."""
+    if promoted_at and built_at:
+        promoted_dt = _parse_iso_utc(promoted_at)
+        built_dt = _parse_iso_utc(built_at)
+        hours = max(0, int((promoted_dt - built_dt).total_seconds() // 3600))
+        return (
+            f"> **Promoted to `stable`:** {promoted_dt.strftime('%Y-%m-%d %H:%M UTC')} "
+            f"· **Built:** {built_dt.strftime('%Y-%m-%d %H:%M UTC')} "
+            f"(`{sha[:7]}`, soaked {hours}h in `testing`)"
+        )
+    if promoted_at:
+        promoted_dt = _parse_iso_utc(promoted_at)
+        return f"> **Promoted to `stable`:** {promoted_dt.strftime('%Y-%m-%d %H:%M UTC')} (`{sha[:7]}`)"
+    if built_at:
+        built_dt = _parse_iso_utc(built_at)
+        return f"> **Built:** {built_dt.strftime('%Y-%m-%d %H:%M UTC')} (`{sha[:7]}`)"
+    return None
+
+
 def render_release_notes(
     *,
     version: str,
@@ -172,12 +208,17 @@ def render_release_notes(
     prev_tag: str | None = None,
     head_ref: str | None = None,
     intro: str | None = None,
+    built_at: str | None = None,
+    promoted_at: str | None = None,
     commits: list[dict[str, Any]] | None = None,
     report: dict[str, Any] | None = None,
     report_filename: str | None = None,
 ) -> str:
     """Render complete release notes."""
     sections: list[str] = []
+    timeline = render_timeline(sha=sha, built_at=built_at, promoted_at=promoted_at)
+    if timeline:
+        sections.append(timeline)
     if intro:
         sections.append(intro)
     sections.extend([
@@ -223,9 +264,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--prev-tag", default=None, help="Previous release tag (e.g. v26.12.3331)")
     parser.add_argument("--head-ref", default=None, help="Head ref for the Full Changelog compare link (default: v<version>)")
     parser.add_argument("--intro", default=None, help="Optional intro paragraph placed above ## Changelog")
+    parser.add_argument("--built-at", default=None, help="ISO-8601 UTC build timestamp")
+    parser.add_argument("--promoted-at", default=None, help="ISO-8601 UTC promotion timestamp")
+    parser.add_argument("--timeline-only", action="store_true", help="Print only the build/promotion timeline line")
     parser.add_argument("--commits-json", default=None, help="Path to commits JSON array, or - for stdin")
     parser.add_argument("--size-report", type=Path, default=None, help="Path to bluefin-server_<ver>.size.json")
     args = parser.parse_args(argv)
+
+    if args.timeline_only:
+        timeline = render_timeline(sha=args.sha, built_at=args.built_at or None, promoted_at=args.promoted_at or None)
+        if timeline:
+            sys.stdout.write(timeline + "\n")
+        return 0
 
     commits = _load_commits(args.commits_json)
     report: dict[str, Any] | None = None
@@ -243,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
             prev_tag=args.prev_tag or None,
             head_ref=args.head_ref or None,
             intro=args.intro or None,
+            built_at=args.built_at or None,
+            promoted_at=args.promoted_at or None,
             commits=commits,
             report=report,
             report_filename=report_filename,
