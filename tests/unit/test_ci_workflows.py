@@ -321,17 +321,18 @@ def test_every_renovate_custom_manager_matches_live_files() -> None:
 
 def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     # Global minimumReleaseAge would freeze git-refs/git-tags/HTML datasources.
-    # All enabled updates are batched into one weekly Tuesday post-release PR so
-    # Renovate churn never resets the 48h :testing soak window.
+    # Enabled updates are split into two weekly Tuesday post-release PRs:
+    # weekly-automerge (safe updates, automerge: true) and weekly-review
+    # (owner-gated / major updates, automerge: false).
     assert "minimumReleaseAge" not in RENOVATE
+    assert "automergeSchedule" not in RENOVATE
+    assert "separateMajorMinor" not in RENOVATE
     assert RENOVATE["timezone"] == "UTC"
     schedule = ["after 2pm and before 6pm on tuesday"]
     assert RENOVATE["schedule"] == schedule
-    assert RENOVATE["automergeSchedule"] == schedule
     assert RENOVATE["updateNotScheduled"] is False
-    assert RENOVATE["groupName"] == "weekly-updates"
-    assert RENOVATE["groupSlug"] == "weekly-updates"
-    assert RENOVATE["separateMajorMinor"] is False
+    assert RENOVATE["groupName"] == "weekly-review"
+    assert RENOVATE["groupSlug"] == "weekly-review"
     assert RENOVATE["separateMultipleMajor"] is False
     assert RENOVATE["separateMultipleMinor"] is False
     assert RENOVATE["dependencyDashboard"] == {
@@ -340,17 +341,42 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
         "osvVulnerabilitySummary": "unresolved",
     }
 
+    patch_pinned_pkgs = [
+        "kubernetes/kubernetes",
+        "kubernetes-sigs/cri-tools",
+        "containerd/containerd",
+        "opencontainers/runc",
+        "containernetworking/plugins",
+        "k0sproject/k0s",
+        "linux-lts",
+    ]
+    split_rule = next(r for r in RENOVATE["packageRules"] if r.get("separateMinorPatch") is True)
+    assert split_rule["matchPackageNames"] == patch_pinned_pkgs
+    assert "matchUpdateTypes" not in split_rule
+
     timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files"}
     timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk"}
     for rule in RENOVATE["packageRules"]:
         assert "schedule" not in rule, f"per-rule schedule splits the weekly batch: {rule}"
-        assert "groupName" not in rule, f"per-rule groupName splits the weekly batch: {rule}"
+        assert rule.get("groupName") in {None, "weekly-automerge", "weekly-review"}, f"unexpected groupName: {rule}"
+        if rule.get("automerge") is True:
+            assert rule["groupName"] == "weekly-automerge", f"automerge rule not in weekly-automerge: {rule}"
+            assert rule["groupSlug"] == "weekly-automerge", f"automerge rule missing groupSlug: {rule}"
+        if rule.get("automerge") is False:
+            assert rule["groupName"] == "weekly-review", f"non-automerge rule not in weekly-review: {rule}"
+            assert rule["groupSlug"] == "weekly-review", f"non-automerge rule missing groupSlug: {rule}"
         if "minimumReleaseAge" not in rule:
             continue
         bad_ds = set(rule.get("matchDatasources", [])) & timestampless
         assert not bad_ds, f"minimumReleaseAge paired with timestampless datasource {bad_ds}: {rule}"
         bad_pkgs = set(rule.get("matchPackageNames", [])) & timestampless_pkgs
         assert not bad_pkgs, f"minimumReleaseAge paired with timestampless package {bad_pkgs}: {rule}"
+
+    major_catchall = RENOVATE["packageRules"][-1]
+    assert major_catchall["matchUpdateTypes"] == ["major"]
+    assert major_catchall["automerge"] is False
+    assert major_catchall["groupName"] == "weekly-review"
+    assert major_catchall["groupSlug"] == "weekly-review"
 
     by_manager = {
         tuple(r["matchManagers"]): r

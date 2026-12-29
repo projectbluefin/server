@@ -9,13 +9,9 @@
   "schedule": [
     "after 2pm and before 6pm on tuesday"
   ],
-  "automergeSchedule": [
-    "after 2pm and before 6pm on tuesday"
-  ],
   "updateNotScheduled": false,
-  "groupName": "weekly-updates",
-  "groupSlug": "weekly-updates",
-  "separateMajorMinor": false,
+  "groupName": "weekly-review",
+  "groupSlug": "weekly-review",
   "separateMultipleMajor": false,
   "separateMultipleMinor": false,
   "dependencyDashboard": {
@@ -157,6 +153,8 @@
       "prConcurrentLimit": 0,
       "prHourlyLimit": 0,
       "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review",
       "postUpgradeTasks": {
         "commands": [
           "python3 .github/scripts/sync-junction.py"
@@ -177,6 +175,8 @@
         "https://gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images.git"
       ],
       "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review",
       "prBodyNotes": [
         "Before merging, confirm the tag exists: `skopeo inspect docker://registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:<new commit>`. A master commit whose image pipeline failed or is still running has no tag."
       ]
@@ -200,6 +200,8 @@
       "prConcurrentLimit": 0,
       "prHourlyLimit": 0,
       "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review",
       "postUpgradeTasks": {
         "commands": [
           "python3 .github/scripts/sync-pins.py --changed"
@@ -229,12 +231,28 @@
         "!linux-lts",
         "!openzfs/zfs",
         "!rhboot/shim",
+        "!ROCm/container-toolkit",
         "!Umio-Yasuno/amdgpu_top",
         "!Homebrew/brew",
         "!registry.k8s.io/pause"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
+    },
+    {
+      "description": "Separate minor and patch buckets for patch-pinned series so a newer minor never hides patch releases behind the disabled-minor rule below.",
+      "matchPackageNames": [
+        "kubernetes/kubernetes",
+        "kubernetes-sigs/cri-tools",
+        "containerd/containerd",
+        "opencontainers/runc",
+        "containernetworking/plugins",
+        "k0sproject/k0s",
+        "linux-lts"
+      ],
+      "separateMinorPatch": true
     },
     {
       "description": "Patch-only series pinning for Kubernetes, kubeadm runtime stack, k0s, and Linux LTS kernel.",
@@ -259,7 +277,9 @@
         "linux-lts"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
     },
     {
       "description": "NVIDIA driver branches allow minor/patch inside their branch, never major. No releaseTimestamp on download.nvidia.com HTML index, so minimumReleaseAge is omitted.",
@@ -273,12 +293,14 @@
       "enabled": false
     },
     {
-      "description": "Each NVIDIA driver flavour stays on its own PR and requires owner merge.",
+      "description": "Each NVIDIA driver flavour joins weekly-review and requires owner merge.",
       "matchPackageNames": [
         "nvidia-open-595",
         "nvidia-open-620"
       ],
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "ORAS tag bumps move Justfile image + digest AND setup-oras URLs/checksums in .github/workflows/*.yml via sync-pins.py --changed.",
@@ -290,6 +312,8 @@
       ],
       "minimumReleaseAge": "5 days",
       "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review",
       "postUpgradeTasks": {
         "commands": [
           "python3 .github/scripts/sync-pins.py --changed"
@@ -302,20 +326,24 @@
       }
     },
     {
-      "description": "OpenZFS stays on its own PR for Linux-Maximum compatibility review.",
+      "description": "OpenZFS joins weekly-review for Linux-Maximum compatibility review.",
       "matchPackageNames": [
         "openzfs/zfs"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
-      "description": "shim stays on its own PR for SBAT/Secure Boot review.",
+      "description": "shim joins weekly-review for SBAT/Secure Boot review.",
       "matchPackageNames": [
         "rhboot/shim"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "Homebrew seed moves portable-ruby pins with it; 5-day cooldown and joins the weekly Tuesday post-release batch.",
@@ -323,7 +351,9 @@
         "Homebrew/brew"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
     },
     {
       "description": "Vendored Go/Cargo dependencies wait 5 days and require manual regeneration before merging.",
@@ -333,6 +363,8 @@
       ],
       "minimumReleaseAge": "5 days",
       "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review",
       "prBodyNotes": [
         "This component vendors its language dependencies (`include/amd-ctk-modules.yml` + `files/amd-gpu/amd-ctk-modules.txt` or `include/amdgpu-top-cargo.yml`). Regenerate the vendored sources from the new release before merging."
       ]
@@ -344,6 +376,8 @@
       ],
       "minimumReleaseAge": "5 days",
       "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review",
       "prBodyNotes": [
         "If chart/image rendering output changes with this tool bump, re-run `python3 scripts/render-homelab-manifests.py`."
       ]
@@ -370,7 +404,9 @@
         "docker.io/library/postgres"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "kubeadm pause image stays tag-only (matches kubeadm-flags.env and test_kubeadm_sysext.py) so pinDigests cannot fail renovate/pin-dependencies; waits 5 days for owner review.",
@@ -382,7 +418,9 @@
       ],
       "pinDigests": false,
       "minimumReleaseAge": "5 days",
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "GitHub Actions edits live in .github/workflows/; enforce 5-day cooldown and hold for owner review inside the weekly Tuesday post-release batch.",
@@ -390,7 +428,9 @@
         "github-actions"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "just is pinned in .github/workflows/; enforce 5-day cooldown and hold for owner review inside the weekly Tuesday post-release batch.",
@@ -398,7 +438,9 @@
         "casey/just"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": false
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "CI Python requirement bumps wait 5 days and join the weekly Tuesday post-release batch.",
@@ -412,7 +454,9 @@
         "digest"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
     },
     {
       "description": "Justfile container tool image bumps (excluding ORAS) wait 5 days and join the weekly Tuesday post-release batch.",
@@ -432,7 +476,9 @@
         "digest"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
     },
     {
       "description": "Go module and pre-commit bumps wait 5 days and join the weekly Tuesday post-release batch.",
@@ -447,7 +493,18 @@
         "digest"
       ],
       "minimumReleaseAge": "5 days",
-      "automerge": true
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
+    },
+    {
+      "description": "Major updates never automerge; route them to weekly-review so they never block weekly-automerge.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     }
   ]
 }
