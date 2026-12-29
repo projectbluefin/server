@@ -72,6 +72,9 @@ cleanup() {
     if [ -f "${work}/serial.log" ]; then
         cp "${work}/serial.log" "${state}/serial.log" 2>/dev/null || true
     fi
+    if [ -f "${work}/qemu.log" ]; then
+        cp "${work}/qemu.log" "${state}/qemu.log" 2>/dev/null || true
+    fi
     rm -rf "${work}"
 }
 trap cleanup EXIT
@@ -123,8 +126,8 @@ qemu-system-aarch64 \
     -smbios "$(cred import.pull "${work}/import.pull")" \
     -smbios "$(cred dogfood.probe "${work}/smoke.probe")" \
     -smbios "$(cred systemd.extra-unit.dogfood-probe.service "${work}/smoke.service")" \
-    -nographic -monitor none \
-    -serial "file:${work}/serial.log" </dev/null >/dev/null 2>&1 &
+    -display none -monitor none \
+    -serial "file:${work}/serial.log" </dev/null >"${work}/qemu.log" 2>&1 &
 qemu_pid=$!
 
 deadline=$(( $(date +%s) + boot_timeout ))
@@ -146,6 +149,10 @@ fi
 
 if [ ! -f "${work}/serial.log" ] || ! grep -aq '^PROBE ok$' "${work}/serial.log"; then
     echo "ERROR: aarch64 boot smoke did not reach PROBE ok within ${elapsed}s (serial log: ${state}/serial.log)" >&2
+    if [ -s "${work}/qemu.log" ]; then
+        echo "--- qemu.log ---" >&2
+        tail -n 40 "${work}/qemu.log" >&2
+    fi
     exit 1
 fi
 if grep -aq '^PROBE failed=[1-9]' "${work}/serial.log"; then
