@@ -123,7 +123,7 @@ jobs:
             echo "::warning title=e2e (${SCENARIO}) retry::attempt 1 failed; retrying once"
             mkdir -p dist/dogfood-attempt1
             cp -a dist/dogfood-* dist/dogfood-attempt1/ 2>/dev/null || true
-            bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release
+            bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release || exit $?
             echo "::warning title=e2e flake (${SCENARIO})::passed on retry 2"
             printf '{"scenario":"%s","attempts":2,"outcome":"flake"}\n' "${SCENARIO}" > "dist/e2e-${SCENARIO}.flaked.json"
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

@@ -401,7 +401,7 @@ def test_actionlint_knows_every_runner_label() -> None:
 NIGHTLY = workflow("build.yml")["jobs"]["nightly-status"]
 STATUS_JOBS = {
     "build.yml": ("nightly-status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
-    "promote-stable.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
+    "promote-stable.yml": ("status", "${{ !cancelled() && (github.event_name == 'schedule' || needs.select.outputs.forced == 'true') }}"),
 }
 
 
@@ -416,7 +416,11 @@ def test_status_jobs_hold_issues_write_only_and_run_the_shared_script(name: str)
         assert {"changes", "boot-test-preflight", "build", "boot-test-result", "image-check"} <= set(job["needs"])
     else:
         assert set(job["needs"]) == set(wf["jobs"]) - {job_name}, "every other job reports"
-    checkout, report = job["steps"]
+    if name == "promote-stable.yml":
+        checkout = job["steps"][0]
+        report = next(s for s in job["steps"] if s.get("name") == "Open, update or close the tracking issue")
+    else:
+        checkout, report = job["steps"]
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"]["sparse-checkout"] == ".github/scripts/tracking-issue.sh"
     assert report["run"].startswith("bash .github/scripts/tracking-issue.sh ")
