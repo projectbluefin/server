@@ -60,7 +60,7 @@ queue only with `full-build`, an FSDK change, or an LTS kernel change.
 |---|---|
 | Renovate's digest, pin, patch and minor updates | GitHub auto-merge, which Renovate enables (`platformAutomerge: true` in `renovate.json`) and which enqueues as the mergeraptor app once the pull request's required checks pass. The org-inherited Renovate config sets `platformAutomerge: false`; with it Renovate merges directly and the queue refuses (405). |
 | Anything with `lgtm` + `approved` | Prow, with `PROW_TOKEN` (below) |
-| The rest (Hive's, the trackers', a maintainer's own) | A maintainer, with *Merge when ready* |
+| The rest (Hive's, a maintainer's own) | A maintainer, with *Merge when ready* |
 
 Hive's auto-merge sweeps merge directly; behind the queue they record a
 `merge-queue-required` skip, so its pull requests wait for Prow or a person.

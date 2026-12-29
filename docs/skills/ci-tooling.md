@@ -28,7 +28,6 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 |---|---|---|
 | `release` | `BOOT_KEYS_TARBALL`, `SYSUPDATE_SIGNING_KEY` | `build` (`release=true`); `build` (`publish=true` in `build-aarch64.yml`); `promote` in `promote-stable.yml` (branch policy only, reads no secrets); `post-release` in `promote-stable.yml` (dispatches `server-release` using mergeraptor app secrets) |
 | `bst-cache` | `CASD_CLIENT_KEY` (`CASD_CLIENT_CERT` is a repo variable) | `sdk-cache`, `kernel-cache` (`cache-warm.yml`), `build` (`merge_group` in `build.yml`; non-publish `main` dispatch in `build-aarch64.yml`) |
-| `trackers` | `MERGERAPTOR_APP_ID`, `MERGERAPTOR_PRIVATE_KEY` | `track-junctions`, `track-binaries` (`propose`) |
 
 `build` selects its environment with:
 `${{ needs.changes.outputs.release == 'true' && 'release' || (github.event_name == 'merge_group' && 'bst-cache' || '') }}`.
@@ -44,13 +43,11 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | `e2e-opt-in.yml` | `workflow_dispatch`, `workflow_call` | Run of the 8 `scripts/ci/e2e-opt-in.sh` scenarios (`mdns`, `kubeadm`, `k0s`, `nvidia`, `hardware`, `homelab-cluster`, `homelab-templates`, `homelab-installer`); `nvidia` also verifies `nvidia-container-toolkit`. |
 | `cache-warm.yml` | `push/main` (cache-input paths, `x86_64` only), Sundays `03:30 UTC` (`x86_64` + `aarch64`), dispatch | `sdk-cache` (`seed shared`) then parallel `arch × variant × kernel` (`x86_64`/`aarch64` × `release`/`dev` × `lts`/`mainline`) `kernel-cache` pushing key-free outputs to `cache.projectbluefin.io:11002` via mTLS. |
 | `reproducibility.yml` | Mondays `09:00 UTC`, dispatch | Rebuilds project elements without remote caches and diffs outputs (except `*.gpg`). |
-| `track-junctions.yml` | Daily `08:00 UTC`, dispatch | Tracks `freedesktop-sdk.bst`, syncs `installer-version`, opens PR on `auto/track-junctions`. |
-| `track-binaries.yml` | Tuesdays `14:00 UTC`, dispatch | Updates pinned versions + SHA-256 via `track-binaries.py` (`--min-age-days 5`). Batches into `auto/track-binaries/batch`; keeps `oras`, `nvidia-open-*`, and `linux-lts` on individual PRs. |
 | `checks.yml` | Every PR, `merge_group`, `push/main` | `unit` (`just lint-python`, pytest + bats, `root`-marked tests under `sudo`), `go` (`gofmt`/`go vet`/`go test -race`, 5 s fuzz smoke of `FuzzParse` and `FuzzPullURL`), `docs` (`.github/scripts/docs-checks.py`), `actionlint`, and `zizmor`. No `paths:` filter. |
 | `scorecard.yml` | Sundays `14:15 UTC`, `branch_protection_rule`, dispatch | OpenSSF Scorecard: uploads SARIF artifact + Code Scanning (`security-events: write`) and publishes to `api.scorecard.dev` via OIDC (`id-token: write`); no `run` steps. |
 | `prow.yml` | Events, cron `23 */4 * * *`, label-sync Sun `03:23 UTC` | `authorize` + `prow` (`cncf/prow-github-actions`) + `label-sync` from `projectbluefin/.project/prow.yaml`. |
 
-Both trackers open PRs through `.github/scripts/propose-pr.sh` (skips no-op updates and honors `--skip-closed-title`). Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.
+Dependency and junction version tracking runs through self-hosted Renovate (`projectbluefin/renovate-config`), which executes allowlisted `postUpgradeTasks` (`.github/scripts/sync-pins.py --changed` and `.github/scripts/sync-junction.py`) and labels PRs `needs-owner-merge` to block both Renovate and Hive automerge. Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.
 
 ## Dogfood QEMU boots and countme
 

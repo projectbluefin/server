@@ -5,10 +5,10 @@
 # no kernel or driver ABI, so like k0s it is versioned on its own axis rather
 # than on `image-version`.
 # elements/nvidia/nvidia-container-toolkit.bst fetches the release tag with
-# git and its `ref:` reads both atoms; .github/scripts/track-binaries.py moves
-# them together.
+# git and its `ref:` reads both atoms; sync-pins.py moves them together.
 variables:
   # NVIDIA/nvidia-container-toolkit release tag, without the leading "v".
+  # renovate: datasource=github-releases depName=NVIDIA/nvidia-container-toolkit extractVersion=^v(?<version>.*)$
   nvidia-container-toolkit-version: "1.20.3"
   # The commit that tag points to.
   nvidia-container-toolkit-commit: "1f7f78de3121d9ac306e3edb700245b2b4fd717b"

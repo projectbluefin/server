@@ -23,6 +23,7 @@ depends:
 - freedesktop-sdk.bst:components/systemd-libs.bst
 
 variables:
+  # renovate: datasource=custom.sourceforge-files depName=rpcbind extractVersion=/projects/rpcbind/files/rpcbind/(?<version>[0-9]+\.[0-9]+\.[0-9]+)/$
   rpcbind-version: 1.3.1
 
 config:

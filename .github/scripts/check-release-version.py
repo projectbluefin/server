@@ -14,7 +14,7 @@ This script fails closed on drift. It is also the one parser of the pinned
 FSDK point release:
 
   --print-fsdk  print it (the Justfile's fsdk_version)
-  --fix         set installer-version to it, then check (track-junctions.yml)
+  --fix         set installer-version to it, then check (sync-junction.py)
 """
 
 

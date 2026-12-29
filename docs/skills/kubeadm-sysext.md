@@ -29,7 +29,7 @@ Operator usage lives in [`docs/sysexts/kubeadm.md`](../sysexts/kubeadm.md). Base
 ## Version Policy
 
 - Pinned in `include/kubeadm.yml`.
-- `.github/workflows/track-binaries.yml` runs Tuesdays (`0 14 * * 2`) and batches patch bumps into `auto/track-binaries/batch` (with `cri-tools`, `containerd`, `runc`, CNI plugins, `k0s`, `tailscale`, `netbird`, and `nvidia-container-toolkit`).
+- Self-hosted Renovate batches Tuesday post-release patch bumps into `upstream-binaries` (with `cri-tools`, `containerd`, `runc`, CNI plugins, `k0s`, `tailscale`, `netbird`, and `nvidia-container-toolkit`) and runs `.github/scripts/sync-pins.py --changed`.
 - Minor Kubernetes bumps are manual: update `include/kubeadm.yml` versions and SHA-256 sums for both `x86_64` and `aarch64`, update `test_kubeadm_sysext.py` if needed, and verify with `just dogfood-kubeadm`.
 
 ## Containerd Drop-In Migration

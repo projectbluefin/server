@@ -2,24 +2,26 @@
 #
 # Each version stays on the release series the target kubeadm cluster's nodes
 # run, so a Bluefin Server worker matches them at the CRI/kubelet level.
-# .github/workflows/track-binaries.yml proposes patch releases inside those
-# series; moving to another series is manual (docs/skills/kubeadm-sysext.md).
+# Renovate proposes patch releases inside those series and runs sync-pins.py;
+# moving to another series is manual (docs/skills/kubeadm-sysext.md).
 # The sha256 of every download sits next to its source in
 # elements/kubeadm/kubeadm-bin.bst; the sysext itself is locked to the image
 # version (kubeadm_<image-version>.raw.zst).
-#
-# A comment line separates each version from the next, so the tracker's
-# per-component pull requests never edit adjacent lines and merge in any order.
 variables:
   # kubelet, kubeadm, kubectl (dl.k8s.io)
+  # renovate: datasource=github-releases depName=kubernetes/kubernetes extractVersion=^v(?<version>.*)$
   kubernetes-version: "1.35.12"
   # crictl (cri-tools)
+  # renovate: datasource=github-releases depName=kubernetes-sigs/cri-tools extractVersion=^v(?<version>.*)$
   crictl-version: "1.35.0"
   # containerd static build
+  # renovate: datasource=github-releases depName=containerd/containerd extractVersion=^v(?<version>.*)$
   containerd-version: "2.1.9"
   # runc static build
+  # renovate: datasource=github-releases depName=opencontainers/runc extractVersion=^v(?<version>.*)$
   runc-version: "1.3.7"
   # containernetworking/plugins
+  # renovate: datasource=github-releases depName=containernetworking/plugins extractVersion=^v(?<version>.*)$
   cni-plugins-version: "1.9.1"
   # CRI sandbox image (matches kubeadm-flags.env)
   pause-image: "registry.k8s.io/pause:3.10.1"
