@@ -172,7 +172,7 @@ jobs:
     # Published runs use `release` (main only) for signing keys; dev dispatches
     # on main use `bst-cache` to push key-free shared and dev-kernel outputs.
     environment: ${{ needs.select.outputs.publish == 'true' && 'release' || (github.ref == 'refs/heads/main' && 'bst-cache' || '') }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 360
     permissions:
       contents: read
