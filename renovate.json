@@ -48,7 +48,7 @@
       "description": "Pinned upstream versions declared with # renovate: comments in include/*.yml and elements/**/*.bst; sync-pins.py --changed refreshes all derived sha256/commit pins.",
       "managerFilePatterns": [
         "/^include/.*\\.yml$/",
-        "/^elements/(?!freedesktop-sdk\\.bst$).*\\.bst$/"
+        "/^elements/.+/.*\\.bst$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[^\\s]+) depName=(?<depName>[^\\s]+)(?:\\s+registryUrl=(?<registryUrl>[^\\s]+))?(?:\\s+extractVersion=(?<extractVersion>[^\\s]+))?(?:\\s+versioning=(?<versioning>[^\\s]+))?\\n\\s*[A-Za-z0-9_-]+:\\s*['\"]?(?<currentValue>[^'\"\\s]+)['\"]?"
