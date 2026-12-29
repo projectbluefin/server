@@ -265,7 +265,7 @@ def test_control_plane_conf_is_the_example_with_the_role_set(name: str) -> None:
     # is exactly that with its role set.
     example = EXAMPLE.read_text(encoding="utf-8")
     assert conf(name) == example.replace("#HOMELAB_ROLE=control-plane\n", "HOMELAB_ROLE=control-plane\n", 1)
-    for block in ("METALLB_ADDRESSES", "ACME_EMAIL", "ARGOCD_ROOT_REPO", "NFS_SERVER", "DEMOCRATIC_CSI", "GPU_OPERATOR"):
+    for block in ("METALLB_ADDRESSES", "ENVOY_PATCH_POLICY", "ACME_EMAIL", "ARGOCD_ROOT_REPO", "NFS_SERVER", "DEMOCRATIC_CSI", "GPU_OPERATOR"):
         assert f"#HOMELAB_{block}=" in conf(name), block
 
 

@@ -129,6 +129,11 @@ storage:
           # or CIDRs, comma separated). Required for LoadBalancer Services.
           #HOMELAB_METALLB_ADDRESSES=192.0.2.240-192.0.2.250
 
+          # Envoy Gateway: EnvoyPatchPolicy stays off by default; yes enables
+          # extensionApis.enableEnvoyPatchPolicy in the controller config (needed to
+          # set prefer_gro on QUIC/HTTP/3 listeners).
+          #HOMELAB_ENVOY_PATCH_POLICY=yes
+
           # cert-manager: an ACME (Let's Encrypt) ClusterIssuer "acme" is added when an
           # email is set; the "selfsigned" and "homelab-ca" ClusterIssuers are always
           # there.

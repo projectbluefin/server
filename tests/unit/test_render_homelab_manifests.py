@@ -334,6 +334,35 @@ def test_argo_workflows_patch_hands_auth_to_the_client_and_pins_the_executor() -
     assert [s.get("namespace") for s in crb["subjects"]] == ["argo", "kept", None]
 
 
+def test_envoy_gateway_patch_wires_patch_policy_and_rollout_annotation(tmp_path: Path) -> None:
+    docs = [
+        {"kind": "ConfigMap", "metadata": {"name": "envoy-gateway-config"},
+         "data": {"envoy-gateway.yaml": yaml.safe_dump({
+             "apiVersion": "gateway.envoyproxy.io/v1alpha1",
+             "kind": "EnvoyGateway",
+             "extensionApis": {},
+         }, sort_keys=False)}},
+        {"kind": "Deployment", "metadata": {"name": "envoy-gateway"},
+         "spec": {"template": {"metadata": {"annotations": {"prometheus.io/scrape": "true"}}}}},
+        {"kind": "Service", "metadata": {"name": "envoy-gateway"}},
+    ]
+    cm, dep, svc = render.PATCHES["40-envoy-gateway"](docs)
+    gateway = yaml.safe_load(cm["data"]["envoy-gateway.yaml"])
+    assert gateway["extensionApis"] == {"enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}"}
+    assert "enableEnvoyPatchPolicy: ${HOMELAB_ENVOY_PATCH_POLICY}\n" in cm["data"]["envoy-gateway.yaml"]
+    assert dep["spec"]["template"]["metadata"]["annotations"] == {
+        "prometheus.io/scrape": "true",
+        "homelab.bluefin.dev/envoy-patch-policy": "${HOMELAB_ENVOY_PATCH_POLICY}",
+    }
+    assert svc == {"kind": "Service", "metadata": {"name": "envoy-gateway"}}
+    # dump() leaves the embedded YAML boolean bare and double-quotes the pod annotation.
+    out = tmp_path / "10-envoy-gateway.yaml"
+    render.dump(out, [cm, dep, svc])
+    dumped = out.read_text()
+    assert "      enableEnvoyPatchPolicy: ${HOMELAB_ENVOY_PATCH_POLICY}\n" in dumped
+    assert 'homelab.bluefin.dev/envoy-patch-policy: "${HOMELAB_ENVOY_PATCH_POLICY}"' in dumped
+
+
 def test_argocd_patch_pulls_ecr_library_images_from_docker_hub() -> None:
     redis = {"kind": "Deployment", "metadata": {"name": "argocd-redis"}, "spec": {"template": {"spec": {
         "initContainers": [{"image": "quay.io/argoproj/argocd:v3.5.3"}],

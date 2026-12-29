@@ -238,6 +238,35 @@ EOF
     done
 }
 
+@test "Envoy Gateway: EnvoyPatchPolicy defaults to false and enables only with HOMELAB_ENVOY_PATCH_POLICY=yes" {
+    kubeadm_node
+    run_applier
+    [ "$status" -eq 0 ]
+    envoy=$(ls "${APPLIED}"/*-10-envoy-gateway.yaml)
+    grep -q '^      enableEnvoyPatchPolicy: false$' "${envoy}"
+    grep -q 'homelab.bluefin.dev/envoy-patch-policy: "false"' "${envoy}"
+    ! grep -q 'HOMELAB_' "${envoy}"
+    rm -f "${APPLIED}"/*
+    run_applier HOMELAB_ENVOY_PATCH_POLICY=yes
+    [ "$status" -eq 0 ]
+    envoy=$(ls "${APPLIED}"/*-10-envoy-gateway.yaml)
+    grep -q '^      enableEnvoyPatchPolicy: true$' "${envoy}"
+    grep -q 'homelab.bluefin.dev/envoy-patch-policy: "true"' "${envoy}"
+    rm -f "${APPLIED}"/*
+    run_applier HOMELAB_ENVOY_PATCH_POLICY=no
+    [ "$status" -eq 0 ]
+    envoy=$(ls "${APPLIED}"/*-10-envoy-gateway.yaml)
+    grep -q '^      enableEnvoyPatchPolicy: false$' "${envoy}"
+    grep -q 'homelab.bluefin.dev/envoy-patch-policy: "false"' "${envoy}"
+    rm -f "${APPLIED}"/*
+    run_applier HOMELAB_ENVOY_PATCH_POLICY=maybe
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ignoring HOMELAB_ENVOY_PATCH_POLICY=maybe: expected yes or no"* ]]
+    envoy=$(ls "${APPLIED}"/*-10-envoy-gateway.yaml)
+    grep -q '^      enableEnvoyPatchPolicy: false$' "${envoy}"
+    grep -q 'homelab.bluefin.dev/envoy-patch-policy: "false"' "${envoy}"
+}
+
 @test "configured inputs are validated and substituted" {
     kubeadm_node
     run_applier HOMELAB_METALLB_ADDRESSES="192.0.2.240-192.0.2.250, 198.51.100.0/28" \

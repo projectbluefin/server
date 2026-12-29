@@ -223,6 +223,11 @@ def test_generated_placeholders_stay_strings() -> None:
             continue
         for line in text.splitlines():
             if "${HOMELAB_" in line:
+                # Inside envoy-gateway-config's embedded EnvoyGateway YAML,
+                # enableEnvoyPatchPolicy is a typed bool field in the CRD
+                # and must substitute to a bare YAML boolean (#770).
+                if line.strip() == "enableEnvoyPatchPolicy: ${HOMELAB_ENVOY_PATCH_POLICY}":
+                    continue
                 assert re.search(r'"[^"]*\$\{HOMELAB_[A-Z0-9_]+\}[^"]*"', line), line
 
 
@@ -274,6 +279,33 @@ def test_metallb_is_layer2_with_a_pool_from_homelab_conf() -> None:
     pool = docs(MANIFESTS / "30-metallb" / "20-pool.yaml")
     assert [d["kind"] for d in pool] == ["IPAddressPool", "L2Advertisement"]
     assert pool[0]["spec"]["addresses"] == "${HOMELAB_METALLB_ADDRESSES}"
+
+
+def test_envoy_patch_policy_switch_is_wired_through_controller_config_and_rollout() -> None:
+    # #770: HTTP/3 QUIC listeners need prefer_gro via EnvoyPatchPolicy, which
+    # envoy-gateway-config disables by default and bluefin-homelab-apply
+    # re-applies on every boot. Both the embedded controller config and the
+    # Deployment pod-template annotation carry the placeholder so flipping
+    # HOMELAB_ENVOY_PATCH_POLICY updates the config and rolls the controller.
+    path = MANIFESTS / "40-envoy-gateway" / "10-envoy-gateway.yaml"
+    cm = next(d for d in docs(path)
+              if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config")
+    raw_cfg = cm["data"]["envoy-gateway.yaml"]
+    assert yaml.safe_load(raw_cfg)["extensionApis"] == {
+        "enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}",
+    }
+    for value, expected in (("true", True), ("false", False)):
+        rendered = yaml.safe_load(raw_cfg.replace("${HOMELAB_ENVOY_PATCH_POLICY}", value))
+        assert rendered["extensionApis"]["enableEnvoyPatchPolicy"] is expected
+    dep = next(d for d in docs(path)
+               if d["kind"] == "Deployment" and d["metadata"]["name"] == "envoy-gateway")
+    annotations = dep["spec"]["template"]["metadata"]["annotations"]
+    assert annotations["homelab.bluefin.dev/envoy-patch-policy"] == "${HOMELAB_ENVOY_PATCH_POLICY}"
+    assert 'homelab.bluefin.dev/envoy-patch-policy: "${HOMELAB_ENVOY_PATCH_POLICY}"' in path.read_text()
+    applier = APPLIER.read_text()
+    assert "ENVOY_PATCH_POLICY" in applier_inputs()
+    assert "[ENVOY_PATCH_POLICY]='^(true|false)$'" in applier
+    assert "enabled HOMELAB_ENVOY_PATCH_POLICY off" in applier
 
 
 def test_default_gateway_and_issuers() -> None:

@@ -497,6 +497,29 @@ def patch_kubestellar_full(docs: list[dict]) -> list[dict]:
 ECR_LIBRARY = "public.ecr.aws/docker/library/"
 
 
+def patch_envoy_gateway(docs: list[dict]) -> list[dict]:
+    for d in docs:
+        if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config":
+            gateway = yaml.safe_load(d["data"]["envoy-gateway.yaml"])
+            # Off by default: enabling EnvoyPatchPolicy lets operators set
+            # listener options Envoy Gateway does not expose (such as
+            # prefer_gro for HTTP/3 QUIC listeners). The placeholder sits in
+            # embedded YAML and substitutes to a bare YAML boolean.
+            gateway["extensionApis"] = {
+                "enableEnvoyPatchPolicy": "${HOMELAB_ENVOY_PATCH_POLICY}",
+            }
+            d["data"]["envoy-gateway.yaml"] = yaml.safe_dump(gateway, sort_keys=False, width=1 << 16)
+        if d["kind"] == "Deployment" and d["metadata"]["name"] == "envoy-gateway":
+            # The controller reads envoy-gateway.yaml at startup; carrying
+            # the switch on the pod template rolls it whenever the setting
+            # flips, even without reloader or across a boot race.
+            tmpl = d["spec"]["template"].setdefault("metadata", {})
+            tmpl.setdefault("annotations", {})["homelab.bluefin.dev/envoy-patch-policy"] = (
+                "${HOMELAB_ENVOY_PATCH_POLICY}"
+            )
+    return docs
+
+
 def patch_argocd(docs: list[dict]) -> list[dict]:
     for d in docs:
         pod = d.get("spec", {}).get("template", {}).get("spec", {})
@@ -507,6 +530,7 @@ def patch_argocd(docs: list[dict]) -> list[dict]:
 
 
 PATCHES = {
+    "40-envoy-gateway": patch_envoy_gateway,
     "50-argocd": patch_argocd,
     "20-local-path-provisioner": lambda docs: patch_local_path(docs),
     "10-argo-workflows": patch_argo_workflows,

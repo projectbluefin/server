@@ -4,7 +4,7 @@ description: Maintainer reference for Homelab Ignition templates, add-on sysexts
 metadata:
   type: reference
   status: stable
-  last_updated: "2026-12-24"
+  last_updated: "2026-12-26"
 ---
 # Homelab Profile Internals
 
@@ -23,7 +23,7 @@ Operator usage (templates, mDNS join, add-on UIs, CA trust) lives in [`docs/syse
 
 ## Runtime Architecture
 
-- `bluefin-homelab-apply.service` runs only when `/etc/bluefin/homelab.conf` exists and `HOMELAB_ROLE` is not `node`. It applies base manifests and enabled add-ons in order, skips unset inputs, retries failures, and never deletes resources. `HOMELAB_GATEWAY_ISSUER` (default `homelab-ca`) selects the `ClusterIssuer` for Gateway TLS (`45-cert-manager/23-gateway-cert.yaml`).
+- `bluefin-homelab-apply.service` runs only when `/etc/bluefin/homelab.conf` exists and `HOMELAB_ROLE` is not `node`. It applies base manifests and enabled add-ons in order, skips unset inputs, retries failures, and never deletes resources. `HOMELAB_GATEWAY_ISSUER` (default `homelab-ca`) selects the `ClusterIssuer` for Gateway TLS (`45-cert-manager/23-gateway-cert.yaml`). `HOMELAB_ENVOY_PATCH_POLICY=yes` (default off) enables `extensionApis.enableEnvoyPatchPolicy` in `envoy-gateway-config` (`40-envoy-gateway/10-envoy-gateway.yaml`) and rolls `deployment/envoy-gateway` via its pod-template annotation so `EnvoyPatchPolicy` (needed for HTTP/3 `prefer_gro`) survives reboots.
 - `bluefin-cluster-prepare.service` / `bluefin-cluster-serve.service` run on control planes; `bluefin-cluster-join.service` and `bluefin-cluster-hosts.timer` run on nodes.
 - All 4 sysexts are image-locked and bundled on the USB installer ESP (`bluefin/extensions/`).
 
