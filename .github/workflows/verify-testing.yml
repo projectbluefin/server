@@ -111,7 +111,7 @@ jobs:
 
   e2e:
     needs: resolve
-    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.run == 'true' }}
     # actionlint 1.7.12 does not yet accept $/.github/workflows/...
     uses: ./.github/workflows/e2e-opt-in.yml # zizmor: ignore[self-repository]
     with:
@@ -119,7 +119,7 @@ jobs:
 
   e2e-upgrade:
     needs: resolve
-    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' && needs.resolve.outputs.previous_tag != '' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.run == 'true' && needs.resolve.outputs.previous_tag != '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -174,7 +174,7 @@ jobs:
 
   e2e-upgrade-sysexts:
     needs: resolve
-    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' && needs.resolve.outputs.previous_tag != '' }}
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.run == 'true' && needs.resolve.outputs.previous_tag != '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -231,7 +231,9 @@ jobs:
 
   status:
     needs: [resolve, e2e, e2e-upgrade, e2e-upgrade-sysexts]
-    if: ${{ !cancelled() && github.event_name == 'workflow_run' && needs.resolve.outputs.run == 'true' }}
+    # A failed or timed-out resolve (its provenance check included) skips every
+    # test job, so it is reported here; a clean run=false skip is not.
+    if: ${{ !cancelled() && github.event_name == 'workflow_run' && (needs.resolve.outputs.run == 'true' || contains(fromJSON('["failure", "cancelled"]'), needs.resolve.result)) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -251,6 +253,7 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
           SHA: ${{ needs.resolve.outputs.sha }}
           PREV_TAG: ${{ needs.resolve.outputs.previous_tag }}
+          RESOLVE_RESULT: ${{ needs.resolve.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
           UPGRADE_RESULT: ${{ needs.e2e-upgrade.result }}
           UPGRADE_SYSEXTS_RESULT: ${{ needs.e2e-upgrade-sysexts.result }}
@@ -259,13 +262,13 @@ jobs:
           set -euo pipefail
           failed=false
           failed_jobs=()
-          for pair in "e2e=${E2E_RESULT}" "e2e-upgrade=${UPGRADE_RESULT}" "e2e-upgrade-sysexts=${UPGRADE_SYSEXTS_RESULT}"; do
+          for pair in "resolve=${RESOLVE_RESULT}" "e2e=${E2E_RESULT}" "e2e-upgrade=${UPGRADE_RESULT}" "e2e-upgrade-sysexts=${UPGRADE_SYSEXTS_RESULT}"; do
             name="${pair%%=*}"
             result="${pair#*=}"
             if [ "${result}" = "failure" ] || [ "${result}" = "cancelled" ]; then
               failed=true
               failed_jobs+=("${name}:${result}")
-            elif [ "${result}" = "skipped" ] && [ "${name}" != "e2e" ] && [ -n "${PREV_TAG}" ]; then
+            elif [ "${result}" = "skipped" ] && [ "${name}" != "e2e" ] && [ -n "${PREV_TAG}" ] && [ "${RESOLVE_RESULT}" = "success" ]; then
               failed=true
               failed_jobs+=("${name}:skipped")
             fi
@@ -276,7 +279,8 @@ jobs:
             compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${base}...${SHA}"
             subject="Testing verification of v${VERSION} (${compare})"
           else
-            subject="Testing verification of v${VERSION}"
+            # No version when resolve failed before it read the manifest.
+            subject="Testing verification${VERSION:+ of v${VERSION}}"
           fi
           if [ "${#failed_jobs[@]}" -gt 0 ]; then
             subject="${subject} [${failed_jobs[*]}]"
