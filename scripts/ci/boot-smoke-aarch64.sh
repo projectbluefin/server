@@ -121,7 +121,7 @@ qemu-system-aarch64 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=${aavmf_code}" \
     -drive "if=pflash,format=raw,unit=1,file=${work}/vars.fd" \
     -drive "if=virtio,format=raw,file=${work}/esp.raw" \
-    -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+    -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
     -smbios "$(cred systemd.unit-dropin.projectbluefin-countme.service "${countme_off}")" \
     -smbios "$(cred import.pull "${work}/import.pull")" \
     -smbios "$(cred dogfood.probe "${work}/smoke.probe")" \
@@ -152,6 +152,10 @@ if [ ! -f "${work}/serial.log" ] || ! grep -aq '^PROBE ok$' "${work}/serial.log"
     if [ -s "${work}/qemu.log" ]; then
         echo "--- qemu.log ---" >&2
         tail -n 40 "${work}/qemu.log" >&2
+    fi
+    if [ -s "${work}/serial.log" ]; then
+        echo "--- serial.log ---" >&2
+        tail -n 40 "${work}/serial.log" >&2
     fi
     exit 1
 fi
