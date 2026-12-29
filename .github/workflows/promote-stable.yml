@@ -241,7 +241,7 @@ jobs:
 
   promote:
     needs: [select, verify-provenance, e2e, e2e-upgrade, e2e-upgrade-sysexts]
-    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.e2e.result == 'success' && (needs.e2e-upgrade.result == 'success' || needs.e2e-upgrade.result == 'skipped') && (needs.e2e-upgrade-sysexts.result == 'success' || needs.e2e-upgrade-sysexts.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.e2e.result == 'success' && (needs.e2e-upgrade.result == 'success' || (needs.e2e-upgrade.result == 'skipped' && needs.select.outputs.previous_tag == '')) && (needs.e2e-upgrade-sysexts.result == 'success' || (needs.e2e-upgrade-sysexts.result == 'skipped' && needs.select.outputs.previous_tag == '')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: release
@@ -402,7 +402,7 @@ jobs:
 
   status:
     needs: [select, verify-provenance, e2e, e2e-upgrade, e2e-upgrade-sysexts, promote, post-release]
-    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.select.outputs.forced == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -415,10 +415,52 @@ jobs:
           sparse-checkout: .github/scripts/tracking-issue.sh
           sparse-checkout-cone-mode: false
 
+      - name: Download e2e flake markers
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-logs-*
+          path: e2e-artifacts
+
       - name: Open, update or close the tracking issue
+        if: ${{ github.event_name == 'schedule' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash .github/scripts/tracking-issue.sh "Stable promotion failing" "The Tuesday stable promotion run" "a later run"
+
+      - name: Track flaky e2e scenarios
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          flaked="$(find e2e-artifacts -name 'e2e-*.flaked.json' 2>/dev/null | sed -E 's|.*/e2e-(.*)\.flaked\.json$|\1|' | sort -u | paste -sd, - || true)"
+          if [ -n "${flaked}" ]; then
+            FAILED=true RUN_URL="${RUN_URL}" \
+              bash .github/scripts/tracking-issue.sh "Flaky e2e scenario" "Flaky e2e scenario(s) (${flaked}) passed only on retry 2" "a clean run without retries"
+          else
+            FAILED=false RUN_URL="${RUN_URL}" \
+              bash .github/scripts/tracking-issue.sh "Flaky e2e scenario" "Flaky e2e scenario(s)" "a clean run without retries"
+          fi
+
+      - name: Record forced promotion audit issue
+        if: ${{ needs.select.outputs.forced == 'true' && needs.promote.result == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.select.outputs.version }}
+          REASON: ${{ needs.select.outputs.reason }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh issue create \
+            --repo "${GH_REPO}" \
+            --title "Forced stable promotion: v${VERSION}" \
+            --body "Stable promotion of \`v${VERSION}\` was forced by @${ACTOR}."$'\n\n'"- Reason: ${REASON}"$'\n'"- Run: ${RUN_URL}"$'\n'"- Recorded in signed SLSA VSA."
