@@ -18,6 +18,11 @@
   "separateMajorMinor": false,
   "separateMultipleMajor": false,
   "separateMultipleMinor": false,
+  "dependencyDashboard": {
+    "enabled": true,
+    "pinned": true,
+    "osvVulnerabilitySummary": "unresolved"
+  },
   "kubernetes": {
     "managerFilePatterns": [
       "/^files/homelab/addons/31-kubestellar-full/20-postgres\\.yaml$/"

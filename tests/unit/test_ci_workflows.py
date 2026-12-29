@@ -334,6 +334,11 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert RENOVATE["separateMajorMinor"] is False
     assert RENOVATE["separateMultipleMajor"] is False
     assert RENOVATE["separateMultipleMinor"] is False
+    assert RENOVATE["dependencyDashboard"] == {
+        "enabled": True,
+        "pinned": True,
+        "osvVulnerabilitySummary": "unresolved",
+    }
 
     timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files"}
     timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk"}
