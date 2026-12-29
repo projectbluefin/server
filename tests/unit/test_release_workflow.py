@@ -264,3 +264,19 @@ def test_release_moves_the_testing_tag_last() -> None:
     order = step_names(RELEASE)
     assert order[-2:] == ["Update rolling testing GitHub pre-release", "Move testing OCI channel tag"]
     assert order.index("Push OCI artifact") < order.index("Update rolling testing GitHub pre-release")
+
+
+def test_trivy_sarif_upload_is_main_only_isolated_and_advisory() -> None:
+    job = JOBS["trivy-sarif-upload"]
+    assert job["needs"] == ["changes", "image-check"]
+    assert job["if"] == "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.image-check.result == 'success' }}"
+    assert job["continue-on-error"] is True
+    assert job["permissions"] == {"security-events": "write"}
+    assert "secrets." not in json.dumps(job)
+    upload = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("github/codeql-action/upload-sarif@"))
+    scorecard = yaml.safe_load((ROOT / ".github" / "workflows" / "scorecard.yml").read_text(encoding="utf-8"))
+    sc_upload = next(
+        s for j in scorecard["jobs"].values() for s in j.get("steps", [])
+        if str(s.get("uses", "")).startswith("github/codeql-action/upload-sarif@")
+    )
+    assert upload["uses"] == sc_upload["uses"]
