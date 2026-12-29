@@ -165,3 +165,35 @@ def test_cli_reads_stdin_commits_and_size_report(tmp_path: Path) -> None:
     assert "**Full Changelog**: https://github.com/projectbluefin/server/compare/v26.12.3331...v26.12.3358" in res.stdout
     assert "<details>\n<summary>Image & sysext sizes (vs 26.12.3331)</summary>" in res.stdout
     assert res.stdout.endswith("</details>\n")
+
+
+def test_render_release_notes_with_intro_and_head_ref() -> None:
+    sha = "3c0618b81588974213325876d7d23d5b7236ff0d"
+    prev = "1111111111111111111111111111111111111111"
+    commits = [{"sha": sha, "subject": "fix: tighten check"}]
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--version",
+            "26.12.5900",
+            "--sha",
+            sha,
+            "--repo",
+            "projectbluefin/server",
+            "--intro",
+            "Rolling `testing` channel build `26.12.5900` (`3c0618b`).",
+            "--prev-tag",
+            prev,
+            "--head-ref",
+            sha,
+            "--commits-json",
+            "-",
+        ],
+        input=json.dumps(commits),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert res.stdout.startswith("Rolling `testing` channel build `26.12.5900` (`3c0618b`).\n\n## Changelog\n")
+    assert f"**Full Changelog**: https://github.com/projectbluefin/server/compare/{prev}...{sha}" in res.stdout

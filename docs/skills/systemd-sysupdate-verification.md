@@ -46,8 +46,8 @@ It also exports `sysupdate-keys/import-pubring.pgp` for `release-dry-run` (not p
 
 ## Publishing (`scripts/publish-release.sh`)
 
-- **`build.yml` (`release` job on `main`)**: verifies `SHA256SUMS.gpg`, pushes ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>`, attaches Sigstore provenance + SPDX SBOM attestations, publishes an immutable GitHub Pre-release (`--prerelease --latest=false`), and only then moves `:testing` to that version (`tag-channel`).
-- **`promote-stable.yml` (Tuesdays)**: see [`ci-tooling.md`](ci-tooling.md) for the blocker rules, provenance/parity/upgrade/rollback gates, and SLSA VSA emitted before promoting the exact digest to `:stable`, `:latest`, and GitHub Latest.
+- **`build.yml` (`release` job on `main`)**: verifies `SHA256SUMS.gpg`, pushes ORAS OCI artifact `ghcr.io/<owner>/bluefin-server:<ver>`, attaches Sigstore provenance + SPDX SBOM attestations, updates the rolling `testing` GitHub Pre-release (with a per-build changelog since the previous `testing` build), and moves `:testing` to that version (`tag-channel`).
+- **`promote-stable.yml` (Tuesdays)**: see [`ci-tooling.md`](ci-tooling.md) for the blocker rules, provenance/upgrade/rollback gates, and SLSA VSA emitted before creating the versioned GitHub Release `v<ver>` and promoting the exact digest to `:stable`, `:latest`, and GitHub Latest.
 - **`release-dry-run`**: runs `verify`, pushes to a digest-pinned local `registry` service container, and renders `gh release create` on PRs that build.
 
 `bluefin-server_<ver>.size.json` is uploaded unsigned alongside the release for CI informational tracking.

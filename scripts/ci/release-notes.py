@@ -71,6 +71,7 @@ def render_changelog(
     server_url: str,
     prev_tag: str | None,
     commits: list[dict[str, Any]],
+    head_ref: str | None = None,
 ) -> str:
     """Render the ## Changelog section."""
     base_url = f"{server_url.rstrip('/')}/{repo}"
@@ -94,7 +95,8 @@ def render_changelog(
         lines.append("")
 
     if prev_tag:
-        lines.append(f"**Full Changelog**: {base_url}/compare/{prev_tag}...v{version}")
+        target = head_ref or f"v{version}"
+        lines.append(f"**Full Changelog**: {base_url}/compare/{prev_tag}...{target}")
     elif not has_entries:
         lines.append(f"* [`{sha[:7]}`]({base_url}/commit/{sha})")
 
@@ -168,18 +170,24 @@ def render_release_notes(
     repo: str,
     server_url: str = "https://github.com",
     prev_tag: str | None = None,
+    head_ref: str | None = None,
+    intro: str | None = None,
     commits: list[dict[str, Any]] | None = None,
     report: dict[str, Any] | None = None,
     report_filename: str | None = None,
 ) -> str:
     """Render complete release notes."""
-    sections = [
+    sections: list[str] = []
+    if intro:
+        sections.append(intro)
+    sections.extend([
         render_changelog(
             version=version,
             sha=sha,
             repo=repo,
             server_url=server_url,
             prev_tag=prev_tag,
+            head_ref=head_ref,
             commits=commits or [],
         ),
         render_resources(
@@ -189,7 +197,7 @@ def render_release_notes(
             server_url=server_url,
             report=report,
         ),
-    ]
+    ])
     if report is not None:
         filename = report_filename or f"bluefin-server_{version}.size.json"
         sections.append(render_size_details(report, filename))
@@ -213,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", required=True, help="GitHub repository (owner/name)")
     parser.add_argument("--server-url", default="https://github.com", help="GitHub server URL")
     parser.add_argument("--prev-tag", default=None, help="Previous release tag (e.g. v26.12.3331)")
+    parser.add_argument("--head-ref", default=None, help="Head ref for the Full Changelog compare link (default: v<version>)")
+    parser.add_argument("--intro", default=None, help="Optional intro paragraph placed above ## Changelog")
     parser.add_argument("--commits-json", default=None, help="Path to commits JSON array, or - for stdin")
     parser.add_argument("--size-report", type=Path, default=None, help="Path to bluefin-server_<ver>.size.json")
     args = parser.parse_args(argv)
@@ -231,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
             repo=args.repo,
             server_url=args.server_url,
             prev_tag=args.prev_tag or None,
+            head_ref=args.head_ref or None,
+            intro=args.intro or None,
             commits=commits,
             report=report,
             report_filename=report_filename,

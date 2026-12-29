@@ -35,7 +35,15 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      sha: ${{ steps.tag.outputs.sha }}
     steps:
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
       - name: Resolve the release
         id: tag
         env:
@@ -46,9 +54,16 @@ jobs:
           set -euo pipefail
           tag="${REQUESTED:-$(gh release view --json tagName --jq .tagName)}"
           [[ "${tag}" =~ ^v[0-9][0-9A-Za-z.]{0,16}$ ]] || { echo "::error::not a release tag: ${tag}"; exit 1; }
-          gh release view "${tag}" --json tagName > /dev/null
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          echo "Testing release ${tag}"
+          version="${tag#v}"
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server:${version}"
+          sha="$(oras manifest fetch "${ref}" | jq -r '.annotations["org.opencontainers.image.revision"] // empty')"
+          [ -n "${sha}" ] || { echo "::error::${ref} has no org.opencontainers.image.revision annotation"; exit 1; }
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "sha=${sha}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Testing release ${tag} (${sha})"
 
   e2e:
     needs: release
@@ -62,10 +77,10 @@ jobs:
         # `scripts/ci/e2e-opt-in.sh --scenarios`.
         scenario: [mdns, kubeadm, nvidia, hardware, k0s, homelab-cluster, homelab-templates, homelab-installer]
     steps:
-      - name: Checkout the release's tag
+      - name: Checkout the release's commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.tag }}
+          ref: ${{ needs.release.outputs.sha }}
           persist-credentials: false
 
       # The release set (~3 GB) and the guests' disks go on /mnt.
@@ -76,15 +91,19 @@ jobs:
           mkdir dist
           sudo mount --bind /mnt/dist dist
 
+      - name: Set up oras
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+
       - name: Download and verify the release set
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.release.outputs.tag }}
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
           set -euo pipefail
-          gh release download "${TAG}" --dir dist/release
-          bash scripts/publish-release.sh verify dist/release "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg
+          oras pull -o dist/release "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server:${VERSION}"
+          bash scripts/publish-release.sh verify dist/release "${VERSION}" files/os/sysupdate-keys/import-pubring.gpg
 
       - name: Install QEMU and OVMF
         run: bash scripts/ci/install-qemu-ovmf.sh
