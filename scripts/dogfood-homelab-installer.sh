@@ -267,9 +267,27 @@ install() {
         echo "==> ${role}: retrying key enrollment with fresh firmware state"
     done
     grep -aq 'successfully enrolled' "${state}/${role}-1-enroll.ttyS0.log" || fail "${role}: key enrollment"
-    MEM=4096 vm "${role}-2-install" "${role}" "${stick_args[@]}" \
-        -drive "if=none,id=target,format=raw,file=${target}" -device "virtio-blk-pci,drive=target,serial=${target_serial}" \
-        -nic none "${install_creds[@]}" "$@"
+    # The same OVMF stall can hit the install boot: the guest sits at the
+    # systemd-boot menu and never starts the kernel, which would burn the whole
+    # install timeout. No kernel line on the firmware console within 240 s
+    # means a stall: restart the boot (the target disk is still untouched).
+    for attempt in 1 2 3; do
+        MEM=4096 vm "${role}-2-install" "${role}" "${stick_args[@]}" \
+            -drive "if=none,id=target,format=raw,file=${target}" -device "virtio-blk-pci,drive=target,serial=${target_serial}" \
+            -nic none "${install_creds[@]}" "$@"
+        boot_deadline=$(( $(date +%s) + 240 ))
+        while kill -0 "${VM_PID}" 2>/dev/null && [ "$(date +%s)" -lt "${boot_deadline}" ]; do
+            grep -aqE '^\[ *[0-9]+\.[0-9]+\]' "${state}/${role}-2-install.ttyS0" 2>/dev/null && break
+            sleep 2
+        done
+        if ! kill -0 "${VM_PID}" 2>/dev/null || grep -aqE '^\[ *[0-9]+\.[0-9]+\]' "${state}/${role}-2-install.ttyS0" 2>/dev/null; then
+            break
+        fi
+        [ "${attempt}" -lt 3 ] || fail "${role}: the installer never started its kernel"
+        echo "==> ${role}: installer boot stalled at the menu, retrying"
+        kill "${VM_PID}" 2>/dev/null || true
+        wait "${VM_PID}" 2>/dev/null || true
+    done
     finish "${role}-2-install" "${VM_PID}" 'PROBE sysinstall=([^s]|s[^u])|PROBE esp-creds=' 1200 || fail "${role}: install timed out"
     grep -aq 'PROBE sysinstall=success' "${state}/${role}-2-install.ttyS1.log" \
         || fail "${role}: systemd-sysinstall did not succeed"
