@@ -272,6 +272,7 @@ def test_every_dogfood_qemu_harness_disables_the_reporter():
         "dogfood-diskless.sh",
         "dogfood-installer.sh",
         "dogfood-homelab-installer.sh",
+        "ci/boot-smoke-aarch64.sh",
     ):
         script = (REPO_ROOT / "scripts" / name).read_text(encoding="utf-8")
         assert 'countme_off="$(dogfood_countme_off ' in script, name
