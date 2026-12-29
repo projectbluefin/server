@@ -75,7 +75,7 @@ jobs:
       matrix:
         # tests/unit/test_ci_e2e_opt_in.py fails if this drifts from
         # `scripts/ci/e2e-opt-in.sh --scenarios`.
-        scenario: [mdns, kubeadm, nvidia, hardware, k0s, homelab-cluster, homelab-templates, homelab-installer]
+        scenario: [mdns, kubeadm, nvidia, hardware, k0s, homelab-cluster, homelab-templates, homelab-installer, resilience]
     steps:
       - name: Checkout the release's commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
