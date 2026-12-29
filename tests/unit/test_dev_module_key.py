@@ -181,13 +181,19 @@ def test_kernel_seeders_are_release_only_and_have_no_signing_keys() -> None:
     assert jobs["sdk-cache"]["if"] == "github.ref == 'refs/heads/main'"
     assert jobs["sdk-cache"]["strategy"] == {
         "fail-fast": False,
-        "matrix": {"arch": ["x86_64", "aarch64"]},
+        "matrix": {
+            "arch": "${{ fromJSON(github.event_name == 'push' && '[\"x86_64\"]' || '[\"x86_64\", \"aarch64\"]') }}"
+        },
     }
     assert jobs["kernel-cache"]["if"] == "${{ !cancelled() && github.ref == 'refs/heads/main' }}"
     assert jobs["kernel-cache"]["needs"] == "sdk-cache"
     assert jobs["kernel-cache"]["strategy"] == {
         "fail-fast": False,
-        "matrix": {"arch": ["x86_64", "aarch64"], "variant": ["release", "dev"], "kernel": ["lts", "mainline"]},
+        "matrix": {
+            "arch": "${{ fromJSON(github.event_name == 'push' && '[\"x86_64\"]' || '[\"x86_64\", \"aarch64\"]') }}",
+            "variant": ["release", "dev"],
+            "kernel": ["lts", "mainline"],
+        },
     }
     for job, args in (
         ("sdk-cache", "shared"),

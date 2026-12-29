@@ -1280,3 +1280,42 @@ def test_release_channel_refuses_downgrade(tmp_path: Path) -> None:
     assert res.returncode == 0, res.stderr
     assert out.read_text() == "moved=false\n"
     assert not any("upload" in c or "delete-asset" in c for c in log.read_text().splitlines())
+
+
+X86_ONLY_SYSEXTS = ("amd-gpu", "intel-gpu")
+
+
+def test_aarch64_release_set_verifies_without_x86_only_sysexts(tmp_path: Path, signers) -> None:
+    out = tmp_path / "diskless"
+    out.mkdir()
+    x86_only = {f"{name}_{VERSION}.raw.zst" for name in X86_ONLY_SYSEXTS}
+    names = [n for n in release_files(VERSION) if n not in x86_only]
+    for name in names:
+        (out / name).write_text(f"content of {name}\n")
+    (out / f"bluefin-server_{VERSION}.spdx.json").write_text(json.dumps(SPDX))
+    write_sums(out, names)
+    signers[0].sign(out / "SHA256SUMS")
+
+    ok = run("verify", str(out), VERSION, str(signers[0].keyring), "--arch", "aarch64", tmp=tmp_path)
+    assert ok.returncode == 0, ok.stderr
+
+    # Default (x86_64) rejects an aarch64 set missing the x86_64-only sysexts.
+    as_x86 = verify(out, signers[0].keyring)
+    assert as_x86.returncode != 0
+    assert "needs exactly one file matching" in as_x86.stderr
+
+    # Missing a required aarch64 file fails.
+    (out / f"zfs_{VERSION}.raw.zst").unlink()
+    missing = run("verify", str(out), VERSION, str(signers[0].keyring), "--arch", "aarch64", tmp=tmp_path)
+    assert missing.returncode != 0
+
+
+def test_aarch64_verify_rejects_x86_only_sysext_and_bad_arch(release: Path, signers) -> None:
+    # Full x86_64 set carries the 2 x86_64-only sysexts, so --arch aarch64 rejects it.
+    res = run("verify", str(release), VERSION, str(signers[0].keyring), "--arch", "aarch64", tmp=release.parent)
+    assert res.returncode != 0
+    assert "is not a file of release" in res.stderr
+
+    bad_arch = run("verify", str(release), VERSION, str(signers[0].keyring), "--arch", "riscv64", tmp=release.parent)
+    assert bad_arch.returncode != 0
+    assert "unknown arch: riscv64" in bad_arch.stderr
