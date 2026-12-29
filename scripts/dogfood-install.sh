@@ -175,7 +175,7 @@ echo "==> 2/4 boot the installed disk"
 DOGFOOD_BOOT=disk run "${dir}" "${state}/disk.probe" | tee "${state}/2-disk.log"
 grep -q 'PROBE root=xfs' "${state}/2-disk.log"
 grep -q 'PROBE timers-enabled=enabled enabled' "${state}/2-disk.log"
-grep -q 'PROBE update-timers=active active inactive' "${state}/2-disk.log"
+grep -q 'PROBE update-timers=active active' "${state}/2-disk.log"
 grep -Eq 'PROBE identity=ok hostname=bluefin-[0-9a-f]{8} static=bluefin-[0-9a-f]{8} ' "${state}/2-disk.log"
 grep -q 'PROBE renamed=dogfood-renamed' "${state}/2-disk.log"
 

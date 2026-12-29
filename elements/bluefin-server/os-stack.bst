@@ -19,11 +19,8 @@ depends:
   # A/B System Update Configurations
   - bluefin-server/os-sysupdate.bst
 
-  # Prune sysupdate features the release no longer ships, before an update
-  - bluefin-server/os-sysupdate-feature-migrate.bst
-
-  # Runtime helpers (bluefinctl): update status, reboot interlocks, boot
-  # deadline, diskless update check, sysext fetch, first-boot naming
+  # Private runtime helpers (bluefin-host): boot deadline, reboot interlocks,
+  # sysext fetch, first-boot naming
   - bluefin-server/os-host.bst
 
   # k0s component system update configuration

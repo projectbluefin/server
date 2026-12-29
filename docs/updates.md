@@ -6,7 +6,7 @@ Bluefin Server uses `systemd-sysupdate` (`updatectl`) for atomic A/B OS updates 
 
 | Channel | Tag / OCI Ref | Cadence | Purpose |
 |---|---|---|---|
-| **testing** | GitHub Pre-release `v<ver>`, `ghcr.io/projectbluefin/bluefin-server:testing` | Every merge to `main` | Continuous integration builds. |
+| **testing** | Rolling GitHub Pre-release `testing` (and immutable `v<ver>`), `ghcr.io/projectbluefin/bluefin-server:testing` | Every merge to `main` | Continuous integration builds. |
 | **stable** | GitHub Latest `v<ver>`, `ghcr.io/projectbluefin/bluefin-server:stable`, `:latest` | Promoted weekly on Tuesdays | Releases aged ≥ 48h that pass provenance and E2E checks. |
 
 ## Check and Apply Updates
@@ -37,7 +37,7 @@ sudo systemd-sysupdate --component=nvidia-container-toolkit update
 
 ### Try a Testing Release
 
-See [Opt into the testing branch](troubleshooting.md#opt-into-the-testing-branch) for instructions covering installed nodes (`sudo bluefinctl channel testing` or `sudo bluefinctl update-testing`), diskless/network-boot nodes, fresh USB installs, and returning to `stable`.
+See [Opt into the testing branch](troubleshooting.md#opt-into-the-testing-branch) for instructions covering installed nodes (via `tmpfiles.d` linking `/run/sysupdate.d` to `/usr/lib/sysupdate-testing.d`), diskless/network-boot nodes, fresh USB installs, and returning to `stable`.
 
 ## Kernel Selection (LTS Default vs. Mainline)
 
@@ -56,18 +56,13 @@ Check update timers and health status:
 
 ```bash
 systemctl is-active systemd-sysupdate.timer systemd-sysupdate-reboot.timer bluefin-boot-deadline.timer
-sudo bluefinctl update-status
+updatectl list
 ```
-
-### Diskless Update Check
-
-Diskless nodes do not run `systemd-sysupdate` timers. Instead, `bluefin-diskless-update-check` checks the boot server for a newer signed release and creates `/run/reboot-required` when an update is available (unless pinned to a versioned image).
 
 ## Reboot Holds and Coordination
 
 - **Local hold**: Create `/run/reboot-lock` (until reboot) or `/etc/reboot-lock` (persistent) to pause automatic update reboots. Remove the file to resume.
-- **Kubernetes nodes**: `bluefinctl kube-interlock` suppresses `systemd-sysupdate-reboot.service` and sets `/run/reboot-required` so `kured` drains and reboots the node safely.
-- **Non-Kubernetes clusters (FleetLock)**: Configure `bluefinctl reboot-lock` to acquire a FleetLock lease before rebooting and release it via `bluefin-reboot-lock-release.service` after a healthy boot.
+- **Kubernetes nodes**: `/usr/libexec/bluefin-host kube-interlock` suppresses `systemd-sysupdate-reboot.service` and sets `/run/reboot-required` so `kured` drains and reboots the node safely.
 
 ## Verify a Release
 

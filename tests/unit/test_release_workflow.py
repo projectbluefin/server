@@ -41,8 +41,8 @@ def publish_commands(job: dict) -> list[str]:
 
 
 def test_both_jobs_publish_through_the_script_only() -> None:
-    assert publish_commands(RELEASE) == ["verify", "taggable", "oci", "release", "tag-channel"]
-    assert publish_commands(DRY_RUN) == ["verify", "oci", "release", "tag-channel"]
+    assert publish_commands(RELEASE) == ["verify", "taggable", "oci", "release", "release-channel", "tag-channel"]
+    assert publish_commands(DRY_RUN) == ["verify", "oci", "release", "release-channel", "tag-channel"]
     for job in (RELEASE, DRY_RUN):
         runs = "\n".join(s.get("run", "") for s in job["steps"])
         assert "oras push" not in runs
@@ -285,5 +285,5 @@ def test_release_moves_the_testing_tag_last() -> None:
     # OCI channel tag moves only after the GitHub Release (and its git tag)
     # exists so consumers never race a missing v<version> tag.
     order = step_names(RELEASE)
-    assert order[-2:] == ["Create GitHub Release", "Move testing OCI channel tag"]
+    assert order[-3:] == ["Create GitHub Release", "Update rolling testing GitHub pre-release", "Move testing OCI channel tag"]
     assert order.index("Push OCI artifact") < order.index("Create GitHub Release")

@@ -16,7 +16,7 @@ Operator procedures live in [`docs/boot-and-install.md`](../boot-and-install.md)
 ## When to Use
 
 - Editing `elements/oci/bluefin-server-{image,usr,boot}.bst` or `files/os/repart.d/`.
-- Changing `files/os/sysupdate.d/`, `bluefinctl` update helpers, or initrd units.
+- Changing `files/os/sysupdate.d/`, `bluefin-host` update helpers, or initrd units.
 - Working on the `shim` option or Ignition initrd staging.
 
 ## Release Set (`oci/bluefin-server-image.bst`)
@@ -34,7 +34,7 @@ One build produces the release set for a single `image-version` (`include/image.
 ## `/usr` and Boot Chain
 
 - `oci/bluefin-server-usr.bst` creates an erofs `/usr` partition (`bluefin_usr_<ver>`) + dm-verity hash partition (`bluefin_usr_verity_<ver>`), writing the root hash to `bluefin-server_<ver>.usrhash`.
-- `/etc` defaults live in `/usr/share/factory/etc`. `systemd-tmpfiles` copies them only when missing, so vendor settings ship in `/usr` instead: read from `/usr/lib` (sysctl, journald) or, for sshd, kept as a regular `/etc` file that `bluefin-migrate-etc-vendor` refreshes from `/usr/lib/bluefin` every boot while it is a shipped version. Never link it into `/usr`: a fallback to the previous UKI would leave the link dangling and sshd would not start.
+- `/etc` defaults live in `/usr/share/factory/etc`. `systemd-tmpfiles` copies them only when missing, so sysctl and journald drop-ins ship in `/usr/lib`, while the `sshd_config.d` drop-in installs directly into the factory `/etc/ssh/sshd_config.d/`.
 - `oci/bluefin-server-boot.bst` builds DB-signed UKIs from `bluefin-server/kernel-modules.bst` (Linux 7.3 LTS default) and `bluefin-server/kernel-modules-mainline.bst` (opt-in FSDK current stable kernel) with the systemd-native initrd (`bluefin-server/initrd/initrd-stack.bst`, no dracut). All pin the same `usrhash=` and `lockdown=integrity`. The USB installer, netboot ESP, and out-of-tree kernel-module sysexts (`zfs`, `nvidia-open-620`, `nvidia-open-595`) target LTS only.
 - `os-sd-boot-signed.bst` signs `systemd-boot` with the same DB key.
 

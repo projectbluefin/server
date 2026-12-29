@@ -32,11 +32,18 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/diskless"
+	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/bootorigin"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/sys"
 	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatepending"
-	"github.com/projectbluefin/server/files/homelab/cluster/internal/host/updatetesting"
 )
+
+func bootOrigin(h *sys.Host) (string, bool) {
+	if helper := h.Getenv("BLUEFIN_BOOT_ORIGIN"); helper != "" {
+		out, code := h.Output(false, helper)
+		return out, code == 0
+	}
+	return bootorigin.Find(h)
+}
 
 const prog = "bluefin-sysext-fetch"
 
@@ -315,7 +322,7 @@ func Main(h *sys.Host, _ []string) int {
 	if len(need) > 0 {
 		if sys.Exists(rootdisk) {
 			// 2. A diskless node: the boot server's copy of this release.
-			origin, ok := diskless.Origin(h)
+			origin, ok := bootOrigin(h)
 			if !ok {
 				return die("diskless, but no boot origin to fetch " + list(need, func(t transfer) string { return t.source }) + "from")
 			}
@@ -325,9 +332,9 @@ func Main(h *sys.Host, _ []string) int {
 			}
 			mode = "origin"
 		} else {
-			// 3. An installed node: the release, following the configured channel.
+			// 3. An installed node: the release, through plain systemd-sysupdate.
 			log("fetching through systemd-sysupdate (features: " + features + ")")
-			if rc := updatetesting.Sysupdate(h, nil); rc != 0 {
+			if rc := h.Exec("systemd-sysupdate", "update"); rc != 0 {
 				return rc
 			}
 			mode = "release"

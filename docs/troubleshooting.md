@@ -58,46 +58,29 @@ Use `testing` to validate fixes before the weekly Tuesday `stable` promotion. `t
 
 ### Installed nodes (disk install)
 
-Track `testing` persistently (writes `/etc/bluefin/channel`, or provision that file containing `testing` via Ignition):
+Bluefin Server ships `/usr/lib/sysupdate-testing.d/` alongside `/usr/lib/sysupdate.d/`, pointing at the rolling `testing` GitHub pre-release (`https://github.com/projectbluefin/server/releases/download/testing/`). Opt in with a standard `tmpfiles.d` drop-in (or Ignition file):
 
 ```bash
-# Switch to the testing channel (systemd-sysupdate.timer follows ghcr.io/projectbluefin/bluefin-server:testing)
-sudo bluefinctl channel testing
+# Switch to the testing channel
+sudo mkdir -p /etc/tmpfiles.d
+echo 'L /run/sysupdate.d - - - - /usr/lib/sysupdate-testing.d' | sudo tee /etc/tmpfiles.d/bluefin-testing.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/bluefin-testing.conf
 
-# Check the configured channel
-bluefinctl channel
+# Check and apply updates natively with updatectl / systemd-sysupdate
+sudo updatectl check
+sudo updatectl update host
 
 # Switch back to stable
-sudo bluefinctl channel stable
+sudo rm -f /etc/tmpfiles.d/bluefin-testing.conf /run/sysupdate.d
 ```
 
-Or pull a single `testing` pre-release without changing `/etc/bluefin/channel`:
-
-```bash
-# Check enabled optional features (enable any needed extensions first so they update in lock-step)
-updatectl features
-
-# Pull the newest testing pre-release into the inactive A/B slot
-sudo bluefinctl update-testing
-
-# Or pull a specific pre-release tag
-sudo bluefinctl update-testing v<ver>
-
-# Reboot into the staged testing slot
-sudo reboot
-```
-
-- Both commands resolve the newest `testing` version from `ghcr.io/projectbluefin/bluefin-server:testing` (avoiding GitHub API rate limits), download from GitHub Releases, verify against `/usr/lib/systemd/import-pubring.pgp`, and install with boot counting (`TriesLeft=3`).
-- Enabled optional features (sysexts and `kernel-mainline`) update in lock-step; enable any needed extensions before updating.
-- On the timer, `bluefinctl sysupdate` updates only the host OS and image-locked features. Manual `bluefinctl update-testing` also updates independent components (`k0s` when `/var/lib/k0s/k0s.raw` exists and `nvidia-container-toolkit` when `/var/lib/nvidia-container-toolkit/nvidia-container-toolkit.raw` exists); on k0s clusters, update controllers before workers.
-- `updatectl check` and `updatectl update host` always use `stable`. To check `testing` immediately, run `sudo systemctl start systemd-sysupdate.service`.
-- Without `bluefinctl channel testing`, nothing persists under `/etc`, so the node automatically returns to `stable` once a newer weekly `stable` release ships. To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
+- Because `/run/sysupdate.d` outranks `/usr/lib/sysupdate.d` and sits below `/etc/sysupdate.d`, enabled optional features (`/etc/sysupdate.d/<feature>.feature.d/`) continue to work in lock-step.
+- **Upgrading from an older `testing` setup:** If a node previously used `/etc/bluefin/channel`, add `/etc/tmpfiles.d/bluefin-testing.conf` above after updating; rolling back to a pre-cutover image requires removing `/etc/tmpfiles.d/bluefin-testing.conf` first.
+- To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
 
 ### Diskless / network-boot nodes
 
-Diskless nodes have no A/B slots and cannot run `bluefinctl update-testing`.
-
-Point Booty (or your HTTP/PXE boot server) at `ghcr.io/projectbluefin/bluefin-server:testing` (or a specific pre-release tag `v<ver>` from GitHub Releases) and reboot. To return to `stable`, point the boot server back to `ghcr.io/projectbluefin/bluefin-server:stable` (or `:latest`) and reboot. See [Network Boot](network-boot.md).
+Diskless nodes have no A/B slots. Point Booty (or your HTTP/PXE boot server) at `ghcr.io/projectbluefin/bluefin-server:testing` (or a specific pre-release tag `v<ver>` from GitHub Releases) and reboot. To return to `stable`, point the boot server back to `ghcr.io/projectbluefin/bluefin-server:stable` (or `:latest`) and reboot. See [Network Boot](network-boot.md).
 
 ### Fresh USB installs
 
@@ -107,7 +90,7 @@ Download `bluefin-server-installer_<ver>.raw` (or `bluefin-server-netboot_<ver>.
 
 ```bash
 grep ^IMAGE_VERSION= /etc/os-release
-sudo bluefinctl update-status
+updatectl list
 sudo bootctl list
 ```
 

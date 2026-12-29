@@ -855,6 +855,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease
 
+      - name: Update rolling testing GitHub pre-release
+        if: steps.taggable.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/publish-release.sh release-channel dist/diskless "${VERSION}" testing
+
       - name: Move testing OCI channel tag
         if: steps.taggable.outputs.publish == 'true'
         env:
@@ -933,6 +940,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/publish-release.sh release dist/diskless "${VERSION}" --prerelease --dry-run
+
+      - name: Render the rolling testing GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/publish-release.sh release-channel dist/diskless "${VERSION}" testing --dry-run
 
       - name: Move testing OCI channel tag on the local registry
         run: bash scripts/publish-release.sh tag-channel "${VERSION}" localhost:5000/bluefin-server testing --plain-http

@@ -43,9 +43,9 @@ def test_the_os_stack_includes(dependency: str) -> None:
     assert dependency in element("os-stack.bst")["depends"]
 
 
-def test_helpers_are_links_to_the_cluster_modules_bluefinctl() -> None:
+def test_helpers_are_links_to_the_cluster_modules_bluefin_host() -> None:
     assert element("os-host.bst")["sources"] == [{"kind": "local", "path": "files/homelab/cluster"}]
-    assert 'ln -s ../bin/bluefinctl "%{install-root}/usr/libexec/bluefin-${helper}"' in host_install()
+    assert 'ln -s bluefin-host "%{install-root}/usr/libexec/bluefin-${helper}"' in host_install()
 
 
 # HOST_HELPERS: the names conftest's host_bin links for the tests that run them.
@@ -106,33 +106,10 @@ def test_unused_fsdk_daemons_are_disabled_by_preset(unit: str) -> None:
     assert not enable_lines(PRESETS, unit)
 
 
-def test_nodes_that_updated_apply_the_unused_preset_once() -> None:
-    # Presets apply on first boot only; the migration presets exactly the
-    # preset's units, so an Ignition preset that enables one still wins.
-    unit = (ROOT / "files" / "os" / "systemd" / "system" / "bluefin-disable-unused-migrate.service").read_text(encoding="utf-8")
-    assert "ExecStart=/usr/libexec/bluefin-disable-unused-migrate" in unit
-    assert "ConditionPathExists=!/var/lib/bluefin/disable-unused-migrate.stamp" in unit
-    usr = (ROOT / "elements" / "oci" / "bluefin-server-usr.bst").read_text(encoding="utf-8")
-    assert "multi-user.target.wants/bluefin-disable-unused-migrate.service" in usr
-    go = (ROOT / "files" / "homelab" / "cluster" / "internal" / "host" / "unused" / "unused.go").read_text(encoding="utf-8")
-    listed = go.split("var Units = []string{", 1)[1].split("}", 1)[0]
-    assert sorted(u.strip().strip('",') for u in listed.split() if u.strip()) == sorted(UNUSED_UNITS)
-
-
-def test_a_failed_unused_preset_migration_does_not_fail_the_boot() -> None:
-    # The migration exits 1 to try again next boot. A failed unit would keep
-    # systemd-boot-check-no-failures.service from marking the boot good, and
-    # repeated bad boots roll back a healthy update.
-    unit = ROOT / "files" / "os" / "systemd" / "system" / "bluefin-disable-unused-migrate.service"
-    assert SystemdFile(unit).value("Service", "SuccessExitStatus") == "1"
-
-
 # Oneshots multi-user.target wants that must run again when started again.
 RERUN_ON_PURPOSE = {
     # bluefin-sysext-fetch starts it again after a retry merged more sysexts.
     "bluefin-sysext-activate.service",
-    # systemd-sysupdate.service's OnSuccess=/OnFailure= refresh the banners.
-    "bluefin-update-status.service",
     # Triggered by path activation per user session.
     "bluefin-homebrew-seed.service",
 }
