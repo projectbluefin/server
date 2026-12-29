@@ -858,26 +858,33 @@ def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
     bin_dir.mkdir()
     out = tmp_path / "output"
     gh = bin_dir / "gh"
-    # v26.12.100 is 72h old (eligible), v26.12.101 is 6h old (still soaking).
-    releases = json.dumps([
-        {"tagName": "v26.12.101", "isPrerelease": True, "publishedAt": "2026-12-23T15:00:00Z"},
-        {"tagName": "v26.12.100", "isPrerelease": True, "publishedAt": "2026-12-20T21:00:00Z"},
-        {"tagName": "v26.12.90", "isPrerelease": False, "publishedAt": "2026-12-15T09:00:00Z"},
-    ])
     gh.write_text(
         "#!/usr/bin/env bash\n"
         'case "$1 $2" in\n'
         '  "issue list") echo "${FAKE_ISSUES}" ;;\n'
         '  "release list")\n'
-        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "${FAKE_RELEASES}"; fi ;;\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; fi ;;\n'
         'esac\n'
     )
     gh.chmod(0o755)
+    oras = bin_dir / "oras"
+    # 26.12.100 is 72h old (eligible), 26.12.101 is 6h old (still soaking).
+    oras.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "repo tags") printf "26.12.101\\n26.12.100\\n26.12.90\\ntesting\\nstable\\n" ;;\n'
+        '  "manifest fetch")\n'
+        '    case "$3" in\n'
+        '      *:26.12.101) echo \'{"annotations":{"org.opencontainers.image.version":"26.12.101","org.opencontainers.image.created":"2026-12-23T15:00:00Z","org.opencontainers.image.revision":"1111111111111111111111111111111111111111"}}\' ;;\n'
+        '      *:26.12.100) echo \'{"annotations":{"org.opencontainers.image.version":"26.12.100","org.opencontainers.image.created":"2026-12-20T21:00:00Z","org.opencontainers.image.revision":"2222222222222222222222222222222222222222"}}\' ;;\n'
+        '    esac ;;\n'
+        'esac\n'
+    )
+    oras.chmod(0o755)
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "GH_REPO": "projectbluefin/server",
-        "FAKE_RELEASES": releases,
         "FAKE_ISSUES": "[]",
         # 2026-12-23T21:00:00Z
         "NOW_EPOCH": "1798059600",
@@ -891,6 +898,7 @@ def test_promote_candidate_soak_avoids_starvation(tmp_path: Path) -> None:
     text = out.read_text()
     assert "promote=true\n" in text
     assert "version=26.12.100\n" in text
+    assert "sha=2222222222222222222222222222222222222222\n" in text
     assert "previous_tag=v26.12.90\n" in text
 
     # Open promotion-hold issue blocks promotion.
@@ -909,10 +917,6 @@ def test_promote_candidate_nightly_hold_requires_workflow_author(tmp_path: Path)
     bin_dir.mkdir()
     calls = tmp_path / "gh.calls"
     out = tmp_path / "output"
-    releases = json.dumps([
-        {"tagName": "v26.12.100", "isPrerelease": True, "publishedAt": "2026-12-20T21:00:00Z"},
-        {"tagName": "v26.12.90", "isPrerelease": False, "publishedAt": "2026-12-15T09:00:00Z"},
-    ])
     gh = bin_dir / "gh"
     gh.write_text(
         "#!/usr/bin/env bash\n"
@@ -920,16 +924,24 @@ def test_promote_candidate_nightly_hold_requires_workflow_author(tmp_path: Path)
         'case "$1 $2" in\n'
         '  "issue list") echo "${FAKE_ISSUES}" ;;\n'
         '  "release list")\n'
-        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; else echo "${FAKE_RELEASES}"; fi ;;\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; fi ;;\n'
         'esac\n'
     )
     gh.chmod(0o755)
+    oras = bin_dir / "oras"
+    oras.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "repo tags") printf "26.12.100\\n26.12.90\\n" ;;\n'
+        '  "manifest fetch") echo \'{"annotations":{"org.opencontainers.image.version":"26.12.100","org.opencontainers.image.created":"2026-12-20T21:00:00Z","org.opencontainers.image.revision":"2222222222222222222222222222222222222222"}}\' ;;\n'
+        'esac\n'
+    )
+    oras.chmod(0o755)
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "CALLS": str(calls),
         "GH_REPO": "projectbluefin/server",
-        "FAKE_RELEASES": releases,
         "NOW_EPOCH": "1798059600",
         "GITHUB_OUTPUT": str(out),
     }
@@ -1045,13 +1057,15 @@ def test_promote_stable_never_moves_a_channel_backwards(
 
 
 @pytest.mark.parametrize("state", ["draft", "none"])
-def test_promote_stable_refuses_a_version_that_is_not_published(tmp_path: Path, fake_gh: Path, state: str) -> None:
+def test_promote_stable_creates_release_from_oci_when_missing(tmp_path: Path, fake_gh: Path, state: str) -> None:
     if state == "draft":
         releases = {f"v{VERSION}": {"draft": True, "assets": {}}}
         (tmp_path / "gh-state.json").write_text(json.dumps({"releases": releases, "uploads": 0}))
+    # Verify promote-stable fails cleanly without an org.opencontainers.image.revision annotation
+    # when the GitHub Release does not exist yet.
     result, tags = promote_stable(tmp_path, {"stable": "26.09.6", "latest": "26.09.6"})
     assert result.returncode != 0
-    assert f"v{VERSION} is {state}, not a published release" in result.stderr
+    assert "has no org.opencontainers.image.revision annotation" in result.stderr
     assert (tags["stable"], tags["latest"]) == ("sha256:stable", "sha256:latest")
     assert release_calls(fake_gh, "edit") == []
 
@@ -1075,8 +1089,7 @@ def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -
         'echo "gh $*" >> "$CALLS"\n'
         'case "$1 $2" in\n'
         '  "release list")\n'
-        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90";\n'
-        '    else echo \'[{"tagName":"v26.12.100","isPrerelease":true,"publishedAt":"2026-01-01T00:00:00Z"}]\'; fi ;;\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; fi ;;\n'
         '  "issue list")\n'
         '    if [[ "$*" == *"--label promotion-hold"* ]]; then\n'
         '      if [ "${GH_SCENARIO:-hold}" = hold ]; then\n'
@@ -1140,8 +1153,7 @@ def test_promote_candidate_blocks_on_reproducibility_issue(tmp_path: Path) -> No
         "#!/usr/bin/env bash\n"
         'case "$1 $2" in\n'
         '  "release list")\n'
-        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90";\n'
-        '    else echo \'[{"tagName":"v26.12.100","isPrerelease":true,"publishedAt":"2026-01-01T00:00:00Z"}]\'; fi ;;\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; fi ;;\n'
         '  "issue list")\n'
         '    if [[ "$*" == *"--author github-actions[bot]"* ]]; then\n'
         '      echo \'[{"title":"Reproducibility check failing","labels":[],"author":{"login":"app/github-actions"}}]\'\n'
@@ -1319,3 +1331,171 @@ def test_aarch64_verify_rejects_x86_only_sysext_and_bad_arch(release: Path, sign
     bad_arch = run("verify", str(release), VERSION, str(signers[0].keyring), "--arch", "riscv64", tmp=release.parent)
     assert bad_arch.returncode != 0
     assert "unknown arch: riscv64" in bad_arch.stderr
+
+
+def test_promote_stable_creates_missing_release_from_oci_happy_path(
+    tmp_path: Path, release: Path, signers, fake_gh: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "output"
+    digest = "sha256:" + "a" * 64
+    sha = "b" * 40
+    oras_calls = tmp_path / "oras.calls"
+    (bin_dir / "oras").write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$*" >> "{oras_calls}"\n'
+        'case "$1 $2" in\n'
+        f'  "resolve "*) echo "{digest}" ;;\n'
+        '  "manifest fetch")\n'
+        '    if [[ "$*" == *"@sha256:"* ]]; then\n'
+        f'      echo \'{{"annotations":{{"org.opencontainers.image.version":"{VERSION}","org.opencontainers.image.revision":"{sha}"}}}}\'\n'
+        '    else\n'
+        '      echo \'{"annotations":{"org.opencontainers.image.version":"26.09.6"}}\'\n'
+        '    fi ;;\n'
+        '  "pull "*)\n'
+        '    while [ $# -gt 0 ]; do\n'
+        '      if [ "$1" = "-o" ]; then outdir="$2"; shift 2; else shift; fi\n'
+        '    done\n'
+        f'    cp -a "{release}/." "${{outdir}}/" ;;\n'
+        '  "tag "*) exit 0 ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "oras").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_REPO": "projectbluefin/server",
+        "GH_TAGS": "v26.09.6",
+        "GITHUB_OUTPUT": str(out),
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        [
+            "bash",
+            str(SCRIPT),
+            "promote-stable",
+            VERSION,
+            "ghcr.io/projectbluefin/bluefin-server",
+            "--keyring",
+            str(signers[0].keyring),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    output_text = out.read_text()
+    assert f"digest={digest}\n" in output_text
+    assert "latest=--latest\n" in output_text
+    assert "subjects=" not in output_text
+    assert any(f"v{VERSION}" in c for c in release_calls(fake_gh, "create"))
+    assert any("--draft=false" in c and "--latest" in c for c in release_calls(fake_gh, "edit"))
+    tags_log = oras_calls.read_text()
+    assert f"tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in tags_log
+    assert f"tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in tags_log
+
+
+def test_release_channel_renders_per_build_changelog_with_marker(tmp_path: Path) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    (rel / "bluefin-server_26.12.200.raw").write_bytes(b"img")
+    (rel / "SHA256SUMS").write_text("0" * 64 + "  bluefin-server_26.12.200.raw\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+
+    prev_sha = "1" * 40
+    new_sha = "2" * 40
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1 $2" in\n'
+        '  "release list") echo "published" ;;\n'
+        '  "release view")\n'
+        '    if [[ "$*" == *"--json body"* ]]; then\n'
+        f'      printf "prev\\n<!-- channel-sha:{prev_sha} -->\\n"\n'
+        '    else\n'
+        '      printf "bluefin-server_26.12.100.raw\\nSHA256SUMS\\nSHA256SUMS.gpg\\n"\n'
+        '    fi ;;\n'
+        '  "api "*) printf \'[{"sha":"%s","commit":{"message":"fix: demo change"}}]\\n\' '
+        f'"{new_sha}" ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "GITHUB_SHA": new_sha,
+        "GITHUB_OUTPUT": str(out),
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "release-channel", str(rel), "26.12.200", "testing", "--dry-run"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert f"api repos/projectbluefin/server/compare/{prev_sha}...{new_sha}" in log.read_text()
+    assert f"Rolling `testing` channel build `26.12.200` (`{new_sha[:7]}`)." in res.stdout
+    assert "## Changelog" in res.stdout
+    assert f"**Full Changelog**: https://github.com/projectbluefin/server/compare/{prev_sha}...{new_sha}" in res.stdout
+    assert f"<!-- channel-sha:{new_sha} -->" in res.stdout
+
+
+def test_promote_candidate_explicit_release_and_skips_missing_revision(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "output"
+    sha = "3" * 40
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "issue list") echo "[]" ;;\n'
+        '  "release list")\n'
+        '    if [[ "$*" == *"--exclude-pre-releases"* ]]; then echo "v26.12.90"; fi ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    (bin_dir / "oras").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "repo tags") printf "26.12.101\\n26.12.100\\n26.12.90\\n" ;;\n'
+        '  "manifest fetch")\n'
+        '    case "$3" in\n'
+        '      *:26.12.101) echo \'{"annotations":{"org.opencontainers.image.version":"26.12.101","org.opencontainers.image.created":"2026-12-20T21:00:00Z"}}\' ;;\n'
+        f'      *:26.12.100) echo \'{{"annotations":{{"org.opencontainers.image.version":"26.12.100","org.opencontainers.image.created":"2026-12-20T21:00:00Z","org.opencontainers.image.revision":"{sha}"}}}}\' ;;\n'
+        '    esac ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "oras").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GH_REPO": "projectbluefin/server",
+        "NOW_EPOCH": "1798059600",
+        "GITHUB_OUTPUT": str(out),
+    }
+
+    auto = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48", "--ref", "ghcr.io/projectbluefin/bluefin-server"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert auto.returncode == 0, auto.stderr
+    assert "version=26.12.100\n" in out.read_text()
+    assert f"sha={sha}\n" in out.read_text()
+
+    out.write_text("")
+    explicit = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--release", "v26.12.100", "--ref", "ghcr.io/projectbluefin/bluefin-server"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert explicit.returncode == 0, explicit.stderr
+    assert "version=26.12.100\n" in out.read_text()
+    assert f"sha={sha}\n" in out.read_text()

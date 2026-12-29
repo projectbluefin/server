@@ -139,9 +139,10 @@ def test_helm_is_pinned_by_version_and_checksum() -> None:
 def test_workflow_tests_the_release_as_published() -> None:
     steps = JOBS["e2e"]["steps"]
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
-    assert checkout["with"]["ref"] == "${{ needs.release.outputs.tag }}"
+    assert checkout["with"]["ref"] == "${{ needs.release.outputs.sha }}"
     runs = "\n".join(s.get("run", "") for s in steps)
-    assert 'publish-release.sh verify dist/release "${TAG#v}" files/os/sysupdate-keys/import-pubring.gpg' in runs
+    assert 'oras pull -o dist/release "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bluefin-server:${VERSION}"' in runs
+    assert 'publish-release.sh verify dist/release "${VERSION}" files/os/sysupdate-keys/import-pubring.gpg' in runs
     assert runs.index("publish-release.sh verify") < runs.index('e2e-opt-in.sh "${SCENARIO}"')
 
 
@@ -184,7 +185,7 @@ def test_workflow_is_read_only_and_secret_free() -> None:
 
 
 def test_dispatch_input_reaches_the_shell_through_env_only() -> None:
-    resolve = JOBS["release"]["steps"][0]
+    resolve = next(s for s in JOBS["release"]["steps"] if s.get("name") == "Resolve the release")
     assert "inputs." not in resolve["run"]
     assert resolve["env"]["REQUESTED"] == "${{ inputs.release }}"
     tag_check = re.search(r"\[\[ \"\$\{tag\}\" =~ (\S+) \]\]", resolve["run"])
