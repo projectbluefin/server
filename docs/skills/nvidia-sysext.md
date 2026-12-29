@@ -40,7 +40,7 @@ Bluefin Server ships **open kernel modules only** (`nvidia-open-*`, Turing and n
 
 ## Driver and Toolkit Updates
 
-Self-hosted Renovate proposes individual PRs for each `nvidia-open-*` branch (labelled `needs-owner-merge`, no `minimumReleaseAge` because `download.nvidia.com` emits no timestamps) and batches `nvidia-container-toolkit` into `upstream-binaries`. New major driver branches are added manually as new flavours.
+Self-hosted Renovate proposes individual PRs for each `nvidia-open-*` branch (no `minimumReleaseAge` because `download.nvidia.com` emits no timestamps) and batches `nvidia-container-toolkit` into `upstream-binaries`. New major driver branches are added manually as new flavours.
 
 ## Verification
 

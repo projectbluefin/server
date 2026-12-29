@@ -128,54 +128,86 @@
   ],
   "packageRules": [
     {
-      "description": "The FSDK junction is the whole base OS, so a bump never automerges (and needs-owner-merge blocks Hive automerge). git-tags reports no release timestamps, so minimumReleaseAge is omitted. sync-junction.py resolves the git-describe ref and syncs project.conf's installer-version.",
-      "matchDatasources": ["git-tags"],
-      "matchPackageNames": ["https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git"],
+      "description": "The FSDK junction is the whole base OS, so a bump never automerges. git-tags reports no release timestamps, so minimumReleaseAge is omitted. sync-junction.py resolves the git-describe ref and syncs project.conf's installer-version.",
+      "matchDatasources": [
+        "git-tags"
+      ],
+      "matchPackageNames": [
+        "https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git"
+      ],
       "extractVersion": "^freedesktop-sdk-(?<version>26\\.08\\.[0-9]+)$",
       "versioning": "semver",
       "prConcurrentLimit": 0,
       "prHourlyLimit": 0,
       "automerge": false,
-      "addLabels": ["needs-owner-merge"],
       "postUpgradeTasks": {
-        "commands": ["python3 .github/scripts/sync-junction.py"],
-        "fileFilters": ["elements/freedesktop-sdk.bst", "project.conf"],
+        "commands": [
+          "python3 .github/scripts/sync-junction.py"
+        ],
+        "fileFilters": [
+          "elements/freedesktop-sdk.bst",
+          "project.conf"
+        ],
         "executionMode": "branch"
       }
     },
     {
-      "description": "git-refs sees a master commit before the image pipeline pushes its bst2 tag. Hold for a human and block Hive automerge.",
-      "matchDatasources": ["git-refs"],
-      "matchPackageNames": ["https://gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images.git"],
+      "description": "git-refs sees a master commit before the image pipeline pushes its bst2 tag. Hold for a human.",
+      "matchDatasources": [
+        "git-refs"
+      ],
+      "matchPackageNames": [
+        "https://gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images.git"
+      ],
       "automerge": false,
-      "addLabels": ["needs-owner-merge"],
       "prBodyNotes": [
         "Before merging, confirm the tag exists: `skopeo inspect docker://registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:<new commit>`. A master commit whose image pipeline failed or is still running has no tag."
       ]
     },
     {
       "description": ".python-version is the minimum supported Python, raised by hand.",
-      "matchManagers": ["pyenv"],
+      "matchManagers": [
+        "pyenv"
+      ],
       "enabled": false
     },
     {
       "description": "Run sync-pins.py --changed on every include/*.yml, elements/**/*.bst, and BuildStream plugin update; never rate-limit OS/sysext pins behind action digests.",
-      "matchFileNames": ["include/*.yml", "elements/**/*.bst"],
-      "matchPackageNames": ["!https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git"],
+      "matchFileNames": [
+        "include/*.yml",
+        "elements/**/*.bst"
+      ],
+      "matchPackageNames": [
+        "!https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git"
+      ],
       "prConcurrentLimit": 0,
       "prHourlyLimit": 0,
       "automerge": false,
-      "addLabels": ["needs-owner-merge"],
       "postUpgradeTasks": {
-        "commands": ["python3 .github/scripts/sync-pins.py --changed"],
-        "fileFilters": ["include/*.yml", "elements/**/*.bst", "Justfile", ".github/workflows/*.yml"],
+        "commands": [
+          "python3 .github/scripts/sync-pins.py --changed"
+        ],
+        "fileFilters": [
+          "include/*.yml",
+          "elements/**/*.bst",
+          "Justfile",
+          ".github/workflows/*.yml"
+        ],
         "executionMode": "branch"
       }
     },
     {
       "description": "Timestamped OS/sysext/binary updates wait 5 days and batch on Tuesday post-release.",
-      "matchFileNames": ["include/*.yml", "elements/**/*.bst"],
-      "matchDatasources": ["github-releases", "docker", "pypi", "custom.kernel-org"],
+      "matchFileNames": [
+        "include/*.yml",
+        "elements/**/*.bst"
+      ],
+      "matchDatasources": [
+        "github-releases",
+        "docker",
+        "pypi",
+        "custom.kernel-org"
+      ],
       "matchPackageNames": [
         "!linux-lts",
         "!openzfs/zfs",
@@ -185,10 +217,11 @@
         "!registry.k8s.io/pause"
       ],
       "groupName": "upstream-binaries",
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": true
     },
     {
       "description": "Patch-only series pinning for Kubernetes, kubeadm runtime stack, k0s, and Linux LTS kernel.",
@@ -201,146 +234,219 @@
         "k0sproject/k0s",
         "linux-lts"
       ],
-      "matchUpdateTypes": ["major", "minor"],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
       "enabled": false
     },
     {
-      "description": "Linux LTS kernel gets its own PR, 5-day cooldown from kernel.org released.isodate, batched on Tuesday post-release, and automerges through the merge queue (needs-owner-merge blocks Hive).",
-      "matchPackageNames": ["linux-lts"],
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "description": "Linux LTS kernel gets its own PR, 5-day cooldown from kernel.org released.isodate, batched on Tuesday post-release, and automerges through the merge queue.",
+      "matchPackageNames": [
+        "linux-lts"
+      ],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": true
     },
     {
       "description": "NVIDIA driver branches allow minor/patch inside their branch, never major. No releaseTimestamp on download.nvidia.com HTML index, so minimumReleaseAge is omitted.",
-      "matchPackageNames": ["nvidia-open-595", "nvidia-open-620"],
-      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "nvidia-open-595",
+        "nvidia-open-620"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "enabled": false
     },
     {
       "description": "Each NVIDIA driver flavour stays on its own PR and requires owner merge.",
-      "matchPackageNames": ["nvidia-open-595", "nvidia-open-620"],
-      "automerge": false,
-      "addLabels": ["needs-owner-merge"]
+      "matchPackageNames": [
+        "nvidia-open-595",
+        "nvidia-open-620"
+      ],
+      "automerge": false
     },
     {
       "description": "ORAS tag bumps move Justfile image + digest AND setup-oras URLs/checksums in .github/workflows/*.yml via sync-pins.py --changed.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/oras-project/oras"],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/oras-project/oras"
+      ],
       "minimumReleaseAge": "5 days",
       "automerge": false,
-      "addLabels": ["needs-owner-merge"],
       "postUpgradeTasks": {
-        "commands": ["python3 .github/scripts/sync-pins.py --changed"],
-        "fileFilters": ["Justfile", ".github/workflows/*.yml"],
+        "commands": [
+          "python3 .github/scripts/sync-pins.py --changed"
+        ],
+        "fileFilters": [
+          "Justfile",
+          ".github/workflows/*.yml"
+        ],
         "executionMode": "branch"
       }
     },
     {
       "description": "OpenZFS stays on its own PR for Linux-Maximum compatibility review.",
-      "matchPackageNames": ["openzfs/zfs"],
+      "matchPackageNames": [
+        "openzfs/zfs"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": false,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": false
     },
     {
       "description": "shim stays on its own PR for SBAT/Secure Boot review.",
-      "matchPackageNames": ["rhboot/shim"],
+      "matchPackageNames": [
+        "rhboot/shim"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": false,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": false
     },
     {
-      "description": "Homebrew seed stays on its own PR because portable-ruby pins move with it; 5-day cooldown, Tuesday post-release, automerges through the merge queue (needs-owner-merge blocks Hive).",
-      "matchPackageNames": ["Homebrew/brew"],
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "description": "Homebrew seed stays on its own PR because portable-ruby pins move with it; 5-day cooldown, Tuesday post-release, automerges through the merge queue.",
+      "matchPackageNames": [
+        "Homebrew/brew"
+      ],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": true
     },
     {
       "description": "Vendored Go/Cargo dependencies require manual regeneration before merging.",
-      "matchPackageNames": ["ROCm/container-toolkit", "Umio-Yasuno/amdgpu_top"],
+      "matchPackageNames": [
+        "ROCm/container-toolkit",
+        "Umio-Yasuno/amdgpu_top"
+      ],
       "automerge": false,
-      "addLabels": ["needs-owner-merge"],
       "prBodyNotes": [
         "This component vendors its language dependencies (`include/amd-ctk-modules.yml` + `files/amd-gpu/amd-ctk-modules.txt` or `include/amdgpu-top-cargo.yml`). Regenerate the vendored sources from the new release before merging."
       ]
     },
     {
       "description": "Homelab renderer tool images require owner merge; remind about re-rendering manifests if needed.",
-      "matchFileNames": ["scripts/render-homelab-manifests.py"],
+      "matchFileNames": [
+        "scripts/render-homelab-manifests.py"
+      ],
       "minimumReleaseAge": "5 days",
       "automerge": false,
-      "addLabels": ["needs-owner-merge"],
       "prBodyNotes": [
         "If chart/image rendering output changes with this tool bump, re-run `python3 scripts/render-homelab-manifests.py`."
       ]
     },
     {
       "description": "KubeFlex's Postgres is the one homelab image written by hand. Stays on its major version and requires owner merge.",
-      "matchManagers": ["kubernetes"],
-      "matchPackageNames": ["docker.io/library/postgres"],
-      "matchUpdateTypes": ["major"],
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "docker.io/library/postgres"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "enabled": false
     },
     {
       "description": "KubeFlex's Postgres bumps wait for owner review.",
-      "matchManagers": ["kubernetes"],
-      "matchPackageNames": ["docker.io/library/postgres"],
-      "automerge": false,
-      "addLabels": ["needs-owner-merge"]
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "docker.io/library/postgres"
+      ],
+      "automerge": false
     },
     {
-      "description": "GitHub Actions edits live in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release, and block Hive/Renovate automerge.",
-      "matchManagers": ["github-actions"],
+      "description": "GitHub Actions edits live in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release,.",
+      "matchManagers": [
+        "github-actions"
+      ],
       "groupName": "ci-workflows",
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": false,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": false
     },
     {
-      "description": "just is pinned in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release, and block Hive/Renovate automerge.",
-      "matchPackageNames": ["casey/just"],
+      "description": "just is pinned in .github/workflows/; enforce 5-day cooldown, batch Tuesday post-release,.",
+      "matchPackageNames": [
+        "casey/just"
+      ],
       "groupName": "ci-workflows",
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": false,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": false
     },
     {
-      "description": "CI Python requirement bumps batched Tuesday post-release after 5-day cooldown; automerge through the merge queue (needs-owner-merge blocks Hive).",
-      "matchManagers": ["pip_requirements"],
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "description": "CI Python requirement bumps batched Tuesday post-release after 5-day cooldown; automerge through the merge queue.",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
       "groupName": "ci-deps",
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": true
     },
     {
-      "description": "Justfile container tool image bumps (excluding ORAS) batched Tuesday post-release after 5-day cooldown; automerge through the merge queue (needs-owner-merge blocks Hive).",
-      "matchDatasources": ["docker"],
-      "matchFileNames": ["Justfile"],
-      "matchPackageNames": ["!ghcr.io/oras-project/oras"],
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "description": "Justfile container tool image bumps (excluding ORAS) batched Tuesday post-release after 5-day cooldown; automerge through the merge queue.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchFileNames": [
+        "Justfile"
+      ],
+      "matchPackageNames": [
+        "!ghcr.io/oras-project/oras"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
       "groupName": "ci-deps",
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": true
     },
     {
-      "description": "Go module and pre-commit bumps batched Tuesday post-release after 5-day cooldown; automerge through the merge queue (needs-owner-merge blocks Hive).",
-      "matchManagers": ["gomod", "pre-commit"],
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "description": "Go module and pre-commit bumps batched Tuesday post-release after 5-day cooldown; automerge through the merge queue.",
+      "matchManagers": [
+        "gomod",
+        "pre-commit"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
       "groupName": "ci-deps",
-      "schedule": ["after 2pm and before 6pm on tuesday"],
+      "schedule": [
+        "after 2pm and before 6pm on tuesday"
+      ],
       "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "addLabels": ["needs-owner-merge"]
+      "automerge": true
     }
   ]
 }

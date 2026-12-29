@@ -47,7 +47,7 @@ Every secret beyond `GITHUB_TOKEN` (except `PROW_TOKEN`, see [merge-queue.md](me
 | `scorecard.yml` | Sundays `14:15 UTC`, `branch_protection_rule`, dispatch | OpenSSF Scorecard: uploads SARIF artifact + Code Scanning (`security-events: write`) and publishes to `api.scorecard.dev` via OIDC (`id-token: write`); no `run` steps. |
 | `prow.yml` | Events, cron `23 */4 * * *`, label-sync Sun `03:23 UTC` | `authorize` + `prow` (`cncf/prow-github-actions`) + `label-sync` from `projectbluefin/.project/prow.yaml`. |
 
-Dependency and junction version tracking runs through self-hosted Renovate (`projectbluefin/renovate-config`), which executes allowlisted `postUpgradeTasks` (`.github/scripts/sync-pins.py --changed` and `.github/scripts/sync-junction.py`) and labels PRs `needs-owner-merge` to block both Renovate and Hive automerge. Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.
+Dependency and junction version tracking runs through self-hosted Renovate (`projectbluefin/renovate-config`), which executes allowlisted `postUpgradeTasks` (`.github/scripts/sync-pins.py --changed` and `.github/scripts/sync-junction.py`). Status jobs use `.github/scripts/tracking-issue.sh` to open/close failure issues.
 
 ## Dogfood QEMU boots and countme
 

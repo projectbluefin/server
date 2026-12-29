@@ -259,7 +259,6 @@ def test_renovate_tracks_oras_with_sync_pins() -> None:
     rule = rules[0]
     assert rule["matchDatasources"] == ["docker"]
     assert rule["automerge"] is False
-    assert "needs-owner-merge" in rule["addLabels"]
     assert rule["minimumReleaseAge"] == "5 days"
     task = rule["postUpgradeTasks"]
     assert task["commands"] == ["python3 .github/scripts/sync-pins.py --changed"]
@@ -336,12 +335,10 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     }
     assert by_manager[("github-actions",)]["minimumReleaseAge"] == "5 days"
     assert by_manager[("github-actions",)]["automerge"] is False
-    assert "needs-owner-merge" in by_manager[("github-actions",)]["addLabels"]
     assert by_manager[("github-actions",)]["groupName"] == "ci-workflows"
     assert by_manager[("github-actions",)]["schedule"] == schedule
     assert by_manager[("pip_requirements",)]["minimumReleaseAge"] == "5 days"
     assert by_manager[("pip_requirements",)]["automerge"] is True
-    assert "needs-owner-merge" in by_manager[("pip_requirements",)]["addLabels"]
     assert by_manager[("pip_requirements",)]["groupName"] == "ci-deps"
     assert by_manager[("pip_requirements",)]["schedule"] == schedule
 
@@ -349,7 +346,6 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert len(just_rules) == 1
     assert just_rules[0]["minimumReleaseAge"] == "5 days"
     assert just_rules[0]["automerge"] is False
-    assert "needs-owner-merge" in just_rules[0]["addLabels"]
     assert just_rules[0]["groupName"] == "ci-workflows"
     assert just_rules[0]["schedule"] == schedule
 
@@ -360,7 +356,6 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert len(docker_ci) == 1
     assert docker_ci[0]["minimumReleaseAge"] == "5 days"
     assert docker_ci[0]["automerge"] is True
-    assert "needs-owner-merge" in docker_ci[0]["addLabels"]
     assert docker_ci[0]["groupName"] == "ci-deps"
     assert docker_ci[0]["schedule"] == schedule
 
@@ -368,19 +363,16 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert upstream["minimumReleaseAge"] == "5 days"
     assert upstream["schedule"] == schedule
     assert upstream["automerge"] is True
-    assert "needs-owner-merge" in upstream["addLabels"]
 
     for pkg in ("linux-lts", "Homebrew/brew"):
         rule = next(r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == [pkg])
         assert rule["minimumReleaseAge"] == "5 days"
         assert rule["schedule"] == schedule
         assert rule["automerge"] is True
-        assert "needs-owner-merge" in rule["addLabels"]
 
     assert by_manager[("gomod", "pre-commit")]["minimumReleaseAge"] == "5 days"
     assert by_manager[("gomod", "pre-commit")]["schedule"] == schedule
     assert by_manager[("gomod", "pre-commit")]["automerge"] is True
-    assert "needs-owner-merge" in by_manager[("gomod", "pre-commit")]["addLabels"]
 
 
 def test_renovate_tracks_the_ci_requirements() -> None:
