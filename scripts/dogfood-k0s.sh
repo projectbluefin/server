@@ -78,8 +78,12 @@ sed 's/^/PROBE-LOG status: /' /tmp/k0s-status.txt
 k0s_role="\$(sed -n 's/^Role: *//p' /tmp/k0s-status.txt | head -n1)"
 k0s_running_ver="\$(sed -n 's/^Version: *//p' /tmp/k0s-status.txt | head -n1)"
 echo "PROBE k0s-status=role:\${k0s_role:-unknown} ver:\${k0s_running_ver:-unknown}"
-k0s kubectl wait --for=condition=Ready nodes --all --timeout=10m > /dev/null
-k0s kubectl -n kube-system wait --for=condition=Ready pods -l k8s-app=kube-dns --timeout=10m > /dev/null
+# The API can answer before the worker registers or CoreDNS has a pod.
+# A readiness wait alone fails immediately when the selector matches nothing.
+k0s kubectl wait --for=create nodes --all --timeout=5m || exit 1
+k0s kubectl wait --for=condition=Ready nodes --all --timeout=10m || exit 1
+k0s kubectl -n kube-system wait --for=create pods -l k8s-app=kube-dns --timeout=5m || exit 1
+k0s kubectl -n kube-system wait --for=condition=Ready pods -l k8s-app=kube-dns --timeout=10m || exit 1
 echo "PROBE k0s-node=\$(k0s kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} Ready={.status.conditions[?(@.type=="Ready")].status}{end}')"
 echo "PROBE k0s-coredns=\$(k0s kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{range .items[*]}{.status.phase}/{.status.containerStatuses[0].ready} {end}')"
 k0s kubectl -n kube-system get pods --no-headers | sed 's/^/PROBE-LOG pod: /'

@@ -74,7 +74,7 @@ def test_incorrect_role_or_seed_sets_fail(tmp_path, change):
 def enroll_finish():
     """The done-regex, timeout and serial install() hands finish for the key
     enrollment boot."""
-    call = re.search(r'^ *finish "\$\{role\}-1-enroll" "\$\{VM_PID\}" (.+?) \|\| fail ', SCRIPT.read_text(), re.M)
+    call = re.search(r'^ *if finish "\$\{role\}-1-enroll" "\$\{VM_PID\}" (.+?); then', SCRIPT.read_text(), re.M)
     assert call
     return shlex.split(call[1])
 
