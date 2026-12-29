@@ -7,7 +7,7 @@ name: Verify testing channel
 # No secrets; only the isolated status job holds issues: write to keep a single
 # deduplicated tracking issue via .github/scripts/tracking-issue.sh.
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] safe: push-only main workflow_run verified against signed GHCR :testing revision; zero secrets
     workflows: ["Build image artifacts"]
     types: [completed]
     branches: [main]
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   resolve:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

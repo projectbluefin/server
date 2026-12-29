@@ -49,6 +49,9 @@ def test_triggers_workflow_run_and_dispatch_only() -> None:
         "branches": ["main"],
     }
     assert WORKFLOW["concurrency"] == {"group": "verify-testing", "cancel-in-progress": True}
+    resolve_if = JOBS["resolve"]["if"]
+    assert "github.event.workflow_run.event == 'push'" in resolve_if
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in resolve_if
 
 
 def test_least_privilege_secret_free_and_sha_pinned() -> None:
