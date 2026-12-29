@@ -1,2 +1,2 @@
 [Feature]
-Description=Mainline freedesktop-sdk kernel UKI (opt-in; default is LTS; ZFS and NVIDIA require LTS)
+Description=Mainline freedesktop-sdk kernel UKI (opt-in; default is LTS; ZFS, NVIDIA, AMD GPU, and Intel GPU require LTS)
