@@ -2,8 +2,9 @@
 
 - Runs on completed main `Build image artifacts` runs and manual dispatch,
   never on pull_request or merge_group.
-- Deduplicates against the live :testing OCI manifest revision so docs-only
-  commits and stale runs skip cleanly without spinning up QEMU.
+- Deduplicates against the live :testing OCI manifest revision so stale runs
+  skip cleanly without spinning up QEMU. Every main push that builds publishes
+  :testing, docs-only commits included, so those are verified too.
 - Holds no secrets and only grants issues: write to the isolated status job.
 - Pins every action by full 40-char SHA and matches promote-stable.yml's oras pin.
 - Fails the status job if an upgrade job is unexpectedly skipped when a
@@ -48,10 +49,22 @@ def test_triggers_workflow_run_and_dispatch_only() -> None:
         "types": ["completed"],
         "branches": ["main"],
     }
-    assert WORKFLOW["concurrency"] == {"group": "verify-testing", "cancel-in-progress": True}
+    assert WORKFLOW["concurrency"]["cancel-in-progress"] is True
+    group = WORKFLOW["concurrency"]["group"]
+    assert "verify-testing-ignored-" in group
+    assert "github.event.workflow_run.conclusion == 'success'" in group
+    assert "workflow_dispatch" in group
     resolve_if = JOBS["resolve"]["if"]
-    assert "github.event.workflow_run.event == 'push'" in resolve_if
+    assert '["push", "workflow_dispatch"]' in resolve_if
     assert "github.event.workflow_run.head_repository.full_name == github.repository" in resolve_if
+    assert "last_green_sha" not in json.dumps(WORKFLOW)
+    verify_step = next(
+        s for s in JOBS["resolve"]["steps"]
+        if "gh attestation verify" in s.get("run", "")
+    )
+    assert verify_step["if"] == "${{ steps.pick.outputs.run == 'true' }}"
+    assert "--signer-workflow" in verify_step["run"]
+    assert "--source-ref refs/heads/main" in verify_step["run"]
 
 
 def test_least_privilege_secret_free_and_sha_pinned() -> None:
@@ -201,7 +214,6 @@ def test_status_reports_failures_and_unexpected_skips(
         "VERSION": "26.12.5952",
         "SHA": "deadbeef" * 5,
         "PREV_TAG": prev_tag,
-        "LAST_GREEN_SHA": "cafebabe" * 5,
         "E2E_RESULT": e2e,
         "UPGRADE_RESULT": upg,
         "UPGRADE_SYSEXTS_RESULT": upgs,
@@ -213,5 +225,8 @@ def test_status_reports_failures_and_unexpected_skips(
     assert failed == expected_failed
     assert title == "Testing verification failing"
     assert "v26.12.5952" in subject
-    assert "compare/" in subject
+    if prev_tag:
+        assert f"compare/{prev_tag}..." in subject
+    else:
+        assert "compare/" not in subject
     assert later == "a later testing verification run"
