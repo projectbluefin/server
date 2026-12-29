@@ -416,6 +416,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download e2e flake markers
+        id: download-flake-markers
         if: ${{ github.event_name == 'schedule' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -438,6 +439,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           E2E_RESULT: ${{ needs.e2e.result }}
+          DOWNLOAD_OUTCOME: ${{ steps.download-flake-markers.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -445,9 +447,10 @@ jobs:
           if [ -n "${flaked}" ]; then
             FAILED=true RUN_URL="${RUN_URL}" \
               bash .github/scripts/tracking-issue.sh "Flaky e2e scenario" "Flaky e2e scenario(s) (${flaked}) passed only on retry 2" "a clean run without retries"
-          elif [ "${E2E_RESULT}" = success ]; then
-            # Only a run that passed every scenario closes the issue: a week with
-            # nothing to promote skips e2e and proves nothing.
+          elif [ "${E2E_RESULT}" = success ] && [ "${DOWNLOAD_OUTCOME}" = success ]; then
+            # Only a run that passed every scenario and downloaded its flake
+            # markers closes the issue: a week with nothing to promote skips
+            # e2e, and a failed artifact download cannot prove there were no retries.
             FAILED=false RUN_URL="${RUN_URL}" \
               bash .github/scripts/tracking-issue.sh "Flaky e2e scenario" "Flaky e2e scenario(s)" "a clean run without retries"
           fi

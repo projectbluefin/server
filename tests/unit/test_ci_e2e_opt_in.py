@@ -244,23 +244,33 @@ def test_promote_stable_rejects_unexpected_upgrade_skips_and_tracks_flakes() -> 
 
 
 @pytest.mark.parametrize(
-    ("e2e", "flaked", "expected"),
+    ("e2e", "download", "flaked", "expected"),
     [
-        ("success", False, "false"),
-        ("success", True, "true"),
-        ("failure", True, "true"),
+        ("success", "success", False, "false"),
+        ("success", "success", True, "true"),
+        ("failure", "success", True, "true"),
+        # A partial download that still retrieved a flake marker still reports the flake.
+        ("success", "failure", True, "true"),
+        # Failed, cancelled, or skipped marker downloads cannot prove there were no retries.
+        ("success", "failure", False, None),
+        ("success", "cancelled", False, None),
+        ("success", "skipped", False, None),
         # No candidate this week, or a scenario failed outright: the issue stays as it is.
-        ("skipped", False, None),
-        ("failure", False, None),
-        ("cancelled", False, None),
+        ("skipped", "success", False, None),
+        ("failure", "success", False, None),
+        ("cancelled", "success", False, None),
     ],
 )
 def test_promote_stable_closes_the_flake_issue_only_after_a_clean_e2e_run(
-    tmp_path: Path, e2e: str, flaked: bool, expected: str | None
+    tmp_path: Path, e2e: str, download: str, flaked: bool, expected: str | None
 ) -> None:
     promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))
-    step = next(s for s in promote["jobs"]["status"]["steps"] if s.get("name") == "Track flaky e2e scenarios")
+    steps = promote["jobs"]["status"]["steps"]
+    download_step = next(s for s in steps if s.get("name") == "Download e2e flake markers")
+    assert download_step.get("id")
+    step = next(s for s in steps if s.get("name") == "Track flaky e2e scenarios")
     assert step["env"]["E2E_RESULT"] == "${{ needs.e2e.result }}"
+    assert step["env"]["DOWNLOAD_OUTCOME"] == f"${{{{ steps.{download_step['id']}.outcome }}}}"
     record = tmp_path / "record.txt"
     tracker = tmp_path / ".github" / "scripts" / "tracking-issue.sh"
     tracker.parent.mkdir(parents=True)
@@ -272,7 +282,12 @@ def test_promote_stable_closes_the_flake_issue_only_after_a_clean_e2e_run(
     res = subprocess.run(
         [BASH, "-c", step["run"]],
         cwd=tmp_path,
-        env={**os.environ, "E2E_RESULT": e2e, "RUN_URL": "https://example.com/run"},
+        env={
+            **os.environ,
+            "E2E_RESULT": e2e,
+            "DOWNLOAD_OUTCOME": download,
+            "RUN_URL": "https://example.com/run",
+        },
         capture_output=True,
         text=True,
         check=False,
