@@ -52,6 +52,7 @@ When enabled, netboot and installer ESPs place shim (`bluefin-server/shim.bst`) 
 
 - `systemd-sysinstall` writes ESP + slot A (`usr` / `usr-verity` UUIDs pinned to `usrhash=`) and links the Disk UKI. First disk boot runs initrd `systemd-repart` against `/sysusr/usr/lib/repart.d` to create slot B and XFS root.
 - `usr` slots are 2 GiB min / 4 GiB max (minimum disk ~9.2 GiB). Never raise `SizeMinBytes=` above 2 GiB or existing disks will fail first-boot repart.
+- Slot B has `Priority=1`: an interrupted update leaves it with a temporary partition type, and repart must then leave the slot out instead of failing every boot. `oci/bluefin-server-boot.bst` drops the setting from the installer's copy, so the installer still refuses disks too small for both slots.
 - On the OS DDI ESP, `oci/bluefin-server-image.bst` rewrites `CopyBlocks=auto` to `/dev/disk/by-loop-ref/rootdisk.raw-part{1,2}` so active sysexts do not break diskless `systemd-sysinstall`.
 
 ### From a diskless node

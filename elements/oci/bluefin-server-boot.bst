@@ -167,6 +167,13 @@ config:
     cp /repart/usr/lib/repart.d/*.conf "${d}/"
     printf 'UUID=%s\n' "$(uuid "${h:0:32}")" >> "${d}/20-usr-a.conf"
     printf 'UUID=%s\n' "$(uuid "${h:32:32}")" >> "${d}/21-usr-verity-a.conf"
+    # Installed disks may leave slot B out when space runs out (Priority=); the
+    # installer must refuse a disk that is too small for both slots.
+    sed -i '/^Priority=/d' "${d}/30-usr-b.conf" "${d}/31-usr-verity-b.conf"
+    if grep -H '^Priority=' "${d}"/*.conf; then
+      echo "ERROR: the installer's repart.d must not set Priority=" >&2
+      exit 1
+    fi
     head -n 20 "${d}"/*.conf
 
   - |

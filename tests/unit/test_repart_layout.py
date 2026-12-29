@@ -87,6 +87,26 @@ def test_slot_b_starts_empty_for_sysupdate():
         assert "CopyBlocks" not in part
 
 
+def test_an_interrupted_update_does_not_fail_repart():
+    # systemd-sysupdate gives a slot it is filling a temporary partition type.
+    # If the update is interrupted, repart sees no slot B, cannot fit a new one
+    # and fails on every boot, unless both halves of the slot may be left out.
+    priorities = {p.name: int(load(p).get("Priority", "0")) for p in REPART_DIR.glob("*.conf")}
+    usr, verity = priorities.pop("30-usr-b.conf"), priorities.pop("31-usr-verity-b.conf")
+    assert usr == verity > 0
+    assert set(priorities.values()) == {0}, "only slot B may be left out"
+
+
+def test_installer_definitions_never_leave_out_slot_b():
+    # With Priority= the installer would accept a disk that has no room for
+    # slot B, and that machine could never update.
+    text = BOOT_ELEMENT.read_text(encoding="utf-8")
+    copied = text.index("cp /repart/usr/lib/repart.d/*.conf")
+    strip = """sed -i '/^Priority=/d' "${d}/30-usr-b.conf" "${d}/31-usr-verity-b.conf\""""
+    assert text.index(strip) > copied
+    assert text.index("if grep -H '^Priority=' \"${d}\"/*.conf; then") > text.index(strip)
+
+
 @pytest.mark.parametrize(
     "repart,transfer",
     [("20-usr-a.conf", "10-usr.transfer"), ("21-usr-verity-a.conf", "11-usr-verity.transfer")],
