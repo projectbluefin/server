@@ -999,10 +999,13 @@ def test_promote_stable_tags_digest_and_flips_release(tmp_path: Path) -> None:
         env=env, capture_output=True, text=True, check=False,
     )
     assert res.returncode == 0, res.stderr
-    log = calls.read_text()
-    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in log
-    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in log
-    assert "gh release edit v26.12.100 --repo projectbluefin/server --prerelease=false --latest" in log
+    lines = calls.read_text().splitlines()
+    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in lines
+    assert f"oras tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in lines
+    assert [line for line in lines if line.startswith("gh release edit ")] == [
+        "gh release edit v26.12.100 --repo projectbluefin/server --prerelease=false --latest"
+    ]
+    assert out.read_text().splitlines() == [f"digest={digest}", "latest=--latest"]
 
 
 def promote_stable(tmp_path: Path, channels: dict[str, str], declared: str = VERSION) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
