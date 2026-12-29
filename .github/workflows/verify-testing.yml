@@ -22,12 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-testing
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository)) && 'verify-testing' || format('verify-testing-ignored-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
   resolve:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -39,7 +39,6 @@ jobs:
       version: ${{ steps.pick.outputs.version }}
       sha: ${{ steps.pick.outputs.sha }}
       previous_tag: ${{ steps.pick.outputs.previous_tag }}
-      last_green_sha: ${{ steps.pick.outputs.last_green_sha }}
     steps:
       - name: Set up oras
         uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
@@ -85,8 +84,7 @@ jobs:
             exit 0
           fi
 
-          previous_tag="$(gh release view --repo "${GH_REPO}" --json tagName --jq '.tagName' 2>/dev/null || true)"
-          last_green_sha="$(gh run list --repo "${GH_REPO}" --workflow verify-testing.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)"
+          previous_tag="$(gh release list --repo "${GH_REPO}" --limit 100 --json tagName,isLatest --jq '[.[] | select(.isLatest)][0].tagName // empty')"
 
           {
             echo "run=true"
@@ -94,9 +92,22 @@ jobs:
             echo "version=${version}"
             echo "sha=${sha}"
             echo "previous_tag=${previous_tag}"
-            echo "last_green_sha=${last_green_sha}"
           } >> "${GITHUB_OUTPUT}"
           echo "Verifying :testing candidate v${version} (${sha}); stable baseline: ${previous_tag:-none}"
+
+      - name: Verify OCI build provenance attestation
+        if: ${{ steps.pick.outputs.run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pick.outputs.version }}
+          IMAGE_REF: ghcr.io/${{ github.repository_owner }}/bluefin-server
+        run: |
+          set -euo pipefail
+          gh attestation verify "oci://${IMAGE_REF,,}:${VERSION}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle-from-oci \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/build.yml" \
+            --source-ref refs/heads/main
 
   e2e:
     needs: resolve
@@ -240,7 +251,6 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
           SHA: ${{ needs.resolve.outputs.sha }}
           PREV_TAG: ${{ needs.resolve.outputs.previous_tag }}
-          LAST_GREEN_SHA: ${{ needs.resolve.outputs.last_green_sha }}
           E2E_RESULT: ${{ needs.e2e.result }}
           UPGRADE_RESULT: ${{ needs.e2e-upgrade.result }}
           UPGRADE_SYSEXTS_RESULT: ${{ needs.e2e-upgrade-sysexts.result }}
@@ -261,7 +271,7 @@ jobs:
             fi
           done
 
-          base="${LAST_GREEN_SHA:-${PREV_TAG}}"
+          base="${PREV_TAG}"
           if [ -n "${base}" ] && [ "${base}" != "${SHA}" ]; then
             compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${base}...${SHA}"
             subject="Testing verification of v${VERSION} (${compare})"
