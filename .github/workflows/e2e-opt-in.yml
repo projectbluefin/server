@@ -5,7 +5,7 @@ name: Opt-in feature e2e
 # cluster, k0s, and the NVIDIA sysexts. Each matrix entry is one scenario
 # of scripts/ci/e2e-opt-in.sh on the latest release (or the dispatched
 # tag), verified against the committed release keyring, with the harness
-# checked out at that release's tag. Nothing is built or published.
+# checked out at that release's commit. Nothing is built or published.
 # promote-stable.yml calls this workflow every Tuesday.
 on:
   workflow_dispatch:

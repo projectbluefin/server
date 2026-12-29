@@ -1,20 +1,20 @@
 name: Promote stable release
 
-# Weekly Tuesday promotion from `testing` (immutable GitHub Pre-releases and
-# GHCR :testing produced by build.yml on main) to `stable` (GitHub Latest and
+# Weekly Tuesday promotion from `testing` (versioned GHCR builds and :testing
+# produced by build.yml on main) to `stable` (GitHub Latest and
 # GHCR :stable,:latest). Zero rebuilds: see docs/skills/ci-tooling.md for the
-# blocker rules, parity check, sysext upgrade + rollback gate, and SLSA VSA.
+# blocker rules, sysext upgrade + rollback gate, and SLSA VSA.
 on:
   schedule:
     - cron: '0 9 * * 2'
   workflow_dispatch:
     inputs:
       release:
-        description: Release tag to promote (v<version>); empty for newest soaked pre-release
+        description: Release tag to promote (v<version>); empty for newest soaked GHCR build
         required: false
         default: ''
       soak_hours:
-        description: Minimum pre-release soak age in hours
+        description: Minimum OCI build soak age in hours
         required: false
         default: '48'
       force:
@@ -243,7 +243,7 @@ jobs:
     needs: [select, verify-provenance, e2e, e2e-upgrade, e2e-upgrade-sysexts]
     if: ${{ !cancelled() && needs.select.outputs.promote == 'true' && needs.verify-provenance.result == 'success' && needs.e2e.result == 'success' && (needs.e2e-upgrade.result == 'success' || needs.e2e-upgrade.result == 'skipped') && (needs.e2e-upgrade-sysexts.result == 'success' || needs.e2e-upgrade-sysexts.result == 'skipped') }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     environment: release
     permissions:
       contents: write
@@ -266,12 +266,18 @@ jobs:
           url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
           checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
 
+      - name: Put temporary downloads on the runner's large disk
+        run: |
+          set -euo pipefail
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/tmp
+
       - name: Promote OCI tags and GitHub Release to stable
         id: promote
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
+          TMPDIR: /mnt/tmp
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin

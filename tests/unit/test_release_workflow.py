@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))
 CACHE_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "cache-warm.yml").read_text(encoding="utf-8"))["jobs"]
 PROMOTE_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))["jobs"]
+E2E_JOBS = yaml.safe_load((ROOT / ".github" / "workflows" / "e2e-opt-in.yml").read_text(encoding="utf-8"))["jobs"]
 JOBS = WORKFLOW["jobs"]
 RELEASE = JOBS["release"]
 DRY_RUN = JOBS["release-dry-run"]
@@ -53,12 +54,15 @@ def test_oras_is_pinned_identically_in_both_jobs() -> None:
     promote = PROMOTE_JOBS["promote"]
     select = PROMOTE_JOBS["select"]
     upgrade = PROMOTE_JOBS["e2e-upgrade"]
+    upgrade_sysexts = PROMOTE_JOBS["e2e-upgrade-sysexts"]
+    e2e_release = E2E_JOBS["release"]
+    e2e = E2E_JOBS["e2e"]
     pins = [
         json.dumps({"uses": s["uses"], "with": s["with"]}, sort_keys=True)
-        for job in (RELEASE, DRY_RUN, select, upgrade, promote)
+        for job in (RELEASE, DRY_RUN, select, upgrade, upgrade_sysexts, promote, e2e_release, e2e)
         for s in steps(job, "oras-project/setup-oras@")
     ]
-    assert len(pins) == 5
+    assert len(pins) == 8
     assert len(set(pins)) == 1
     assert "checksum" in json.loads(pins[0])["with"]
 

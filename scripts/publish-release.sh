@@ -588,8 +588,9 @@ cmd_promote_candidate() {
             created_epoch="$(jq -r '(.annotations["org.opencontainers.image.created"] // empty) | if . == "" then empty else fromdateiso8601 end' <<<"${manifest}" 2>/dev/null || true)"
             [ -n "${created_epoch}" ] || continue
             if [ $(( now - created_epoch )) -ge "${min_age}" ]; then
-                ver="${cand}"
                 sha="$(jq -r '.annotations["org.opencontainers.image.revision"] // empty' <<<"${manifest}")"
+                [ -n "${sha}" ] || continue
+                ver="${cand}"
                 break
             fi
         done < <(grep -E '^[0-9][0-9A-Za-z.]{0,16}$' <<<"${raw_tags}" | sort -Vr)
@@ -676,28 +677,23 @@ cmd_promote_stable() {
 
     local state newest latest=--latest=false tmp=""
     state="$(release_state "${repo}" "${tag}")"
+    newest="$(published_github_versions "${repo}" | tail -n1)"
+    if is_newest "${ver}" "${newest}"; then
+        latest=--latest
+    fi
     if [ "${state}" = published ]; then
-        newest="$(published_github_versions "${repo}" | tail -n1)"
-        if is_newest "${ver}" "${newest}"; then
-            latest=--latest
-        else
+        if [ "${latest}" != --latest ]; then
             echo "::notice title=Not the latest release::${tag} is older than v${newest}, which stays Latest"
         fi
         retry 3 gh release edit "${tag}" --repo "${repo}" --prerelease=false "${latest}" \
             || die "promoting ${tag} to stable failed"
     else
         [ -n "${sha}" ] || die "${ref}@${digest} has no org.opencontainers.image.revision annotation"
-        newest="$(published_github_versions "${repo}" | tail -n1)"
-        if is_newest "${ver}" "${newest}"; then
-            latest=--latest
-        else
-            echo "::notice title=Not the latest release::${tag} is older than v${newest}, which stays Latest"
-        fi
         tmp="$(mktemp -d)"
         # shellcheck disable=SC2064
-        trap "rm -rf '${tmp}'" RETURN
+        trap "rm -rf '${tmp}'" EXIT RETURN
         oras pull "${flags[@]}" -o "${tmp}" "${ref}@${digest}"
-        cmd_verify "${tmp}" "${ver}" "${keyring}" --existing
+        GITHUB_OUTPUT=/dev/null cmd_verify "${tmp}" "${ver}" "${keyring}" --existing
         GITHUB_SHA="${sha}" GITHUB_REPOSITORY="${repo}" cmd_release "${tmp}" "${ver}"
     fi
 
@@ -718,8 +714,8 @@ cmd_promote_stable() {
 }
 
 # Point REF:CHANNEL at REF:VERSION when VERSION is at or above the current
-# channel tag. Used after creating the GitHub Release so mutable channel tags
-# never advance before their matching git tag exists.
+# channel tag. Used after updating the rolling pre-release channel so mutable
+# OCI channel tags advance only after the GitHub channel assets are updated.
 cmd_tag_channel() {
     [ $# -ge 3 ] || die "usage: tag-channel VERSION REF CHANNEL [--plain-http]"
     local ver="$1" ref="$2" channel="$3" flags=()
