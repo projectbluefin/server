@@ -21,6 +21,11 @@
 #                              unit that retries (Restart=on-failure) may fail once while
 #                              the node comes up. The probe's own failed=0 still has to
 #                              hold at the end, so a unit that never recovers fails the run.
+#   DOGFOOD_ALLOW_ANOMALIES=1  --check ignores kernel/systemd anomaly patterns (BUG:, Oops:,
+#                              Call Trace:, OOM, segfault, dm-verity corruption, ordering
+#                              cycles) in the guest journal and serial log. Secure Boot
+#                              lockdown is still required.
+#   DOGFOOD_WATCHDOG=i6300esb  attach an Intel 6300ESB PCI hardware watchdog with reset action
 #   DOGFOOD_MAX_BOOT_FAILURES=<n>  --check stops early after <n> "BOOT FAILED"
 #                                  summaries (default 2; 0 disables, e.g. for
 #                                  boot-counted rollback tests that allow 3 tries)
@@ -234,6 +239,12 @@ if [ -n "${DOGFOOD_STATE_DISK:-}" ]; then
     [ -f "${DOGFOOD_STATE_DISK}" ] || truncate -s 8G "${DOGFOOD_STATE_DISK}"
     qemu+=(-drive "if=virtio,format=raw,file=${DOGFOOD_STATE_DISK}")
 fi
+if [ -n "${DOGFOOD_WATCHDOG:-}" ]; then
+    case "${DOGFOOD_WATCHDOG}" in
+        i6300esb) qemu+=(-device i6300esb -watchdog-action reset) ;;
+        *) echo "ERROR: DOGFOOD_WATCHDOG must be i6300esb (got ${DOGFOOD_WATCHDOG})" >&2; exit 1 ;;
+    esac
+fi
 if [ -n "${DOGFOOD_IGNITION:-}" ]; then
     qemu+=(-smbios "$(cred ignition.config "${DOGFOOD_IGNITION}")")
 fi
@@ -266,6 +277,8 @@ fi
 cat > "${work}/probe.sh" <<'PROBE'
 echo "PROBE secureboot=$(bootctl status 2>/dev/null | sed -n 's/.*Secure Boot: *//p' | head -n1)"
 echo "PROBE lockdown=$(cat /sys/kernel/security/lockdown)"
+anomalies="$(journalctl -b --no-pager -o cat 2>/dev/null | grep -E 'BUG:|Oops:|Call Trace:|Out of memory:|Killed process [0-9]+|segfault at |dm-verity:.*corrupted|Ordering cycle found' || true)"
+echo "PROBE anomalies=$(printf '%s\n' "${anomalies}" | grep -c . || true) $(printf '%s' "${anomalies}" | head -n 3 | tr '\n' ' ')"
 echo "PROBE usr=$(findmnt -no SOURCE,FSTYPE,OPTIONS /usr)"
 echo "PROBE root=$(findmnt -no FSTYPE /)"
 echo "PROBE verity=$(veritysetup status usr | sed -n 's/^ *status: *//p')"
@@ -418,6 +431,11 @@ failed="$(grep -a '\[FAILED\]' "${dir}/dogfood-serial.log" || true)"
 if [ -n "${DOGFOOD_RETRY_OK:-}" ]; then
     failed="$(printf '%s\n' "${failed}" | grep -avE -- "${DOGFOOD_RETRY_OK}" || true)"
 fi
+anomaly_re='BUG:|Oops:|Call Trace:|Out of memory:|Killed process [0-9]+|segfault at |dm-verity:.*corrupted|Ordering cycle found'
+serial_anomalies=""
+if [ "${DOGFOOD_ALLOW_ANOMALIES:-0}" != 1 ] && [ "${max_boot_failures}" -gt 0 ] && [ "${max_boot_failures}" -le 2 ]; then
+    serial_anomalies="$(grep -aE "${anomaly_re}" "${dir}/dogfood-serial.log" | grep -av '^PROBE anomalies=' | head -n 5 || true)"
+fi
 if [ "${status}" = 0 ] && [ -n "${DOGFOOD_EXPECT:-}" ] && ! grep -aqE -- "${DOGFOOD_EXPECT}" "${dir}/dogfood-serial.log"; then
     echo "FAIL: booted, but the probe output does not match DOGFOOD_EXPECT=${DOGFOOD_EXPECT}" >&2
     status=1
@@ -437,6 +455,16 @@ elif [ "${status}" = 0 ] && ! grep -aq 'PROBE secureboot=enabled' "${dir}/dogfoo
     # Firmware that refuses the enrollment payloads boots on in setup mode,
     # where nothing is verified; that is not a Secure Boot boot.
     echo "FAIL: booted without Secure Boot ($(grep -aoE 'PROBE secureboot=.*' "${dir}/dogfood-serial.log" | head -n1)); see the enrollment messages in the serial log" >&2
+    status=1
+elif [ "${status}" = 0 ] && ! grep -aqE 'PROBE lockdown=.*\[(integrity|confidentiality)\]' "${dir}/dogfood-serial.log"; then
+    echo "FAIL: booted under Secure Boot without kernel lockdown enforced ($(grep -aoE 'PROBE lockdown=.*' "${dir}/dogfood-serial.log" | head -n1))" >&2
+    status=1
+elif [ "${status}" = 0 ] && [ "${DOGFOOD_ALLOW_ANOMALIES:-0}" != 1 ] && ! grep -aq 'PROBE anomalies=0' "${dir}/dogfood-serial.log"; then
+    echo "FAIL: guest journal reported kernel/systemd anomalies: $(grep -aoE 'PROBE anomalies=.*' "${dir}/dogfood-serial.log" | head -n1)" >&2
+    status=1
+elif [ "${status}" = 0 ] && [ -n "${serial_anomalies}" ]; then
+    echo "FAIL: serial log reported kernel/systemd anomalies:" >&2
+    echo "${serial_anomalies}" >&2
     status=1
 elif [ "${status}" = 0 ] && [ -z "${failed}" ] && grep -aq 'PROBE failed=0' "${dir}/dogfood-serial.log"; then
     echo "PASS: ${boot} boot with no failed units (serial log: ${dir}/dogfood-serial.log)"

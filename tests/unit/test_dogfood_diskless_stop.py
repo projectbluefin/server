@@ -43,6 +43,8 @@ exec sleep 300
 SUMMARY = "BLUEFIN: BOOT FAILED\\nLast errors (journalctl -b -p err):\\nRebooting in 60 s\\n"
 GOOD_PROBE = (
     "PROBE secureboot=enabled (user)\\n"
+    "PROBE lockdown=none [integrity] confidentiality\\n"
+    "PROBE anomalies=0 \\n"
     "PROBE updatectl-features=ok zfs \\n"
     "PROBE etc-writable=0 \\n"
     "PROBE identity=ok hostname=bluefin-1234abcd\\n"
@@ -168,3 +170,68 @@ def test_boot_failure_limit_can_be_disabled_with_zero(tmp_path: Path) -> None:
 def test_dogfood_install_rollback_step_allows_three_boot_tries() -> None:
     install_script = (ROOT / "scripts" / "dogfood-install.sh").read_text(encoding="utf-8")
     assert "DOGFOOD_MAX_BOOT_FAILURES=4" in install_script
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "kernel: BUG: kernel NULL pointer dereference",
+        "kernel: Oops: 0000 [#1] SMP",
+        "kernel: Out of memory: Killed process 1234 (foo)",
+        "systemd[1]: foo.service: Ordering cycle found, deleting job",
+    ],
+)
+def test_serial_log_anomaly_fails_positive_boot(tmp_path: Path, line: str) -> None:
+    result, _ = run(tmp_path, f"{line}\\n", GOOD_PROBE + "PROBE failed=0 \\n")
+    assert result.returncode == 1
+    assert "serial log reported kernel/systemd anomalies" in result.stderr
+
+
+def test_guest_journal_anomaly_fails_positive_boot(tmp_path: Path) -> None:
+    bad_probe = GOOD_PROBE.replace(
+        "PROBE anomalies=0 \\n",
+        "PROBE anomalies=1 kernel: BUG: soft lockup\\n",
+    )
+    result, _ = run(tmp_path, "", bad_probe + "PROBE failed=0 \\n")
+    assert result.returncode == 1
+    assert "guest journal reported kernel/systemd anomalies" in result.stderr
+
+
+def test_allow_anomalies_bypasses_anomaly_checks_only(tmp_path: Path) -> None:
+    bad_probe = GOOD_PROBE.replace(
+        "PROBE anomalies=0 \\n",
+        "PROBE anomalies=1 dm-verity: corrupted\\n",
+    )
+    passed, _ = run(
+        tmp_path,
+        "kernel: BUG: expected fault injection\\n",
+        bad_probe + "PROBE failed=0 \\n",
+        DOGFOOD_ALLOW_ANOMALIES="1",
+    )
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    assert "PASS" in passed.stdout
+
+
+def test_unlocked_kernel_fails_even_when_anomalies_allowed(tmp_path: Path) -> None:
+    unlocked = GOOD_PROBE.replace(
+        "PROBE lockdown=none [integrity] confidentiality\\n",
+        "PROBE lockdown=[none] integrity confidentiality\\n",
+    )
+    result, _ = run(
+        tmp_path,
+        "",
+        unlocked + "PROBE failed=0 \\n",
+        DOGFOOD_ALLOW_ANOMALIES="1",
+    )
+    assert result.returncode == 1
+    assert "without kernel lockdown enforced" in result.stderr
+
+
+def test_watchdog_hook_attaches_i6300esb_and_rejects_unknown(tmp_path: Path) -> None:
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    res_bad, _ = run(bad, "", GOOD_PROBE + "PROBE failed=0 \\n", DOGFOOD_WATCHDOG="bogus")
+    assert res_bad.returncode == 1
+    assert "DOGFOOD_WATCHDOG must be i6300esb" in res_bad.stderr
+    script_text = SCRIPT.read_text(encoding="utf-8")
+    assert "qemu+=(-device i6300esb -watchdog-action reset)" in script_text
