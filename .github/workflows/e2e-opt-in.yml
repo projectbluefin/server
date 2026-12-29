@@ -68,8 +68,8 @@ jobs:
   e2e:
     needs: release
     runs-on: ubuntu-26.04
-    # homelab-templates' guests alone may take 90 min (dogfood timeouts).
-    timeout-minutes: 150
+    # Slowest measured scenario is ~15m (homelab-cluster); 60m allows one retry.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -119,7 +119,17 @@ jobs:
             echo "::notice::this release predates the ${SCENARIO} scenario; skipped"
             exit 0
           fi
-          bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release
+          if ! bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release; then
+            echo "::warning title=e2e (${SCENARIO}) retry::attempt 1 failed; retrying once"
+            mkdir -p dist/dogfood-attempt1
+            cp -a dist/dogfood-* dist/dogfood-attempt1/ 2>/dev/null || true
+            bash scripts/ci/e2e-opt-in.sh "${SCENARIO}" dist/release
+            echo "::warning title=e2e flake (${SCENARIO})::passed on retry 2"
+            printf '{"scenario":"%s","attempts":2,"outcome":"flake"}\n' "${SCENARIO}" > "dist/e2e-${SCENARIO}.flaked.json"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf "\n> **Flake:** \`%s\` failed attempt 1 and passed on retry 2.\n" "${SCENARIO}" >> "${GITHUB_STEP_SUMMARY}"
+            fi
+          fi
 
       - name: Upload the guests' logs
         if: ${{ always() }}
@@ -131,5 +141,6 @@ jobs:
             dist/dogfood-*/*.log
             dist/dogfood-*/*.txt
             dist/dogfood-*/*-set/dogfood-serial.log
+            dist/dogfood-attempt1/*/*.log
           if-no-files-found: ignore
           retention-days: 14

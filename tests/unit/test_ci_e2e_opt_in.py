@@ -156,6 +156,8 @@ def test_guest_logs_are_uploaded_without_the_release_image_symlinks(tmp_path: Pa
         "dist/dogfood-mdns/b-set/dogfood-serial.log",
         "dist/dogfood-homelab-cluster/cp-set/dogfood-serial.log",
         "dist/dogfood-homelab-cluster/node-set/dogfood-serial.log",
+        "dist/e2e-mdns.flaked.json",
+        "dist/dogfood-attempt1/dogfood-mdns/a.log",
     }
     images = {"dist/release/bluefin-server_1.2.raw", "dist/release/kubeadm_1.2.raw.zst"}
     excluded = {"dist/dogfood-mdns/disk.raw", "dist/dogfood-mdns/serve/unrelated.log"}
@@ -172,6 +174,72 @@ def test_guest_logs_are_uploaded_without_the_release_image_symlinks(tmp_path: Pa
                for p in tmp_path.glob(pattern)}
     assert evidence <= matched
     assert not excluded & matched
+
+
+def test_e2e_step_retries_once_and_marks_flake(tmp_path: Path) -> None:
+    step = next(s for s in JOBS["e2e"]["steps"] if s.get("name", "").startswith("End to end"))
+    assert JOBS["e2e"]["timeout-minutes"] == 60
+
+    def run_case(outcomes: list[int]) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+        work = tmp_path / f"case-{'-'.join(map(str, outcomes))}"
+        (work / "scripts" / "ci").mkdir(parents=True)
+        (work / "dist" / "dogfood-mdns").mkdir(parents=True)
+        (work / "dist" / "dogfood-mdns" / "a.log").write_text("attempt1", encoding="utf-8")
+        counter = work / "count"
+        summary = work / "summary.md"
+        script_path = work / "scripts" / "ci" / "e2e-opt-in.sh"
+        codes = " ".join(str(c) for c in outcomes)
+        script_path.write_text(
+            f'#!/usr/bin/env bash\n'
+            f'if [ "${{1:-}}" = "--scenarios" ]; then echo mdns; exit 0; fi\n'
+            f'codes=({codes})\n'
+            f'n=$(cat "{counter}" 2>/dev/null || echo 0)\n'
+            f'echo $((n+1)) > "{counter}"\n'
+            f'exit "${{codes[$n]}}"\n',
+            encoding="utf-8",
+        )
+        script_path.chmod(0o755)
+        res = subprocess.run(
+            [BASH, "-c", step["run"]],
+            cwd=work,
+            env={**os.environ, "SCENARIO": "mdns", "GITHUB_STEP_SUMMARY": str(summary)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res, work, summary
+
+    # Attempt 1 passes: no retry, no flake marker.
+    res_ok, work_ok, _ = run_case([0])
+    assert res_ok.returncode == 0
+    assert not (work_ok / "dist" / "e2e-mdns.flaked.json").exists()
+
+    # Attempt 1 fails, attempt 2 passes: warning, flake marker, preserved logs.
+    res_flake, work_flake, summary_flake = run_case([1, 0])
+    assert res_flake.returncode == 0
+    assert "::warning title=e2e flake (mdns)::passed on retry 2" in res_flake.stdout
+    marker = json.loads((work_flake / "dist" / "e2e-mdns.flaked.json").read_text(encoding="utf-8"))
+    assert marker == {"scenario": "mdns", "attempts": 2, "outcome": "flake"}
+    assert (work_flake / "dist" / "dogfood-attempt1" / "dogfood-mdns" / "a.log").is_file()
+    assert "Flake:" in summary_flake.read_text(encoding="utf-8")
+
+    # Both attempts fail: hard failure.
+    res_fail, work_fail, _ = run_case([1, 1])
+    assert res_fail.returncode != 0
+    assert not (work_fail / "dist" / "e2e-mdns.flaked.json").exists()
+
+
+def test_promote_stable_rejects_unexpected_upgrade_skips_and_tracks_flakes() -> None:
+    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote-stable.yml").read_text(encoding="utf-8"))
+    promote_if = promote["jobs"]["promote"]["if"]
+    assert "needs.e2e-upgrade.result == 'skipped' && needs.select.outputs.previous_tag == ''" in promote_if
+    assert "needs.e2e-upgrade-sysexts.result == 'skipped' && needs.select.outputs.previous_tag == ''" in promote_if
+    status = promote["jobs"]["status"]
+    assert "needs.select.outputs.forced == 'true'" in status["if"]
+    step_names = [s.get("name") for s in status["steps"]]
+    assert "Download e2e flake markers" in step_names
+    assert "Track flaky e2e scenarios" in step_names
+    assert "Record forced promotion audit issue" in step_names
 
 
 def test_workflow_is_read_only_and_secret_free() -> None:
