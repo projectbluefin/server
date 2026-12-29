@@ -306,13 +306,21 @@ cmd_taggable() {
 }
 
 cmd_release() {
-    [ $# -ge 2 ] || die "usage: release DIR VERSION [--dry-run] [--prerelease]"
-    local dir="$1" ver="$2" dry=0 prerelease=0
+    [ $# -ge 2 ] || die "usage: release DIR VERSION [--dry-run] [--prerelease] [--built-at TS] [--promoted-at TS]"
+    local dir="$1" ver="$2" dry=0 prerelease=0 built_at="" promoted_at=""
     shift 2
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) dry=1 ;;
             --prerelease) prerelease=1 ;;
+            --built-at)
+                [ $# -ge 2 ] || die "--built-at requires a timestamp"
+                built_at="$2"
+                shift ;;
+            --promoted-at)
+                [ $# -ge 2 ] || die "--promoted-at requires a timestamp"
+                promoted_at="$2"
+                shift ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -371,6 +379,12 @@ cmd_release() {
     if [ -n "${prev_ver}" ]; then
         commits_json="$(gh api "repos/${repo}/compare/v${prev_ver}...${sha}" --jq '.commits' 2>/dev/null || echo '[]')"
         notes_args+=(--prev-tag "v${prev_ver}")
+    fi
+    if [ -n "${built_at}" ]; then
+        notes_args+=(--built-at "${built_at}")
+    fi
+    if [ -n "${promoted_at}" ]; then
+        notes_args+=(--promoted-at "${promoted_at}")
     fi
 
     local report
@@ -674,6 +688,9 @@ cmd_promote_stable() {
     [ "${manifest_ver}" = "${ver}" ] \
         || die "${ref}@${digest} declares version '${manifest_ver}', expected '${ver}'"
     sha="$(jq -r '.annotations["org.opencontainers.image.revision"] // empty' <<<"${manifest}")"
+    local built_at promoted_at
+    built_at="$(jq -r '.annotations["org.opencontainers.image.created"] // empty' <<<"${manifest}")"
+    promoted_at="${PROMOTED_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
     local state newest latest=--latest=false tmp=""
     state="$(release_state "${repo}" "${tag}")"
@@ -685,7 +702,21 @@ cmd_promote_stable() {
         if [ "${latest}" != --latest ]; then
             echo "::notice title=Not the latest release::${tag} is older than v${newest}, which stays Latest"
         fi
-        retry 3 gh release edit "${tag}" --repo "${repo}" --prerelease=false "${latest}" \
+        local edit_args=("${tag}" --repo "${repo}" --prerelease=false "${latest}")
+        local existing_body banner=""
+        existing_body="$(gh release view "${tag}" --repo "${repo}" --json body --jq '.body // empty' 2>/dev/null || true)"
+        # shellcheck disable=SC2016
+        if [ -n "${existing_body}" ] && [[ "${existing_body}" != *'**Promoted to `stable`:**'* ]]; then
+            local timeline_args=(--version "${ver}" --sha "${sha:-0000000}" --repo "${repo}" --promoted-at "${promoted_at}" --timeline-only)
+            if [ -n "${built_at}" ]; then
+                timeline_args+=(--built-at "${built_at}")
+            fi
+            banner="$(python3 "${RELEASE_NOTES}" "${timeline_args[@]}")"
+            if [ -n "${banner}" ]; then
+                edit_args+=(--notes "${banner}"$'\n\n'"${existing_body}")
+            fi
+        fi
+        retry 3 gh release edit "${edit_args[@]}" \
             || die "promoting ${tag} to stable failed"
     else
         [ -n "${sha}" ] || die "${ref}@${digest} has no org.opencontainers.image.revision annotation"
@@ -694,7 +725,11 @@ cmd_promote_stable() {
         trap "rm -rf '${tmp}'" EXIT RETURN
         oras pull "${flags[@]}" -o "${tmp}" "${ref}@${digest}"
         GITHUB_OUTPUT=/dev/null cmd_verify "${tmp}" "${ver}" "${keyring}" --existing
-        GITHUB_SHA="${sha}" GITHUB_REPOSITORY="${repo}" cmd_release "${tmp}" "${ver}"
+        local release_args=("${tmp}" "${ver}" --promoted-at "${promoted_at}")
+        if [ -n "${built_at}" ]; then
+            release_args+=(--built-at "${built_at}")
+        fi
+        GITHUB_SHA="${sha}" GITHUB_REPOSITORY="${repo}" cmd_release "${release_args[@]}"
     fi
 
     local t current tagged
@@ -816,13 +851,14 @@ cmd_release_channel() {
     done
 
     local server_url="${GITHUB_SERVER_URL:-https://github.com}"
+    local built_at="${BUILT_AT:-$(date -u '+%Y-%m-%d %H:%M UTC')}"
     local commits_json="[]"
     local notes_args=(
         --version "${ver}"
         --sha "${sha}"
         --repo "${repo}"
         --server-url "${server_url}"
-        --intro "Rolling \`${channel}\` channel build \`${ver}\` (\`${sha:0:7}\`)."
+        --intro "Rolling \`${channel}\` channel build \`${ver}\` (\`${sha:0:7}\`, built ${built_at})."
         --head-ref "${sha}"
         --commits-json -
     )

@@ -197,3 +197,72 @@ def test_render_release_notes_with_intro_and_head_ref() -> None:
     )
     assert res.stdout.startswith("Rolling `testing` channel build `26.12.5900` (`3c0618b`).\n\n## Changelog\n")
     assert f"**Full Changelog**: https://github.com/projectbluefin/server/compare/{prev}...{sha}" in res.stdout
+
+
+def test_render_timeline_both_single_and_only() -> None:
+    sha = "044b28811c37953c7304aaf2f40be36a70cf6c06"
+    both = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--version", "26.12.5743",
+            "--sha", sha,
+            "--repo", "projectbluefin/server",
+            "--built-at", "2026-12-26T23:14:37Z",
+            "--promoted-at", "2026-12-29T14:03:15Z",
+        ],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    expected = "> **Promoted to `stable`:** 2026-12-29 14:03 UTC · **Built:** 2026-12-26 23:14 UTC (`044b288`, soaked 62h in `testing`)"
+    assert both.stdout.startswith(expected + "\n\n## Changelog\n")
+
+    only = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--version", "26.12.5743",
+            "--sha", sha,
+            "--repo", "projectbluefin/server",
+            "--built-at", "2026-12-26T23:14:37Z",
+            "--promoted-at", "2026-12-29T14:03:15Z",
+            "--timeline-only",
+        ],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert only.stdout == expected + "\n"
+
+    promoted_only = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--version", "26.12.5743",
+            "--sha", sha,
+            "--repo", "projectbluefin/server",
+            "--promoted-at", "2026-12-29T14:03:15Z",
+            "--timeline-only",
+        ],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert promoted_only.stdout == "> **Promoted to `stable`:** 2026-12-29 14:03 UTC (`044b288`)\n"
+
+    built_only = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--version", "26.12.5743",
+            "--sha", sha,
+            "--repo", "projectbluefin/server",
+            "--built-at", "2026-12-26T23:14:37Z",
+            "--timeline-only",
+        ],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert built_only.stdout == "> **Built:** 2026-12-26 23:14 UTC (`044b288`)\n"
