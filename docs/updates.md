@@ -6,8 +6,9 @@ Bluefin Server uses `systemd-sysupdate` (`updatectl`) for atomic A/B OS updates 
 
 | Channel | Tag / OCI Ref | Cadence | Purpose |
 |---|---|---|---|
-| **testing** | Rolling GitHub Pre-release `testing` (and immutable `v<ver>`), `ghcr.io/projectbluefin/bluefin-server:testing` | Every merge to `main` | Continuous integration builds. |
+| **testing** | Rolling GitHub Pre-release `testing` (`x86_64` only), `ghcr.io/projectbluefin/bluefin-server:<ver>,testing` | Every merge to `main` | Continuous integration builds. |
 | **stable** | GitHub Latest `v<ver>`, `ghcr.io/projectbluefin/bluefin-server:stable`, `:latest` | Promoted weekly on Tuesdays | Releases aged ≥ 48h that pass provenance and E2E checks. |
+| **stable-aarch64** | Rolling GitHub Pre-release `stable-aarch64`, `ghcr.io/projectbluefin/bluefin-server-aarch64:<ver>,stable,latest` | Built weekly on Tuesdays (`14:00 UTC`) | Matches the current `x86_64` GitHub Latest version (non-blocking). |
 
 ## Check and Apply Updates
 

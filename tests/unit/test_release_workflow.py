@@ -99,7 +99,7 @@ def test_no_checkout_persists_credentials() -> None:
 
 def test_signing_secrets_only_reach_main_only_environments() -> None:
     # `release` accepts only main; `bst-cache` accepts main and
-    # `gh-readonly-queue/main/*` (merge_group). Pull requests and nightly runs
+    # `gh-readonly-queue/main/*` (merge_group). Pull requests
     # get no environment at all, and signing secrets stay gated on release==true.
     build = JOBS["build"]
     assert build["environment"] == (

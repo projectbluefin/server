@@ -18,7 +18,6 @@ set -euo pipefail
 
 buckets=(diskless install installer installer-disks sysexts)
 release="${RELEASE:-false}"
-nightly="${NIGHTLY:-false}"
 list=false
 
 # scenario <name> [VAR=value ...] -- <script> [<arg> ...]
@@ -103,11 +102,6 @@ bucket_install() {
     else
         scenario "Install, A/B update and boot-counted rollback" DOGFOOD_SYSEXT=zfs,nvidia \
             -- scripts/dogfood-install.sh dist/diskless dist/diskless-next dist/diskless-broken
-        if [ "${nightly}" = true ]; then
-            scenario "Boot-deadline rollback on a failed unit" DOGFOOD_BROKEN=unit DOGFOOD_SYSEXT=zfs \
-                DOGFOOD_STATE=dist/dogfood-install-deadline \
-                -- scripts/dogfood-install.sh dist/diskless dist/diskless-next dist/diskless-broken
-        fi
     fi
 }
 

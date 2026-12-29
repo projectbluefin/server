@@ -75,16 +75,17 @@ sudo rm -f /etc/tmpfiles.d/bluefin-testing.conf /run/sysupdate.d
 ```
 
 - Because `/run/sysupdate.d` outranks `/usr/lib/sysupdate.d` and sits below `/etc/sysupdate.d`, enabled optional features (`/etc/sysupdate.d/<feature>.feature.d/`) continue to work in lock-step.
+- `testing` is `x86_64`-only; independent components (`k0s`, `nvidia-container-toolkit`) stay on `releases/latest/download/`.
 - **Upgrading from an older `testing` setup:** If a node previously used `/etc/bluefin/channel`, add `/etc/tmpfiles.d/bluefin-testing.conf` above after updating; rolling back to a pre-cutover image requires removing `/etc/tmpfiles.d/bluefin-testing.conf` first.
 - To return to the previous `stable` slot sooner, select it in the `systemd-boot` menu (or run `sudo bootctl set-oneshot <entry-id>` using an entry ID from `sudo bootctl list`, then reboot).
 
 ### Diskless / network-boot nodes
 
-Diskless nodes have no A/B slots. Point Booty (or your HTTP/PXE boot server) at `ghcr.io/projectbluefin/bluefin-server:testing` (or a specific pre-release tag `v<ver>` from GitHub Releases) and reboot. To return to `stable`, point the boot server back to `ghcr.io/projectbluefin/bluefin-server:stable` (or `:latest`) and reboot. See [Network Boot](network-boot.md).
+Diskless nodes have no A/B slots. Point Booty (or your HTTP/PXE boot server) at `ghcr.io/projectbluefin/bluefin-server:testing` (or a specific build tag `ghcr.io/projectbluefin/bluefin-server:<ver>`) and reboot. To return to `stable`, point the boot server back to `ghcr.io/projectbluefin/bluefin-server:stable` (or `:latest`) and reboot. See [Network Boot](network-boot.md).
 
 ### Fresh USB installs
 
-Download `bluefin-server-installer_<ver>.raw` (or `bluefin-server-netboot_<ver>.esp.raw` for USB diskless boot) from a pre-release on [GitHub Releases](https://github.com/projectbluefin/server/releases) (or pull from `ghcr.io/projectbluefin/bluefin-server:testing`), verify it against `SHA256SUMS.gpg` per [Updates and Verification](updates.md#verify-a-release), and flash it per [Offline USB Installer](usb-installer.md#write-the-usb-stick).
+Download `bluefin-server-installer_<ver>.raw` (or `bluefin-server-netboot_<ver>.esp.raw` for USB diskless boot) from the rolling `testing` pre-release on [GitHub Releases](https://github.com/projectbluefin/server/releases/tag/testing) (or pull from `ghcr.io/projectbluefin/bluefin-server:testing`), verify it against `SHA256SUMS.gpg` per [Updates and Verification](updates.md#verify-a-release), and flash it per [Offline USB Installer](usb-installer.md#write-the-usb-stick).
 
 ### Verify the active version
 
