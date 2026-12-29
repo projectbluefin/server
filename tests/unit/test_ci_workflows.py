@@ -321,13 +321,25 @@ def test_every_renovate_custom_manager_matches_live_files() -> None:
 
 def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     # Global minimumReleaseAge would freeze git-refs/git-tags/HTML datasources.
+    # All enabled updates are batched into one weekly Tuesday post-release PR so
+    # Renovate churn never resets the 48h :testing soak window.
     assert "minimumReleaseAge" not in RENOVATE
     assert RENOVATE["timezone"] == "UTC"
     schedule = ["after 2pm and before 6pm on tuesday"]
+    assert RENOVATE["schedule"] == schedule
+    assert RENOVATE["automergeSchedule"] == schedule
+    assert RENOVATE["updateNotScheduled"] is False
+    assert RENOVATE["groupName"] == "weekly-updates"
+    assert RENOVATE["groupSlug"] == "weekly-updates"
+    assert RENOVATE["separateMajorMinor"] is False
+    assert RENOVATE["separateMultipleMajor"] is False
+    assert RENOVATE["separateMultipleMinor"] is False
 
     timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files"}
     timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk"}
     for rule in RENOVATE["packageRules"]:
+        assert "schedule" not in rule, f"per-rule schedule splits the weekly batch: {rule}"
+        assert "groupName" not in rule, f"per-rule groupName splits the weekly batch: {rule}"
         if "minimumReleaseAge" not in rule:
             continue
         bad_ds = set(rule.get("matchDatasources", [])) & timestampless
@@ -342,19 +354,13 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     }
     assert by_manager[("github-actions",)]["minimumReleaseAge"] == "5 days"
     assert by_manager[("github-actions",)]["automerge"] is False
-    assert by_manager[("github-actions",)]["groupName"] == "ci-workflows"
-    assert by_manager[("github-actions",)]["schedule"] == schedule
     assert by_manager[("pip_requirements",)]["minimumReleaseAge"] == "5 days"
     assert by_manager[("pip_requirements",)]["automerge"] is True
-    assert by_manager[("pip_requirements",)]["groupName"] == "ci-deps"
-    assert by_manager[("pip_requirements",)]["schedule"] == schedule
 
     just_rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["casey/just"]]
     assert len(just_rules) == 1
     assert just_rules[0]["minimumReleaseAge"] == "5 days"
     assert just_rules[0]["automerge"] is False
-    assert just_rules[0]["groupName"] == "ci-workflows"
-    assert just_rules[0]["schedule"] == schedule
 
     docker_ci = [
         r for r in RENOVATE["packageRules"]
@@ -363,22 +369,38 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert len(docker_ci) == 1
     assert docker_ci[0]["minimumReleaseAge"] == "5 days"
     assert docker_ci[0]["automerge"] is True
-    assert docker_ci[0]["groupName"] == "ci-deps"
-    assert docker_ci[0]["schedule"] == schedule
 
-    upstream = next(r for r in RENOVATE["packageRules"] if r.get("groupName") == "upstream-binaries")
+    upstream = next(
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchDatasources") == ["github-releases", "docker", "pypi", "custom.kernel-org"]
+    )
     assert upstream["minimumReleaseAge"] == "5 days"
-    assert upstream["schedule"] == schedule
     assert upstream["automerge"] is True
 
     for pkg in ("linux-lts", "Homebrew/brew"):
         rule = next(r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == [pkg])
         assert rule["minimumReleaseAge"] == "5 days"
-        assert rule["schedule"] == schedule
         assert rule["automerge"] is True
 
+    pause_rule = next(r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["registry.k8s.io/pause"])
+    assert pause_rule["minimumReleaseAge"] == "5 days"
+    assert pause_rule["automerge"] is True
+
+    vendored_rule = next(
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchPackageNames") == ["ROCm/container-toolkit", "Umio-Yasuno/amdgpu_top"]
+    )
+    assert vendored_rule["minimumReleaseAge"] == "5 days"
+    assert vendored_rule["automerge"] is False
+
+    pg_rule = next(
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchPackageNames") == ["docker.io/library/postgres"] and "automerge" in r
+    )
+    assert pg_rule["minimumReleaseAge"] == "5 days"
+    assert pg_rule["automerge"] is False
+
     assert by_manager[("gomod", "pre-commit")]["minimumReleaseAge"] == "5 days"
-    assert by_manager[("gomod", "pre-commit")]["schedule"] == schedule
     assert by_manager[("gomod", "pre-commit")]["automerge"] is True
 
 
