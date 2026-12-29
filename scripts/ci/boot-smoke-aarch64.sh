@@ -32,7 +32,7 @@ dir="${1:?usage: $0 <dist-dir> | --check-host-tools}"
 dir="$(realpath "${dir}")"
 
 port="${DOGFOOD_PORT:-8765}"
-mem="${DOGFOOD_MEM:-2048}"
+mem="${DOGFOOD_MEM:-4096}"
 boot_timeout="${BOOT_TIMEOUT:-1200}"
 state="$(realpath -m "${DOGFOOD_STATE:-dist/boot-smoke-aarch64}")"
 mkdir -p "${state}"
@@ -133,6 +133,9 @@ qemu_pid=$!
 deadline=$(( $(date +%s) + boot_timeout ))
 while [ "$(date +%s)" -lt "${deadline}" ]; do
     if [ -f "${work}/serial.log" ] && grep -aq '^PROBE ok$' "${work}/serial.log"; then
+        break
+    fi
+    if [ -f "${work}/serial.log" ] && [ "$(grep -ac 'BOOT FAILED' "${work}/serial.log" 2>/dev/null || true)" -ge 2 ]; then
         break
     fi
     if ! kill -0 "${qemu_pid}" 2>/dev/null; then
