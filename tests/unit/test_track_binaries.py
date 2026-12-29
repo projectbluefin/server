@@ -909,9 +909,9 @@ def test_real_pins_are_readable(name):
     assert pins
     for pin in pins:
         assert pin.url.startswith("https://") and "%{" not in pin.url
-        # Nothing is written unless it verifies against something upstream
-        # publishes: a checksum file, or for a git tag the GitHub API's commit.
-        assert pin.sums.startswith("https://") and pin.sums != pin.url, pin
+        # Tagged archives without a checksum file are hashed directly.
+        assert pin.sums.startswith("https://"), pin
+        assert (pin.sums == pin.url) == isinstance(component, track.ArchiveTagComponent), pin
         value = track.read_pin(tree, pin)
         if isinstance(component, track.GitTagComponent):
             assert component.COMMIT_RE.fullmatch(value), pin
@@ -1926,3 +1926,68 @@ def test_real_linux_lts_element_pins_include_atom():
     major = version.split(".", 1)[0]
     assert pin.sums == f"https://www.kernel.org/pub/linux/kernel/v{major}.x/sha256sums.asc"
     assert "%{linux-lts-sha256}" in tree[LINUX_LTS_ELEMENT]
+
+
+@pytest.mark.parametrize(("name", "tags", "expected"), [
+    ("intel-ucode", ["microcode-20990101", "microcode-20990102-rev1", "microcode-20990103a"], "20990101"),
+    ("amd-smi", ["rocm-7.2.99", "rocm-7.2.100", "rocm-7.3.0", "rocm-test-09212024", "therock-7.2.101"], "7.2.100"),
+    ("libdrm-amdgpu", ["libdrm-2.4.999", "libdrm-2.4.1000-rc1", "libdrm-2.5.0", "drm-2.4.1001"], "2.4.999"),
+])
+def test_archive_tags_filter_releases_and_respect_cooldown(monkeypatch, name, tags, expected):
+    from datetime import UTC, datetime
+
+    component = track.COMPONENTS[name]
+    tree = track.Tree(ROOT)
+    # Keep the test series independent of future pin bumps.
+    component.set_version(tree, {"intel-ucode": "20981231", "amd-smi": "7.2.4", "libdrm-amdgpu": "2.4.134"}[name])
+    refs = {f"refs/tags/{tag}": "a" * 40 for tag in tags}
+    monkeypatch.setattr(track, "_remote_refs", lambda url, pattern: refs)
+    published = datetime(2099, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(track, "_head_last_modified", lambda url: (True, published if not component.repo else None))
+    monkeypatch.setattr(component, "release_date", lambda version: published)
+
+    assert track.newest(component, tree) == expected
+    latest, cooling = track.select_newest(component, tree, 5, datetime(2099, 1, 3, tzinfo=UTC))
+    assert latest == component.current(tree)
+    assert (expected, 2.0) in cooling
+    latest, _ = track.select_newest(component, tree, 5, datetime(2099, 1, 6, tzinfo=UTC))
+    assert latest == expected
+
+
+def test_archive_updates_hash_buildstream_urls_and_preserve_shared_include(tmp_path, monkeypatch):
+    updates = {
+        "intel-ucode": ("20990101", "https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files/"
+                                    "archive/refs/tags/microcode-20990101.tar.gz"),
+        "amd-smi": ("7.2.99", "https://github.com/ROCm/amdsmi/archive/refs/tags/rocm-7.2.99.tar.gz"),
+        "libdrm-amdgpu": ("2.4.999", "https://dri.freedesktop.org/libdrm/libdrm-2.4.999.tar.xz"),
+    }
+    for name in updates:
+        component = track.COMPONENTS[name]
+        for path in ("include/aliases.yml", component.include, component.element):
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / path).write_bytes((ROOT / path).read_bytes())
+
+    monkeypatch.setattr(track, "_remote_refs", lambda url, ref, peeled: {ref: "a" * 40})
+    monkeypatch.setattr(track, "_download_sha256", lambda url: sha(url.encode()))
+    for name, (version, _url) in updates.items():
+        result = track.apply(tmp_path, name, version)
+        assert result.files == [track.COMPONENTS[name].include]
+        assert "no separate checksum" in track.summary(result)
+
+    tree = track.Tree(tmp_path)
+    for name, (version, url) in updates.items():
+        component = track.COMPONENTS[name]
+        assert component.current(tree) == version
+        (pin,) = component.pins(tree)
+        assert pin.url == url
+        assert track.read_pin(tree, pin) == sha(url.encode())
+        assert f"ref: '%{{{pin.key}}}'" in tree[component.element]
+
+    def unavailable(url):
+        raise track.NotFound(url)
+
+    monkeypatch.setattr(track, "_download_sha256", unavailable)
+    before = (tmp_path / component.include).read_bytes()
+    with pytest.raises(track.NotFound):
+        track.apply(tmp_path, "libdrm-amdgpu", "2.4.1000")
+    assert (tmp_path / component.include).read_bytes() == before
