@@ -52,7 +52,6 @@ def test_the_scripts_are_found() -> None:
         "scripts/dogfood-lan.sh",  # sourced, no shebang
         "files/os/libexec/bluefin-installer-disk",  # by its bash shebang
         "files/kubeadm/sysext/bluefin-kubeadm-init",  # by its sh shebang
-        ".github/scripts/propose-pr.sh",
     } <= set(SCRIPTS)
 
 

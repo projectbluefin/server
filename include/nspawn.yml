@@ -1,5 +1,6 @@
 # Single source of truth for the nspawn.org version axis.
 variables:
+  # renovate: datasource=github-releases depName=nspawn/nspawn
   nspawn-org-version: "3.4.0"
   nspawn-org-x86-64-sha256: "3e096128a6cf82633f9ff04ada6dc82115b64fb0d16d6dbd232932550ce2a475"
   nspawn-org-arm64-sha256: "cb89ab1cb518feb9bd128a941c819ea52eb6530c334683db01a19842daa2a95d"

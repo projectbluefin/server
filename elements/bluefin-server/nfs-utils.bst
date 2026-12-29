@@ -46,6 +46,7 @@ depends:
 - bluefin-server/rpcbind.bst
 
 variables:
+  # renovate: datasource=custom.kernel-nfs-utils depName=nfs-utils extractVersion=^(?<version>[0-9]+\.[0-9]+\.[0-9]+)/?$
   nfs-utils-version: 2.8.7
   statd-statedir: "%{localstatedir}/lib/nfs/statd"
 

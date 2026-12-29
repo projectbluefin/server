@@ -11,4 +11,5 @@
 #   elements/zfs/openzfs.bst   -> release tarball URL
 #   elements/oci/zfs-sysext.bst -> sysext asset name
 variables:
+  # renovate: datasource=github-releases depName=openzfs/zfs extractVersion=^zfs-(?<version>.*)$
   zfs-version: "2.4.5"

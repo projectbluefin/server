@@ -19,6 +19,7 @@ depends:
 - freedesktop-sdk.bst:components/util-linux-libs.bst
 
 variables:
+  # renovate: datasource=custom.sourceforge-files depName=gptfdisk extractVersion=/projects/gptfdisk/files/gptfdisk/(?<version>[0-9]+\.[0-9]+\.[0-9]+)/
   gptfdisk-version: 1.0.10
 
 config:

@@ -1,3 +1,4 @@
 variables:
+  # renovate: datasource=github-tags depName=ROCm/container-toolkit extractVersion=^v(?<version>.*)$
   amd-ctk-version: "1.4.0"
   amd-ctk-sha256: "9a6e99443479632fdaf6136a0f4324d876123d8819aba0b95786d8a0ac927c32"

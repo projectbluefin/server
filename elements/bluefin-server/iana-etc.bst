@@ -8,14 +8,15 @@ description: |
   regenerates both files from IANA's XML registries and tags a release,
   named for the snapshot date, whenever they change. This replaces FSDK's
   components/iana-config.bst, whose upstream stopped at the 2019-07-16
-  snapshot (#318). .github/scripts/track-binaries.py proposes each new
-  release, with the sha256 Mic92 publishes next to the tarball.
+  snapshot (#318). Renovate tracks each new release and sync-pins.py updates
+  the sha256 Mic92 publishes next to the tarball.
 
 build-depends:
 - base/base-stack.bst
 
 variables:
   # Mic92/iana-etc release tag (YYYYMMDD): the date of the IANA snapshot.
+  # renovate: datasource=github-releases depName=Mic92/iana-etc versioning=loose
   iana-etc-version: "20261218"
   # Text files only.
   strip-binaries: ''

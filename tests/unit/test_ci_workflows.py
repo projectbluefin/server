@@ -212,7 +212,10 @@ def test_renovate_holds_freedesktop_sdk_bumps_for_review() -> None:
 
 
 def docker_manager() -> dict:
-    managers = [m for m in RENOVATE["customManagers"] if m.get("datasourceTemplate") == "docker"]
+    managers = [
+        m for m in RENOVATE["customManagers"]
+        if m.get("datasourceTemplate") == "docker" and "/^Justfile$/" in m.get("managerFilePatterns", [])
+    ]
     assert len(managers) == 1, managers
     return managers[0]
 
@@ -250,14 +253,18 @@ def test_renovate_tracks_the_hand_written_kubeflex_postgres_image() -> None:
     assert any("matchUpdateTypes" not in r and r.get("automerge") is False for r in rules)
 
 
-def test_renovate_leaves_the_oras_version_to_track_binaries() -> None:
-    # track-binaries.py moves the Justfile tag together with the setup-oras
-    # url and checksum; a Renovate tag bump would split them.
+def test_renovate_tracks_oras_with_sync_pins() -> None:
     rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["ghcr.io/oras-project/oras"]]
     assert len(rules) == 1, rules
-    assert rules[0]["enabled"] is False
-    assert rules[0]["matchDatasources"] == ["docker"]
-    assert "digest" not in rules[0]["matchUpdateTypes"]
+    rule = rules[0]
+    assert rule["matchDatasources"] == ["docker"]
+    assert rule["automerge"] is False
+    assert rule["minimumReleaseAge"] == "5 days"
+    task = rule["postUpgradeTasks"]
+    assert task["commands"] == ["python3 .github/scripts/sync-pins.py --changed"]
+    assert task["executionMode"] == "branch"
+    assert ".github/workflows/*.yml" in task["fileFilters"]
+    assert "Justfile" in task["fileFilters"]
 
 
 def test_renovate_automerges_through_the_merge_queue() -> None:
@@ -268,11 +275,58 @@ def test_renovate_automerges_through_the_merge_queue() -> None:
     assert RENOVATE["internalChecksFilter"] == "strict"
 
 
+def test_every_renovate_custom_manager_matches_live_files() -> None:
+    seen: dict[tuple[str, int], str] = {}
+    for idx, manager in enumerate(RENOVATE["customManagers"]):
+        found = matches(manager)
+        assert found, f"customManager matches no live files: {manager.get('description', manager['matchStrings'])}"
+        for path, m in found:
+            text = (ROOT / path).read_text(encoding="utf-8")
+            line_no = text.count("\n", 0, m.start()) + 1
+            key = (path, line_no)
+            assert key not in seen, f"{path}:{line_no} matched by multiple customManagers ({seen[key]} and #{idx})"
+            seen[key] = f"#{idx}"
+
+    # Verify specific fixes from review.
+    fsdk_matches = [m for m in RENOVATE["customManagers"] if "/^elements/freedesktop-sdk\\.bst$/" in m["managerFilePatterns"]]
+    assert len(fsdk_matches) == 1
+    found_fsdk = matches(fsdk_matches[0])
+    assert len(found_fsdk) == 1 and found_fsdk[0][1].group("currentValue") == "freedesktop-sdk-26.08.6"
+
+    pypi_mgr = next(m for m in RENOVATE["customManagers"] if m.get("datasourceTemplate") == "pypi")
+    assert {p for p, _ in matches(pypi_mgr)} == {
+        "elements/plugins/buildstream-plugins.bst",
+        "elements/plugins/buildstream-plugins-community.bst",
+    }
+
+    pause_mgr = next(m for m in RENOVATE["customManagers"] if "/^include/kubeadm\\.yml$/" in m["managerFilePatterns"])
+    pause_found = matches(pause_mgr)
+    assert len(pause_found) == 1
+    assert pause_found[0][1].group("depName") == "registry.k8s.io/pause"
+    assert pause_found[0][1].group("currentValue") == "3.10.1"
+
+    nvidia_text = (ROOT / "include" / "nvidia.yml").read_text(encoding="utf-8")
+    ev = re.search(r"nvidia-open-595 extractVersion=(\S+)", nvidia_text)
+    assert ev is not None
+    ev_re = js_regex(ev.group(1))
+    assert ev_re.search("595.45.04/") and ev_re.search("595.80/")
+
+
 def test_renovate_cooldown_is_scoped_and_never_global() -> None:
-    # Global minimumReleaseAge would freeze git-refs (no release timestamps).
+    # Global minimumReleaseAge would freeze git-refs/git-tags/HTML datasources.
     assert "minimumReleaseAge" not in RENOVATE
     assert RENOVATE["timezone"] == "UTC"
     schedule = ["after 2pm and before 6pm on tuesday"]
+
+    timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files"}
+    timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk"}
+    for rule in RENOVATE["packageRules"]:
+        if "minimumReleaseAge" not in rule:
+            continue
+        bad_ds = set(rule.get("matchDatasources", [])) & timestampless
+        assert not bad_ds, f"minimumReleaseAge paired with timestampless datasource {bad_ds}: {rule}"
+        bad_pkgs = set(rule.get("matchPackageNames", [])) & timestampless_pkgs
+        assert not bad_pkgs, f"minimumReleaseAge paired with timestampless package {bad_pkgs}: {rule}"
 
     by_manager = {
         tuple(r["matchManagers"]): r
@@ -295,30 +349,30 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert just_rules[0]["groupName"] == "ci-workflows"
     assert just_rules[0]["schedule"] == schedule
 
-    docker_auto = [
+    docker_ci = [
         r for r in RENOVATE["packageRules"]
-        if r.get("matchDatasources") == ["docker"] and "matchPackageNames" not in r
+        if r.get("matchDatasources") == ["docker"] and r.get("matchFileNames") == ["Justfile"]
     ]
-    assert len(docker_auto) == 1
-    assert docker_auto[0]["minimumReleaseAge"] == "5 days"
-    assert docker_auto[0]["automerge"] is True
-    assert docker_auto[0]["matchFileNames"] == ["Justfile"]
-    assert docker_auto[0]["groupName"] == "ci-deps"
-    assert docker_auto[0]["schedule"] == schedule
+    assert len(docker_ci) == 1
+    assert docker_ci[0]["minimumReleaseAge"] == "5 days"
+    assert docker_ci[0]["automerge"] is True
+    assert docker_ci[0]["groupName"] == "ci-deps"
+    assert docker_ci[0]["schedule"] == schedule
 
+    upstream = next(r for r in RENOVATE["packageRules"] if r.get("groupName") == "upstream-binaries")
+    assert upstream["minimumReleaseAge"] == "5 days"
+    assert upstream["schedule"] == schedule
+    assert upstream["automerge"] is True
 
-def test_track_binaries_batches_tuesday_post_release() -> None:
-    wf = workflow("track-binaries.yml")
-    assert triggers(wf)["schedule"] == [{"cron": "0 14 * * 2"}]
-    check_run = "\n".join(s.get("run", "") for s in wf["jobs"]["check"]["steps"])
-    assert '"kind": "batch"' in check_run
-    assert '"kind": "single"' in check_run
-    propose_run = "\n".join(s.get("run", "") for s in wf["jobs"]["propose"]["steps"])
-    assert "auto/track-binaries/batch" in propose_run
-    assert "--auto-merge" not in propose_run
-    assert "failed.txt" in propose_run
-    # The batch title lists only the components that applied.
-    assert re.search(r'summary="\$\(awk .*applied\.tsv"\)"', propose_run)
+    for pkg in ("linux-lts", "Homebrew/brew"):
+        rule = next(r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == [pkg])
+        assert rule["minimumReleaseAge"] == "5 days"
+        assert rule["schedule"] == schedule
+        assert rule["automerge"] is True
+
+    assert by_manager[("gomod", "pre-commit")]["minimumReleaseAge"] == "5 days"
+    assert by_manager[("gomod", "pre-commit")]["schedule"] == schedule
+    assert by_manager[("gomod", "pre-commit")]["automerge"] is True
 
 
 def test_renovate_tracks_the_ci_requirements() -> None:
@@ -347,8 +401,6 @@ def test_actionlint_knows_every_runner_label() -> None:
 NIGHTLY = workflow("build.yml")["jobs"]["nightly-status"]
 STATUS_JOBS = {
     "build.yml": ("nightly-status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
-    "track-junctions.yml": ("status", "${{ !cancelled() }}"),
-    "track-binaries.yml": ("status", "${{ !cancelled() }}"),
     "promote-stable.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
 }
 
@@ -506,23 +558,6 @@ def test_tracking_issue_ignores_non_bot_authors(
         assert calls[1:] == [], calls
     else:
         assert len(calls) == 2 and calls[1].startswith(expected), calls
-
-
-def test_track_binaries_apply_step_carries_the_read_only_token() -> None:
-    # The commit-pin lookup (NVIDIA Container Toolkit) queries api.github.com
-    # during apply; without GITHUB_TOKEN it runs anonymous, and a shared
-    # runner IP's rate limit fails the run with HTTP 403 (issue #827). The
-    # workflow-level `contents: read` keeps that token read-only, and the
-    # script sends it to api.github.com only.
-    wf = workflow("track-binaries.yml")
-    assert wf["permissions"] == {"contents": "read"}
-    steps = wf["jobs"]["propose"]["steps"]
-    apply_step = next(s for s in steps if s["name"] == "Apply the release and verify its checksums")
-    assert apply_step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
-    # The app token must stay minted after apply, so upstream asset downloads
-    # never see a write credential.
-    token_step = next(s for s in steps if s.get("id") == "app-token")
-    assert steps.index(token_step) > steps.index(apply_step)
 
 
 def test_prow_token_reaches_only_the_prow_job() -> None:

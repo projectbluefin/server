@@ -28,6 +28,7 @@ depends:
 - freedesktop-sdk.bst:components/util-linux-libs.bst
 
 variables:
+  # renovate: datasource=github-releases depName=coreos/ignition
   ignition-version: v2.27.0
   # Same as FSDK's Go elements: keep DWARF uncompressed for the stripper.
   optimize-debug: "false"

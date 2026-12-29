@@ -34,6 +34,7 @@ build-depends:
 - bluefin-server/keys/secure-boot-keys.bst
 
 variables:
+  # renovate: datasource=github-releases depName=rhboot/shim versioning=loose
   shim-version: "16.1"
   strip-binaries: ''
   efi-arch: x64

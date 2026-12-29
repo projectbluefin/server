@@ -77,17 +77,15 @@ def test_changes_job_runs_the_base_revision_classifier():
         ".github/workflows/checks.yml",
         ".github/actionlint.yaml",
         ".github/requirements-ci.txt",
-        # Trackers, Prow and the scheduled e2e/reproducibility runs: none of
+        # Prow and the scheduled e2e/reproducibility runs: none of
         # them feeds the image build or the boot test.
-        ".github/workflows/track-binaries.yml",
         ".github/workflows/e2e-opt-in.yml",
         ".github/workflows/promote-stable.yml",
         ".github/workflows/prow.yml",
         ".github/workflows/reproducibility.yml",
         ".github/workflows/scorecard.yml",
-        ".github/scripts/track-binaries.py",
-        ".github/scripts/keep-newer-junction-ref.sh",
-        ".github/scripts/propose-pr.sh",
+        ".github/scripts/sync-pins.py",
+        ".github/scripts/sync-junction.py",
         ".github/scripts/tracking-issue.sh",
         "OWNERS",
     ],

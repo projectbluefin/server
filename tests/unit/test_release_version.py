@@ -243,14 +243,13 @@ def test_fix_and_print_fsdk_are_exclusive(checker):
 
 
 def test_callers_use_the_script_instead_of_parsing_the_junction():
-    """One parser of the FSDK point release: the Justfile and track-junctions call it."""
+    """One parser of the FSDK point release: the Justfile and sync-junction.py call it."""
     justfile = (REPO_ROOT / "Justfile").read_text(encoding="utf-8")
     fsdk_version = next(line for line in justfile.splitlines() if line.startswith("export fsdk_version"))
     assert "check-release-version.py --print-fsdk" in fsdk_version
-    tracker = (REPO_ROOT / ".github" / "workflows" / "track-junctions.yml").read_text(encoding="utf-8")
-    assert "check-release-version.py --fix" in tracker
-    for text in (justfile, tracker):
-        assert "freedesktop-sdk-[0-9]" not in text
+    tracker = (REPO_ROOT / ".github" / "scripts" / "sync-junction.py").read_text(encoding="utf-8")
+    assert "check-release-version.py" in tracker and "--fix" in tracker
+    assert "freedesktop-sdk-[0-9]" not in justfile
 
 
 # --- live repository invariant -------------------------------------------

@@ -10,6 +10,7 @@
 # together.
 variables:
   # Homebrew/brew release tag.
+  # renovate: datasource=github-releases depName=Homebrew/brew
   homebrew-version: "5.0.1"
   # The commit that tag points to.
   homebrew-commit: "e8b7739de9f5dfd154a742e83b2a72ac1222fed2"

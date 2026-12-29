@@ -126,28 +126,6 @@ def test_signing_secrets_only_reach_main_only_environments() -> None:
                 assert "environment" not in job, name
 
 
-def test_tracker_app_key_only_reaches_the_trackers_environment() -> None:
-    for workflow, job_name in (("track-junctions.yml", "track-junctions"), ("track-binaries.yml", "propose")):
-        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
-        for name, job in jobs.items():
-            if name == job_name:
-                assert job["environment"] == "trackers", workflow
-                assert "permissions" not in job, f"{workflow}: GITHUB_TOKEN stays read-only"
-                mint = steps(job, "actions/create-github-app-token@")
-                assert len(mint) == 1, workflow
-                assert mint[0]["with"]["permission-contents"] == "write"
-                assert mint[0]["with"]["permission-pull-requests"] == "write"
-                # Minted after every step that runs repository code.
-                names = [s.get("name") for s in job["steps"]]
-                # The PR step follows it; track-binaries may add a trailing
-                # failure-report step that never sees the token.
-                trailing = {"Fail if any component could not be applied"}
-                tail = [n for n in names[names.index(mint[0]["name"]) + 1 :] if n not in trailing]
-                assert len(tail) == 1, workflow
-            else:
-                assert "secrets." not in json.dumps(job), f"{workflow}:{name}"
-
-
 def test_dry_run_is_read_only_and_secret_free() -> None:
     assert "github.event_name == 'pull_request'" in DRY_RUN["if"]
     assert DRY_RUN["permissions"] == {"contents": "read"}

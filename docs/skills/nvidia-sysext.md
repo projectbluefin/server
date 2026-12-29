@@ -34,13 +34,13 @@ Bluefin Server ships **open kernel modules only** (`nvidia-open-*`, Turing and n
 2. Add `elements/oci/nvidia-open-<branch>-sysext.bst` matching `nvidia-open-595-sysext.bst`.
 3. Add `files/os/sysupdate.d/<NN>-nvidia-open-<branch>.transfer` and `<name>.feature`.
 4. Wire the element into `elements/oci/bluefin-server-image.bst`, `elements/oci/bluefin-server-sbom.bst`, and `Justfile` `validate`.
-5. Register the branch in `.github/scripts/track-binaries.py`.
+5. Register the branch in `.github/scripts/sync-pins.py` and `include/nvidia.yml`.
 6. Update `docs/sysexts/index.md` and `docs/sysexts/nvidia.md`.
 7. Verify with `just validate`, `just build-nvidia-sysext FLAVOUR=nvidia-open-<branch>`, and `just dogfood-nvidia FLAVOUR=nvidia-open-<branch>`.
 
 ## Driver and Toolkit Updates
 
-`.github/workflows/track-binaries.yml` runs weekly on **Tuesdays** (`0 14 * * 2`). It proposes individual PRs for each `nvidia-open-*` branch (using HTTP `Last-Modified` age checks) and batches `nvidia-container-toolkit` into `auto/track-binaries/batch`. New major driver branches are added manually as new flavours.
+Self-hosted Renovate proposes individual PRs for each `nvidia-open-*` branch (no `minimumReleaseAge` because `download.nvidia.com` emits no timestamps) and batches `nvidia-container-toolkit` into `upstream-binaries`. New major driver branches are added manually as new flavours.
 
 ## Verification
 
