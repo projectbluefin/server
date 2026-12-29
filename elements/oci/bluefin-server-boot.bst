@@ -88,6 +88,7 @@ variables:
   common-cmdline: >-
     mount.usr=/dev/mapper/usr mount.usrfstype=erofs mount.usrflags=ro
     lockdown=integrity
+  serial-console: ttyS0,115200
   # Set by the ignition_allow_unsigned option (project.conf) below.
   netboot-ignition-cmdline: ""
   netboot-cmdline: >-
@@ -99,11 +100,11 @@ variables:
     rd.systemd.mask=systemd-repart.service systemd.mask=systemd-repart.service
     systemd.mask=boot.automount systemd.mask=boot.mount
     %{netboot-ignition-cmdline}
-    console=tty0 console=ttyS0,115200
+    console=tty0 console=%{serial-console}
   disk-cmdline: >-
     rw
     rd.systemd.mask=systemd-networkd-wait-online.service
-    console=tty0 console=ttyS0,115200
+    console=tty0 console=%{serial-console}
   # The installer medium opens its own usr/verity by partition label, not by
   # the usrhash-derived UUIDs: those belong to installed usr slots, so an
   # existing install (or the disk being installed) is never picked up as the
@@ -129,7 +130,7 @@ variables:
     systemd.unit=system-install.target
     systemd.setenv=BLUEFIN_INSTALL_KERNEL=/run/bluefin/installer/bluefin/bluefin-server-%{image-version}.efi
     systemd.set_credential=firstboot.keymap:us
-    quiet loglevel=4 systemd.show_status=error console=ttyS0,115200 console=tty0
+    quiet loglevel=4 systemd.show_status=error console=%{serial-console} console=tty0
 
 # Transitional, netboot UKI only: bluefin.ignition.allow-unsigned lets a
 # node apply an unsigned bluefin-node.ign (a 404 for bluefin-node.ign.gpg)
@@ -140,6 +141,9 @@ variables:
 # still force the unsigned path by answering 404, so this is not yet
 # protection against on-path attackers.
 (?):
+- arch == "aarch64":
+    variables:
+      serial-console: ttyAMA0,115200
 - arch == "x86_64":
     build-depends:
       (>):

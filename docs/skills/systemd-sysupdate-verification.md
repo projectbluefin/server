@@ -31,6 +31,7 @@ Independent component transfers:
 `bluefin-server/os-sysupdate-keys.bst` installs the public keyring at `/usr/lib/systemd/import-pubring.pgp` (checked in as `files/os/sysupdate-keys/import-pubring.gpg`). Both `systemd-sysupdate` and initrd `rd.systemd.pull` verify `SHA256SUMS.gpg` against this keyring.
 
 - `testing` channel: `os-sysupdate.bst` generates `/usr/lib/sysupdate-testing.d/` pointing at the rolling `testing` GitHub pre-release (`https://github.com/projectbluefin/server/releases/download/testing/`). Operators opt in with a `tmpfiles.d` symlink (`L /run/sysupdate.d - - - - /usr/lib/sysupdate-testing.d` in `/etc/tmpfiles.d/bluefin-testing.conf`), so `systemd-sysupdate` and `updatectl` work natively on both `stable` and `testing`.
+- `stable-aarch64` channel: on `aarch64`, `os-sysupdate.bst`, `os-k0s-sysupdate.bst`, and `os-nvidia-container-toolkit-sysupdate.bst` rewrite the transfer source URL to the rolling `stable-aarch64` GitHub pre-release (`https://github.com/projectbluefin/server/releases/download/stable-aarch64/`), omit the x86_64-only `amd-gpu`/`intel-gpu` transfers and features, and omit `/usr/lib/sysupdate-testing.d/`.
 
 ## In-Element Signing (`oci/bluefin-server-image.bst`)
 

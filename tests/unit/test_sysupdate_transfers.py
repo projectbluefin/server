@@ -323,3 +323,64 @@ def test_k0s_transfer_keeps_the_running_and_the_next_version_only():
     sysexts."""
     target = load_transfer(COMPONENTS["k0s"]["transfer"])["Target"]
     assert target.get("InstancesMax") == "2"
+
+
+def test_sysupdate_elements_use_stable_aarch64_channel_on_aarch64():
+    import yaml
+
+    expected_arm_url = "https://github.com/projectbluefin/server/releases/download/stable-aarch64/"
+    for rel in (
+        "elements/bluefin-server/os-sysupdate.bst",
+        "elements/bluefin-server/os-k0s-sysupdate.bst",
+        "elements/bluefin-server/os-nvidia-container-toolkit-sysupdate.bst",
+    ):
+        data = yaml.safe_load((REPO_ROOT / rel).read_text(encoding="utf-8"))
+        assert data["variables"]["sysupdate-stable-url"] == RELEASE_FEED, rel
+        (arm_block,) = data["variables"]["(?)"]
+        assert arm_block['arch == "aarch64"']["sysupdate-stable-url"] == expected_arm_url, rel
+        cmds = "\n".join(data["config"]["install-commands"])
+        assert "%{sysupdate-stable-url}" in cmds, rel
+
+
+def test_os_sysupdate_omits_x86_gpu_transfers_and_testing_dir_on_aarch64():
+    import yaml
+
+    data = yaml.safe_load(
+        (REPO_ROOT / "elements" / "bluefin-server" / "os-sysupdate.bst").read_text(encoding="utf-8")
+    )
+    cmds = "\n".join(data["config"]["install-commands"])
+    for name in ("46-amd-gpu.transfer", "amd-gpu.feature", "48-intel-gpu.transfer", "intel-gpu.feature"):
+        assert name in cmds
+    assert 'if [ "%{arch}" = "x86_64" ]; then' in cmds
+    assert "sysupdate-testing.d" in cmds
+
+
+def test_sysupdate_service_is_enabled_on_aarch64():
+    dropin = (
+        REPO_ROOT
+        / "files"
+        / "os"
+        / "systemd"
+        / "system"
+        / "systemd-sysupdate.service.d"
+        / "10-diskless.conf"
+    )
+    assert "ConditionArchitecture=!arm64" not in dropin.read_text(encoding="utf-8")
+
+
+def test_boot_uki_uses_ttyAMA0_on_aarch64_and_ttyS0_on_x86_64():
+    import yaml
+
+    data = yaml.safe_load(
+        (REPO_ROOT / "elements" / "oci" / "bluefin-server-boot.bst").read_text(encoding="utf-8")
+    )
+    assert data["variables"]["serial-console"] == "ttyS0,115200"
+    arm_vars = next(
+        block['arch == "aarch64"']["variables"]
+        for block in data["(?)"]
+        if 'arch == "aarch64"' in block
+    )
+    assert arm_vars["serial-console"] == "ttyAMA0,115200"
+    for key in ("netboot-cmdline", "disk-cmdline", "installer-cmdline"):
+        assert "console=%{serial-console}" in data["variables"][key], key
+        assert "ttyS0" not in data["variables"][key], key

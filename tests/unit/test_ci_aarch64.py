@@ -8,7 +8,7 @@
   signing keys only when publishing and `bst-cache` only on main dev dispatches.
 - `publish` checks the exported set, verifies it with `--arch aarch64`, pushes
   to `ghcr.io/<owner>/bluefin-server-aarch64` with provenance/SBOM attestations,
-  and never requests `contents: write`.
+  and updates the rolling `stable-aarch64` GitHub Release OTA feed.
 """
 
 import json
@@ -82,7 +82,7 @@ def test_aarch64_build_pushes_key_free_outputs_on_main_dev_only() -> None:
     assert "bash scripts/kernel-cache.sh seed dev" in push["run"]
 
 
-def test_publish_job_pushes_attested_ghcr_artifact_only() -> None:
+def test_publish_job_pushes_attested_ghcr_and_ota_channel() -> None:
     wf = load()
     build_cmds = [step.get("run", "") for step in wf["jobs"]["build"]["steps"]]
     assert any("just validate" in c for c in build_cmds)
@@ -96,7 +96,7 @@ def test_publish_job_pushes_attested_ghcr_artifact_only() -> None:
     assert pub["if"] == "${{ !cancelled() && needs.select.outputs.publish == 'true' && needs.build.result == 'success' }}"
     assert pub["runs-on"] == "ubuntu-26.04"
     assert pub["permissions"] == {
-        "contents": "read",
+        "contents": "write",
         "packages": "write",
         "id-token": "write",
         "attestations": "write",
@@ -108,8 +108,11 @@ def test_publish_job_pushes_attested_ghcr_artifact_only() -> None:
     assert "python3 .github/scripts/check-image.py dist/diskless" in runs
     assert "publish-release.sh verify" in runs and "--arch aarch64" in runs
     assert "publish-release.sh oci" in runs and "bluefin-server-aarch64" in runs
+    ota_cmd = 'publish-release.sh release-channel dist/diskless "${VERSION}" stable-aarch64'
+    assert ota_cmd in runs
     assert "tag-channel" in runs and "stable" in runs and "latest" in runs
-    assert "publish-release.sh release" not in runs
+    assert runs.index(ota_cmd) < runs.index("tag-channel")
+    assert "publish-release.sh release " not in runs
     assert "gh release create" not in runs
     attest = [s for s in pub["steps"] if s.get("uses", "").startswith("actions/attest@")]
     assert len(attest) == 2 and all(s["with"]["push-to-registry"] is True for s in attest)
