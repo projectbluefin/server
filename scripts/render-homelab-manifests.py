@@ -94,6 +94,8 @@ class Component:
 
 PH = lambda name: "${HOMELAB_" + name + "}"  # noqa: E731
 
+GRAFANA_TAG = "13.4.1-distroless"
+
 COMPONENTS = [
     Component(
         "10-cilium", "kube-system",
@@ -236,6 +238,9 @@ COMPONENTS = [
             "kubeControllerManager": {"enabled": False},
             "kubeScheduler": {"enabled": False},
             "grafana": {
+                # The chart still ships Grafana 13.4.0, which is affected by
+                # CVE-2026-111006; 13.4.1 carries the security fixes.
+                "image": {"tag": GRAFANA_TAG},
                 # Generated on the node at first apply (see the "secrets" file).
                 "admin": {"existingSecret": "grafana-admin", "userKey": "admin-user",
                           "passwordKey": "admin-password"},
