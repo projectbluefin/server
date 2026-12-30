@@ -49,7 +49,15 @@ Deploys Argo Workflows behind Envoy Gateway HTTPS with client-token authenticati
 
 ### Kubernetes MCP Server (`mcp`)
 
-Deploys a bearer-authenticated Kubernetes MCP server (read-only by default).
+Deploys a bearer-authenticated Kubernetes MCP server (read-only by default). Its `mcp-client` account includes read-only cluster node access (`mcp-client-nodes-read`, covering `nodes` and `metrics.k8s.io/nodes`).
+
+### Node OS Observability (`bluefin-node-info`)
+
+The unprivileged `bluefin-node-info` DaemonSet (`kube-system`) reads host OS state from read-only mounts and publishes `bluefin.dev/version`, `bluefin.dev/channel`, `bluefin.dev/kernel-flavor`, `bluefin.dev/staged-version`, `bluefin.dev/reboot-required`, `bluefin.dev/reboot-paused`, and `sysext.bluefin.dev/<name>=<version>` labels (plus `bluefin.dev/sysupdate-features`, `bluefin.dev/channel-source`, and `bluefin.dev/keyring-sha256` annotations) on each `Node`:
+
+```bash
+kubectl get nodes -L bluefin.dev/version,bluefin.dev/channel,bluefin.dev/kernel-flavor,bluefin.dev/reboot-required,bluefin.dev/reboot-paused
+```
 
 ### KubeStellar (`kubestellar`)
 

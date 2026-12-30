@@ -282,6 +282,14 @@ def test_mcp_client_token_is_generated_by_kubernetes_and_reads_only() -> None:
     view = find("20-mcp", "ClusterRoleBinding", "mcp-client-view")
     assert view["roleRef"]["name"] == "view"
     assert view["subjects"] == [{"kind": "ServiceAccount", "name": "mcp-client", "namespace": "mcp"}]
+    nodes_role = find("20-mcp", "ClusterRole", "mcp-client-nodes-read")
+    assert nodes_role["rules"] == [
+        {"apiGroups": [""], "resources": ["nodes"], "verbs": ["get", "list", "watch"]},
+        {"apiGroups": ["metrics.k8s.io"], "resources": ["nodes"], "verbs": ["get", "list"]},
+    ]
+    nodes_binding = find("20-mcp", "ClusterRoleBinding", "mcp-client-nodes-read")
+    assert nodes_binding["roleRef"]["name"] == "mcp-client-nodes-read"
+    assert nodes_binding["subjects"] == [{"kind": "ServiceAccount", "name": "mcp-client", "namespace": "mcp"}]
     # The write grant exists only with HOMELAB_MCP_READ_WRITE=yes (its file
     # carries that input, which the applier sets only then).
     edit = docs(ADDONS / "20-mcp" / "21-client-read-write.yaml")

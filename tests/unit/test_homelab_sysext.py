@@ -37,6 +37,7 @@ EXPECTED = [
     ("60-metrics-server", "on", "kubeadm"),
     ("61-reloader", "on", "kubeadm,k0s"),
     ("62-kured", "on", "kubeadm,k0s"),
+    ("63-bluefin-node-info", "on", "kubeadm,k0s"),
     ("70-kube-prometheus-stack", "off", "kubeadm,k0s"),
     ("71-loki", "off", "kubeadm,k0s"),
     ("72-alloy", "off", "kubeadm,k0s"),
@@ -441,10 +442,15 @@ def render_module():
     return module
 
 
+LOCAL_COMPONENTS = {"63-bluefin-node-info"}
+
+
 def test_render_script_pins_every_source_and_tool() -> None:
     render = render_module()
     assert DIGEST.search(render.HELM_IMAGE) and DIGEST.search(render.SKOPEO_IMAGE)
-    assert [c.directory for c in render.COMPONENTS] == [row[0] for row in EXPECTED]
+    assert [c.directory for c in render.COMPONENTS] == [
+        row[0] for row in EXPECTED if row[0] not in LOCAL_COMPONENTS
+    ]
     for comp in render.COMPONENTS:
         assert re.fullmatch(r"[0-9a-f]{64}", comp.source.sha256), comp.directory
         if isinstance(comp.source, render.Chart):
@@ -465,7 +471,28 @@ def test_generated_files_carry_the_header_and_hand_written_ones_are_known() -> N
         "45-cert-manager/22-homelab-ca.yaml",
         "45-cert-manager/23-gateway-cert.yaml",
         "50-argocd/20-root-app.yaml",
+        "63-bluefin-node-info/10-bluefin-node-info.yaml",
     }
+
+
+def test_bluefin_node_info_is_unprivileged_and_read_only() -> None:
+    items = docs(MANIFESTS / "63-bluefin-node-info" / "10-bluefin-node-info.yaml")
+    role = next(d for d in items if d["kind"] == "ClusterRole")
+    assert role["rules"] == [{"apiGroups": [""], "resources": ["nodes"], "verbs": ["get", "patch"]}]
+    ds = next(d for d in items if d["kind"] == "DaemonSet")
+    pod_spec = ds["spec"]["template"]["spec"]
+    assert pod_spec["hostNetwork"] is False
+    assert pod_spec["hostPID"] is False
+    assert pod_spec["securityContext"]["runAsNonRoot"] is True
+    assert pod_spec["securityContext"]["runAsUser"] == 65532
+    container = pod_spec["containers"][0]
+    sc = container["securityContext"]
+    assert sc["privileged"] is False
+    assert sc["allowPrivilegeEscalation"] is False
+    assert sc["readOnlyRootFilesystem"] is True
+    assert sc["capabilities"]["drop"] == ["ALL"]
+    assert all(m.get("readOnly") is True for m in container["volumeMounts"])
+    assert all(v["hostPath"]["path"] != "/run/reboot-required" for v in pod_spec["volumes"] if "hostPath" in v)
 
 
 def unit() -> configparser.ConfigParser:
