@@ -295,7 +295,7 @@ def run_disk_question(tmp_path: Path, disks: int, rows: list[str]) -> subprocess
         "cred", "boot_menu", "hold_console", "screen_capture", "wait_disk_question"))
     script = (
         'set -euo pipefail\nstate="$1"; console_disks="$2"; console_failure=none; profile=minimal\n'
-        "target_dev=/dev/disk/by-id/virtio-bluefin-target; stick=(); disk=(); install_creds=()\n"
+        "target_size=16G; target_dev=/dev/disk/by-id/virtio-bluefin-target; stick=(); disk=(); install_creds=()\n"
         + stubs
         + 'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
         'boot_start() { echo "qemu: $*"; }\n'
