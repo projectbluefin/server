@@ -236,7 +236,7 @@ EOF
         [ "$status" -eq 0 ]
         [[ "$output" == *"ignoring HOMELAB_GATEWAY_ISSUER=${issuer}: does not match"* ]]
         [[ "$output" == *"cert-manager: skipping 23-gateway-cert.yaml: HOMELAB_GATEWAY_ISSUER not set in /etc/bluefin/homelab.conf"* ]]
-        ! ls "${APPLIED}"/*-23-gateway-cert.yaml
+        run ! ls "${APPLIED}"/*-23-gateway-cert.yaml
     done
 }
 
@@ -467,15 +467,16 @@ console_issue() {
         [[ "${value}" =~ ^[0-9a-f]{48}$ ]]
         [[ "$output" != *"${value}"* ]]
     done
-    run ! grep -q 'HOMELAB_' "${console}"
-    run ! grep -q 'create secret generic kubestellar-console-github-oauth' "${LOG}"
-    run ! grep -q -- '--from-literal' "${LOG}"
     # The login on the local consoles (like the join passphrase), not the journal.
     [ "$(stat -c %a "$(console_issue)")" = 600 ]
     grep -qx 'KubeStellar Console: https://kubestellar.home.arpa (user admin, password 0123456789abcdef0123456789abcdef)' "$(console_issue)"
     grep -q "get secret kubestellar-console-login -o jsonpath='{.data.password}' | base64 -d" "$(console_issue)"
     [[ "$output" != *0123456789abcdef0123456789abcdef* ]]
     [[ "$output" != *"without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS"* ]]
+    # Last: `run` replaces $output, which the checks above read.
+    run ! grep -q 'HOMELAB_' "${console}"
+    run ! grep -q 'create secret generic kubestellar-console-github-oauth' "${LOG}"
+    run ! grep -q -- '--from-literal' "${LOG}"
 }
 
 @test "KubeStellar Console: the generated Secrets are never rotated" {

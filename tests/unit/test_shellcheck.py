@@ -70,6 +70,8 @@ def test_the_script_is_shellcheck_clean(shellcheck: str, script: str) -> None:
 def test_no_bats_assertion_is_ignored(shellcheck: str) -> None:
     # Bats does not fail a test on `! command` unless it is the last command
     # (SC2314, an error only in that case); `run ! command` always counts.
+    # ShellCheck does not report one that ends a loop body, where only the last
+    # iteration counts: use `run !` there too.
     suites = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "tests").rglob("*.bats"))
     assert suites
     result = subprocess.run(
