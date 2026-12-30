@@ -74,7 +74,7 @@ def test_detect_persistent_testing_channel_and_sysexts(tmp_path: Path) -> None:
     assert labels["bluefin.dev/reboot-paused"] == "true"
     assert labels["sysext.bluefin.dev/amd-gpu"] == "26.12.6240"
     assert annos["bluefin.dev/channel-source"] == "/run/sysupdate.d -> /usr/lib/sysupdate-testing.d (persistent)"
-    assert annos["bluefin.dev/sysupdate-features"] == "amd-gpu"
+    assert "bluefin.dev/sysupdate-features" not in annos
     assert annos["bluefin.dev/sysexts-merged"] == "amd-gpu=26.12.6240"
     assert annos["bluefin.dev/sysexts-staged"] == "amd-gpu_26.12.6300.raw"
     assert annos["bluefin.dev/keyring-sha256"] == hashlib.sha256(b"test-keyring").hexdigest()[:16]

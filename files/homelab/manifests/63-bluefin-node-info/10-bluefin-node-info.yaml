@@ -1,5 +1,5 @@
 # Unprivileged read-only DaemonSet exposing Bluefin Server OS version, update
-# channel, kernel flavor, staged update state, reboot state, sysupdate features,
+# channel, kernel flavor, staged update state, reboot state,
 # keyring hash, and sysext.bluefin.dev/<name>=<version> metadata on each
 # Kubernetes Node object. Zero host write access; UID 65532.
 ---
@@ -211,41 +211,6 @@ data:
         return s[:63] if s else "unknown"
 
 
-    def detect_features(effective_dir: Path) -> str:
-        features: dict[str, bool] = {}
-        search_dirs = [HOST / "usr/lib/sysupdate.d"]
-        if effective_dir != search_dirs[0]:
-            search_dirs.append(effective_dir)
-        for d in search_dirs:
-            if not d.is_dir():
-                continue
-            for f in sorted(d.glob("*.feature")):
-                name = f.stem
-                en = parse_ini_key(f, "Feature", "Enabled")
-                if en is not None:
-                    features[name] = en.lower() in ("true", "yes", "1", "on")
-                elif name not in features:
-                    features[name] = False
-
-        etc_sysupdate = HOST / "etc/sysupdate.d"
-        if etc_sysupdate.is_dir():
-            for f in sorted(etc_sysupdate.glob("*.feature")):
-                name = f.stem
-                en = parse_ini_key(f, "Feature", "Enabled")
-                if en is not None:
-                    features[name] = en.lower() in ("true", "yes", "1", "on")
-            for dropin_dir in sorted(etc_sysupdate.glob("*.feature.d")):
-                if not dropin_dir.is_dir():
-                    continue
-                name = dropin_dir.name[: -len(".feature.d")]
-                for conf in sorted(dropin_dir.glob("*.conf")):
-                    en = parse_ini_key(conf, "Feature", "Enabled")
-                    if en is not None:
-                        features[name] = en.lower() in ("true", "yes", "1", "on")
-
-        return ",".join(sorted(k for k, v in features.items() if v))
-
-
     def detect_sysexts_merged() -> tuple[dict[str, str], str]:
         labels: dict[str, str] = {}
         items: list[str] = []
@@ -305,7 +270,7 @@ data:
     def collect() -> tuple[dict[str, str | None], dict[str, str]]:
         os_rel = parse_kv(HOST / "usr/lib/os-release")
         version = os_rel.get("IMAGE_VERSION") or os_rel.get("VERSION_ID") or "unknown"
-        channel, channel_source, effective_dir = detect_channel()
+        channel, channel_source, _ = detect_channel()
         kernel_flavor = detect_kernel_flavor()
         reboot_req = (
             "true"
@@ -322,7 +287,6 @@ data:
         )
         sysext_labels, sysexts_merged = detect_sysexts_merged()
         staged_ver, sysexts_staged = detect_sysexts_staged(version)
-        features = detect_features(effective_dir)
         keyring_sha = detect_keyring_sha()
 
         labels: dict[str, str | None] = {
@@ -338,7 +302,6 @@ data:
         labels.update(sysext_labels)
 
         annotations: dict[str, str] = {
-            "bluefin.dev/sysupdate-features": features,
             "bluefin.dev/sysexts-merged": sysexts_merged,
             "bluefin.dev/sysexts-staged": sysexts_staged,
             "bluefin.dev/channel-source": channel_source,
@@ -398,7 +361,11 @@ data:
         if not NODE_NAME:
             sys.exit("NODE_NAME is required")
         print(f"bluefin-node-info starting for node {NODE_NAME} (interval={INTERVAL}s)", flush=True)
-        while True:
+        # hostPath /usr/lib is pinned to the /usr overlay mounted at container
+        # start; `systemd-sysext refresh` replaces it. Exit hourly so the
+        # kubelet restarts the container on the current one.
+        deadline = time.monotonic() + 3600
+        while time.monotonic() < deadline:
             try:
                 reconcile()
             except Exception as exc:
