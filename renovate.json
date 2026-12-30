@@ -136,7 +136,8 @@
       "matchStrings": [
         "(?:HELM|SKOPEO)_IMAGE = \"(?<depName>[^\":@\\s]+):(?<currentValue>[^\"@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],
-      "datasourceTemplate": "docker"
+      "datasourceTemplate": "docker",
+      "depTypeTemplate": "homelab-renderer-tool"
     },
     {
       "customType": "regex",
@@ -409,6 +410,9 @@
     },
     {
       "description": "Homelab renderer tool images require owner merge; remind about re-rendering manifests if needed.",
+      "matchDepTypes": [
+        "homelab-renderer-tool"
+      ],
       "matchFileNames": [
         "scripts/render-homelab-manifests.py"
       ],
@@ -553,7 +557,11 @@
       "groupName": null,
       "groupSlug": null,
       "minimumReleaseAge": null,
-      "pinDigests": false
+      "automerge": false,
+      "pinDigests": false,
+      "prBodyNotes": [
+        "This PR changes the version only. Before merging, update the pin's SHA-256 using `python3 scripts/render-homelab-manifests.py --print-pins` and run `just render-homelab-manifests` in the same PR."
+      ]
     }
   ]
 }
