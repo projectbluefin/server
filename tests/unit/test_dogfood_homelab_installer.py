@@ -172,3 +172,39 @@ def test_install_protects_stick_and_stops_prior_tpm_and_waits_for_userspace():
     assert 'if=none,id=stick,format=raw,snapshot=on,file=${stick}' in text
     assert 'stop_tpm "${machine}"' in text
     assert '[ -s "${state}/${role}-2-install.ttyS2" ]' in text
+
+
+def test_stalled_install_attempt_preserves_serial_logs_before_retry(tmp_path):
+    text = SCRIPT.read_text()
+    finish_body = re.search(r"^finish\(\) \{\n.*?^\}\n", text, re.M | re.S)[0]
+    retry_block = re.search(
+        r'echo "==> \$\{role\}: installer boot stalled before userspace, retrying"\n(.*?)\n    done\n',
+        text,
+        re.S,
+    )
+    assert retry_block is not None
+    (tmp_path / "cp-2-install.ttyS0").write_text("[    3.141592] tpm_crb MSFT0101:00: probe failed with -62\r\n")
+    (tmp_path / "cp-2-install.ttyS1").write_text("")
+    (tmp_path / "cp-2-install.ttyS2").write_text("")
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -euo pipefail; state="$1"; role=cp; attempt=1\n'
+            + finish_body
+            + "sleep 300 </dev/null >/dev/null 2>&1 &\nVM_PID=$!\n"
+            "trap 'kill \"${VM_PID}\" 2>/dev/null || true' EXIT\n"
+            + retry_block[1]
+            + '\nif kill -0 "${VM_PID}" 2>/dev/null; then echo "qemu running"; else echo "qemu stopped"; fi\n',
+            "stalled",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == "qemu stopped"
+    assert "probe failed with -62" in (tmp_path / "cp-2-install.stalled1.ttyS0.log").read_text()
+    assert (tmp_path / "cp-2-install.stalled1.ttyS1.log").exists()
+    assert (tmp_path / "cp-2-install.stalled1.ttyS2.log").exists()

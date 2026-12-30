@@ -309,8 +309,10 @@ install() {
             fail "${role}: the installer never reached userspace"
         fi
         echo "==> ${role}: installer boot stalled before userspace, retrying"
-        kill "${VM_PID}" 2>/dev/null || true
-        wait "${VM_PID}" 2>/dev/null || true
+        finish "${role}-2-install" "${VM_PID}" '' 0 || true
+        for s in ttyS0 ttyS1 ttyS2; do
+            mv "${state}/${role}-2-install.${s}.log" "${state}/${role}-2-install.stalled${attempt}.${s}.log"
+        done
     done
     finish "${role}-2-install" "${VM_PID}" 'PROBE sysinstall=([^s]|s[^u])|PROBE esp-creds=' 1200 ttyS1 \
         'Failed to start Prepare a Homelab install|systemd-sysinstall\.service: Job systemd-sysinstall\.service/start failed' \

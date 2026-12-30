@@ -71,9 +71,9 @@ if [ ! -s "${template}" ]; then
   log_installer_contents
   die "${template} is missing from the installer"
 fi
-if [ ! -d "${src}/repart.d" ]; then
+if [ ! -d "${src}/repart.d" ] || [ -z "$(ls -A "${src}/repart.d" 2>/dev/null)" ]; then
   log_installer_contents
-  die "${src}/repart.d is missing from the installer"
+  die "${src}/repart.d is missing or empty on the installer"
 fi
 
 args=("--definitions=${src}/repart.d" "--load-credential=ignition.config:${template}")
