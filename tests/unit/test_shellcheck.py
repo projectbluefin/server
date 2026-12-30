@@ -65,3 +65,15 @@ def test_the_script_is_shellcheck_clean(shellcheck: str, script: str) -> None:
         cwd=ROOT, capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_no_bats_assertion_is_ignored(shellcheck: str) -> None:
+    # Bats does not fail a test on `! command` unless it is the last command
+    # (SC2314, an error only in that case); `run ! command` always counts.
+    suites = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "tests").rglob("*.bats"))
+    assert suites
+    result = subprocess.run(
+        [shellcheck, "--norc", "-i", "SC2314", "-S", "error", *suites],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
