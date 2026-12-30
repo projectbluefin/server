@@ -137,6 +137,44 @@
         "(?:HELM|SKOPEO)_IMAGE = \"(?<depName>[^\":@\\s]+):(?<currentValue>[^\"@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Homelab charts from Helm repositories (Chart(...) pins). Report only: see the homelab-component package rule.",
+      "managerFilePatterns": [
+        "/^scripts/render-homelab-manifests\\.py$/"
+      ],
+      "matchStrings": [
+        "Chart\\(\"(?<registryUrl>https://[^\"]+)\",\\s*\"(?<depName>[^\"]+)\",\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "helm",
+      "depTypeTemplate": "homelab-component"
+    },
+    {
+      "customType": "regex",
+      "description": "Homelab charts from OCI registries (Chart(\"oci://...\") pins). Report only.",
+      "managerFilePatterns": [
+        "/^scripts/render-homelab-manifests\\.py$/"
+      ],
+      "matchStrings": [
+        "Chart\\(\"oci://(?<ociRepository>[^\"]+)\",\\s*\"(?<depName>[^\"]+)\",\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "packageNameTemplate": "{{{ociRepository}}}/{{{depName}}}",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "semver",
+      "depTypeTemplate": "homelab-component"
+    },
+    {
+      "customType": "regex",
+      "description": "Homelab upstream manifests from GitHub tags (Manifest(...) pins). Report only.",
+      "managerFilePatterns": [
+        "/^scripts/render-homelab-manifests\\.py$/"
+      ],
+      "matchStrings": [
+        "Manifest\\(\"https://(?:raw\\.githubusercontent\\.com|github\\.com)/(?<depName>[^/\"]+/[^/\"]+)/(?:releases/download/)?(?<currentValue>v[0-9][^/\"]*)/"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depTypeTemplate": "homelab-component"
     }
   ],
   "packageRules": [
@@ -505,6 +543,17 @@
       "automerge": false,
       "groupName": "weekly-review",
       "groupSlug": "weekly-review"
+    },
+    {
+      "description": "Homelab chart and manifest pins are report only: a newer version is listed on the Dependency Dashboard and no pull request opens until someone ticks it, because the SHA-256 and the rendered YAML must change with it. Stays last so majors are not regrouped into weekly-review, where one unapproved update would sit with the others. No cooldown: OCI charts carry no release date. No digest pin: Chart(...) has nowhere to put one.",
+      "matchDepTypes": [
+        "homelab-component"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": null,
+      "groupSlug": null,
+      "minimumReleaseAge": null,
+      "pinDigests": false
     }
   ]
 }
