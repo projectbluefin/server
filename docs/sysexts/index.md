@@ -6,7 +6,7 @@ Bluefin Server ships a minimal, read-only `/usr`. Optional runtimes, kernel modu
 
 On x86_64, Bluefin Server ships 16 **image-locked** extensions (pinned to `VERSION_ID=<image-version>`, updated and rolled back with `host`) and 2 **independent** extensions (`ID=_any`, updated on their own release axis).
 
-On ARM64 (`aarch64`), Bluefin Server ships 14 image-locked extensions and the same 2 independent extensions (`amd-gpu` and `intel-gpu` are x86_64 only).
+On ARM64 (`aarch64`), Bluefin Server ships 14 image-locked extensions and the same 2 independent extensions (`amd-gpu` and `intel-gpu` are x86_64 only). ARM64 nodes fetch them from the rolling `stable-aarch64` GitHub release, not the x86_64 release.
 
 | Extension | Feature / Component | Version Axis | USB ESP | Purpose |
 |---|---|---|---|---|
