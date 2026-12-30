@@ -188,8 +188,8 @@ COMPONENTS = [
     ),
     Component(
         "50-argocd", "argocd",
-        Manifest("https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.3/manifests/install.yaml",
-                 "7efe2d6bbc03f63623640f1e4198f16c84009d510fb810ef71e56df1b7614ba9"),
+        Manifest("https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.13/manifests/install.yaml",
+                 "d50407e80d2506aaaaaaf818e2750df5e579a090077c79f6927d5e5d8566e0cd"),
     ),
     Component(
         "60-metrics-server", "kube-system",
@@ -225,8 +225,8 @@ COMPONENTS = [
     ),
     Component(
         "70-kube-prometheus-stack", "monitoring",
-        Chart("https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", "91.8.2",
-              "dbd50ecc4b3c4a0231d8a7c766d4fd8690be4bf2230acb572849fae129797a23"),
+        Chart("https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", "94.7.1",
+              "d528d3e0e2af7d8c9423d881b3b28bf86fbbacfe93df07970971a5304294f83c"),
         release="kube-prometheus-stack",
         values={
             # Control-plane components bind to localhost on kubeadm and k0s, and
@@ -495,6 +495,7 @@ def patch_kubestellar_full(docs: list[dict]) -> list[dict]:
 # share; its docker/library images are Docker Hub's official ones, with the
 # same index digests, so pull them from Docker Hub like the rest of the set.
 ECR_LIBRARY = "public.ecr.aws/docker/library/"
+ARGOCD_REDIS_TAG = "8.2.13-alpine"
 
 
 def patch_envoy_gateway(docs: list[dict]) -> list[dict]:
@@ -526,6 +527,10 @@ def patch_argocd(docs: list[dict]) -> list[dict]:
         for c in pod.get("initContainers", []) + pod.get("containers", []):
             if c["image"].startswith(ECR_LIBRARY):
                 c["image"] = "docker.io/library/" + c["image"][len(ECR_LIBRARY):]
+            # Argo CD's manifest still ships Redis 8.2.3, which has known
+            # memory-safety CVEs fixed in 8.2.6; keep it on the 8.2 series.
+            if c["image"].startswith("docker.io/library/redis:"):
+                c["image"] = f"docker.io/library/redis:{ARGOCD_REDIS_TAG}"
     return docs
 
 

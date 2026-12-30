@@ -363,14 +363,14 @@ def test_envoy_gateway_patch_wires_patch_policy_and_rollout_annotation(tmp_path:
     assert 'homelab.bluefin.dev/envoy-patch-policy: "${HOMELAB_ENVOY_PATCH_POLICY}"' in dumped
 
 
-def test_argocd_patch_pulls_ecr_library_images_from_docker_hub() -> None:
+def test_argocd_patch_pulls_ecr_library_images_from_docker_hub_at_pinned_redis() -> None:
     redis = {"kind": "Deployment", "metadata": {"name": "argocd-redis"}, "spec": {"template": {"spec": {
         "initContainers": [{"image": "quay.io/argoproj/argocd:v3.5.3"}],
         "containers": [{"image": "public.ecr.aws/docker/library/redis:8.2.3-alpine"}]}}}}
     other = {"kind": "ConfigMap", "metadata": {"name": "argocd-cm"}, "data": {}}
     (dep, cm) = render.patch_argocd([redis, other])
     pod = dep["spec"]["template"]["spec"]
-    assert pod["containers"][0]["image"] == "docker.io/library/redis:8.2.3-alpine"
+    assert pod["containers"][0]["image"] == f"docker.io/library/redis:{render.ARGOCD_REDIS_TAG}"
     assert pod["initContainers"][0]["image"] == "quay.io/argoproj/argocd:v3.5.3"
     assert cm == other
 
