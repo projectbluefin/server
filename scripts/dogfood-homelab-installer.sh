@@ -71,17 +71,29 @@ print(next(p["start"] for p in json.load(sys.stdin)["partitiontable"]["partition
 # QEMU for one machine; its serial ports land in ${state}/<name>.ttyS{0,1,2}.
 pids=()
 tpm_pids=()
+declare -A machine_tpm_pid=()
+stop_tpm() {
+    local pid="${machine_tpm_pid[$1]:-}"
+    [ -n "${pid}" ] || return 0
+    for _ in $(seq 50); do kill -0 "${pid}" 2>/dev/null || break; sleep 0.1; done
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" 2>/dev/null || true
+    unset "machine_tpm_pid[$1]"
+}
 cleanup() { kill "${pids[@]}" "${tpm_pids[@]}" 2>/dev/null || true; lan_stop; }
 # vm <name> <machine> <qemu args...>: start it in the background; VM_PID.
 vm() {
     local name="$1" machine="$2" log="${state}/$1"
     shift 2
+    rm -f "${log}.ttyS0" "${log}.ttyS1" "${log}.ttyS2"
     local tpm=()
     if [ -d "${state}/${machine}-tpm" ]; then
+        stop_tpm "${machine}"
         rm -f "${state}/${machine}-tpm/sock"
         swtpm socket --tpm2 --tpmstate "dir=${state}/${machine}-tpm" \
             --ctrl "type=unixio,path=${state}/${machine}-tpm/sock" --flags startup-clear --terminate \
             > "${state}/${name}.swtpm.log" 2>&1 &
+        machine_tpm_pid["${machine}"]=$!
         tpm_pids+=($!)
         for _ in $(seq 50); do [ -S "${state}/${machine}-tpm/sock" ] && break; sleep 0.1; done
         # shellcheck disable=SC2054 # commas belong to the QEMU options
@@ -100,13 +112,14 @@ vm() {
     VM_PID=$!
     pids+=("${VM_PID}")
 }
-# finish <name> <pid> <done-regex> <timeout> [<serial>]: wait for the regex on
-# <serial> (default ttyS1) or for QEMU to exit (-no-reboot), then stop it; 1
-# on a timeout.
+# finish <name> <pid> <done-regex> <timeout> [<serial> [<fail-regex>]]: wait
+# for <done-regex> on <serial> (default ttyS1), <fail-regex> on ttyS2, or
+# QEMU to exit (-no-reboot), then stop it; 1 on a timeout.
 finish() {
-    local name="$1" pid="$2" done_re="$3" deadline=$(( $(date +%s) + $4 )) log="${state}/$1" rc=0 serial="${5:-ttyS1}"
+    local name="$1" pid="$2" done_re="$3" deadline=$(( $(date +%s) + $4 )) log="${state}/$1" rc=0 serial="${5:-ttyS1}" fail_re="${6:-}"
     while kill -0 "${pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
         [ -n "${done_re}" ] && grep -aqE "${done_re}" "${log}.${serial}" 2>/dev/null && { sleep 3; break; }
+        [ -n "${fail_re}" ] && grep -aqE "${fail_re}" "${log}.ttyS2" 2>/dev/null && { sleep 3; break; }
         sleep 2
     done
     if kill -0 "${pid}" 2>/dev/null; then
@@ -252,8 +265,10 @@ install() {
     truncate -s 16G "${target}"
     # The stick is a USB mass-storage device, as on hardware, so the installer
     # initrd's USB path (xhci, usb-storage, sd) is what finds its partitions.
+    # snapshot=on keeps enrollment and aborted retries from leaving writes on
+    # the stick's FAT filesystem.
     # shellcheck disable=SC2054 # commas belong to the QEMU options
-    local stick_args=(-drive "if=none,id=stick,format=raw,file=${stick}"
+    local stick_args=(-drive "if=none,id=stick,format=raw,snapshot=on,file=${stick}"
                       -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick,serial=bluefin-installer,bootindex=0)
     # OVMF sometimes hangs in the reset after enrolling: systemd-boot's
     # message on the firmware console ends the boot instead.
@@ -267,30 +282,44 @@ install() {
         echo "==> ${role}: retrying key enrollment with fresh firmware state"
     done
     grep -aq 'successfully enrolled' "${state}/${role}-1-enroll.ttyS0.log" || fail "${role}: key enrollment"
-    # The same OVMF stall can hit the install boot: the guest sits at the
-    # systemd-boot menu and never starts the kernel, which would burn the whole
-    # install timeout. No kernel line on the firmware console within 240 s
-    # means a stall: restart the boot (the target disk is still untouched).
+    # The same OVMF stall (or an early-kernel hang before userspace, e.g. a
+    # timed-out TPM probe) can hit the install boot and burn the whole install
+    # timeout. If the journal mirror on ttyS2 has not started (nor any PROBE
+    # line on ttyS1) within 240 s, restart the boot (the target disk is still
+    # untouched).
     for attempt in 1 2 3; do
         MEM=4096 vm "${role}-2-install" "${role}" "${stick_args[@]}" \
             -drive "if=none,id=target,format=raw,file=${target}" -device "virtio-blk-pci,drive=target,serial=${target_serial}" \
             -nic none "${install_creds[@]}" "$@"
         boot_deadline=$(( $(date +%s) + 240 ))
         while kill -0 "${VM_PID}" 2>/dev/null && [ "$(date +%s)" -lt "${boot_deadline}" ]; do
-            grep -aqE '^\[ *[0-9]+\.[0-9]+\]' "${state}/${role}-2-install.ttyS0" 2>/dev/null && break
+            if [ -s "${state}/${role}-2-install.ttyS2" ] \
+                || grep -aq 'PROBE ' "${state}/${role}-2-install.ttyS1" 2>/dev/null; then
+                break
+            fi
             sleep 2
         done
-        if ! kill -0 "${VM_PID}" 2>/dev/null || grep -aqE '^\[ *[0-9]+\.[0-9]+\]' "${state}/${role}-2-install.ttyS0" 2>/dev/null; then
+        if ! kill -0 "${VM_PID}" 2>/dev/null \
+            || [ -s "${state}/${role}-2-install.ttyS2" ] \
+            || grep -aq 'PROBE ' "${state}/${role}-2-install.ttyS1" 2>/dev/null; then
             break
         fi
-        [ "${attempt}" -lt 3 ] || fail "${role}: the installer never started its kernel"
-        echo "==> ${role}: installer boot stalled at the menu, retrying"
+        if [ "${attempt}" -ge 3 ]; then
+            finish "${role}-2-install" "${VM_PID}" '' 0 || true
+            fail "${role}: the installer never reached userspace"
+        fi
+        echo "==> ${role}: installer boot stalled before userspace, retrying"
         kill "${VM_PID}" 2>/dev/null || true
         wait "${VM_PID}" 2>/dev/null || true
     done
-    finish "${role}-2-install" "${VM_PID}" 'PROBE sysinstall=([^s]|s[^u])|PROBE esp-creds=' 1200 || fail "${role}: install timed out"
-    grep -aq 'PROBE sysinstall=success' "${state}/${role}-2-install.ttyS1.log" \
-        || fail "${role}: systemd-sysinstall did not succeed"
+    finish "${role}-2-install" "${VM_PID}" 'PROBE sysinstall=([^s]|s[^u])|PROBE esp-creds=' 1200 ttyS1 \
+        'Failed to start Prepare a Homelab install|systemd-sysinstall\.service: Job systemd-sysinstall\.service/start failed' \
+        || fail "${role}: install timed out"
+    if ! grep -aq 'PROBE sysinstall=success' "${state}/${role}-2-install.ttyS1.log"; then
+        grep -aE 'bluefin-homelab-install|Failed to start Prepare a Homelab install|Job systemd-sysinstall\.service/start failed' \
+            "${state}/${role}-2-install.ttyS2.log" 2>/dev/null | sed "s/^/${role}-2-install: /" >&2 || true
+        fail "${role}: systemd-sysinstall did not succeed"
+    fi
 }
 
 # boot_disk <role> <mac suffix> <mem>: the installed disk on the LAN.

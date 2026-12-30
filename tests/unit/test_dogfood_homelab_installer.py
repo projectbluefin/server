@@ -79,23 +79,32 @@ def enroll_finish():
     return shlex.split(call[1])
 
 
-def finish(tmp_path, *args):
-    """finish <args> for cp-1-enroll against a stand-in QEMU that never exits;
+def finish(tmp_path, *args, name="cp-1-enroll", ttyS0=HUNG_ENROLLMENT, ttyS1="", ttyS2=""):
+    """finish <args> against a stand-in QEMU that never exits;
     prints finish's status and whether QEMU still runs once it returns."""
-    for serial, text in (("ttyS0", HUNG_ENROLLMENT), ("ttyS1", ""), ("ttyS2", "")):
-        (tmp_path / f"cp-1-enroll.{serial}").write_text(text)
+    for serial, text in (("ttyS0", ttyS0), ("ttyS1", ttyS1), ("ttyS2", ttyS2)):
+        (tmp_path / f"{name}.{serial}").write_text(text)
     body = re.search(r"^finish\(\) \{\n.*?^\}\n", SCRIPT.read_text(), re.M | re.S)[0]
     return subprocess.run(
-        ["bash", "-c", 'set -euo pipefail; state="$1"; shift\n' + body
+        ["bash", "-c", 'set -euo pipefail; state="$1"; name="$2"; shift 2\n' + body
          + "sleep 300 </dev/null >/dev/null 2>&1 &\npid=$!\n"
          "trap 'kill \"${pid}\" 2>/dev/null || true' EXIT\n"
-         'rc=0; finish cp-1-enroll "${pid}" "$@" || rc=$?\n'
+         'rc=0; finish "${name}" "${pid}" "$@" || rc=$?\n'
          'if kill -0 "${pid}" 2>/dev/null; then echo "rc=${rc} qemu running"; else echo "rc=${rc} qemu stopped"; fi\n',
-         "finish", str(tmp_path), *args],
+         "finish", str(tmp_path), name, *args],
         capture_output=True,
         text=True,
         timeout=120,
     )
+
+
+def install_finish():
+    """The done-regex, timeout, serial and journal fail-regex install() hands
+    finish for the install boot."""
+    text = SCRIPT.read_text().replace("\\\n", " ")
+    call = re.search(r'^ *finish "\$\{role\}-2-install" "\$\{VM_PID\}" (.+?) \|\| fail', text, re.M)
+    assert call
+    return shlex.split(call[1])
 
 
 def test_the_enrollment_marker_ends_a_boot_whose_reset_hangs(tmp_path):
@@ -116,3 +125,50 @@ def test_the_enrollment_checks_the_marker_it_waits_for_on_the_firmware_console()
     marker, _, serial = enroll_finish()
     assert serial == "ttyS0"
     assert f"grep -aq '{marker}' \"${{state}}/${{role}}-1-enroll.{serial}.log\" || fail" in SCRIPT.read_text()
+
+
+@pytest.mark.parametrize(
+    "journal_line",
+    [
+        "[   12.998492] bluefin systemd[1]: Failed to start Prepare a Homelab install (USB installer).\n",
+        "[   12.998859] bluefin systemd[1]: systemd-sysinstall.service: Job systemd-sysinstall.service/start failed with result 'dependency'.\n",
+    ],
+)
+def test_prepare_failure_on_journal_console_stops_install_boot_early(tmp_path, journal_line):
+    done_re, _, serial, fail_re = install_finish()
+    result = finish(
+        tmp_path,
+        done_re,
+        "20",
+        serial,
+        fail_re,
+        name="node-2-install",
+        ttyS0="",
+        ttyS1="",
+        ttyS2=journal_line,
+    )
+    assert result.stdout.splitlines()[-1] == "rc=0 qemu stopped", result.stderr
+    assert journal_line.strip() in (tmp_path / "node-2-install.ttyS2.log").read_text()
+
+
+def test_normal_journal_lines_do_not_end_install_boot_early(tmp_path):
+    done_re, _, serial, fail_re = install_finish()
+    result = finish(
+        tmp_path,
+        done_re,
+        "2",
+        serial,
+        fail_re,
+        name="node-2-install",
+        ttyS0="",
+        ttyS1="",
+        ttyS2="[   12.805919] bluefin systemd[1]: Starting Prepare a Homelab install (USB installer)...\n",
+    )
+    assert result.stdout.splitlines()[-1] == "rc=1 qemu stopped"
+
+
+def test_install_protects_stick_and_stops_prior_tpm_and_waits_for_userspace():
+    text = SCRIPT.read_text()
+    assert 'if=none,id=stick,format=raw,snapshot=on,file=${stick}' in text
+    assert 'stop_tpm "${machine}"' in text
+    assert '[ -s "${state}/${role}-2-install.ttyS2" ]' in text

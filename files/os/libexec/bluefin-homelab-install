@@ -32,6 +32,31 @@ export LC_ALL=C
 PROG="${0##*/}"
 die() { printf '%s: %s\n' "${PROG}" "$*" >&2; exit 1; }
 
+log_installer_contents() {
+  local dir mnt
+  if [ -z "${BLUEFIN_INSTALLER_HOMELAB:-}" ]; then
+    mnt="$(findmnt -rn -o TARGET,SOURCE,FSTYPE,OPTIONS /run/bluefin/installer 2>&1 || true)"
+    printf '%s: installer mount: %s\n' "${PROG}" "${mnt:-not mounted}" >&2
+    for dir in /run/bluefin/installer /run/bluefin/installer/bluefin "${src}"; do
+      if [ -d "${dir}" ]; then
+        printf '%s: contents of %s:\n' "${PROG}" "${dir}" >&2
+        ls -la "${dir}" >&2 || true
+      else
+        printf '%s: directory %s does not exist\n' "${PROG}" "${dir}" >&2
+      fi
+    done
+  elif [ -d "${src}" ]; then
+    printf '%s: contents of %s:\n' "${PROG}" "${src}" >&2
+    ls -la "${src}" >&2 || true
+  else
+    printf '%s: directory %s does not exist\n' "${PROG}" "${src}" >&2
+  fi
+  if [ -e "${template}" ]; then
+    printf '%s: %s: %s\n' "${PROG}" "${template}" \
+      "$(stat -c '%F %s bytes mode=%a' "${template}" 2>&1 || true)" >&2
+  fi
+}
+
 creds="${CREDENTIALS_DIRECTORY:?no credentials}"
 src="${BLUEFIN_INSTALLER_HOMELAB:-/run/bluefin/installer/bluefin/homelab}"
 out="${RUNTIME_DIRECTORY:?no runtime directory}"
@@ -42,8 +67,14 @@ case "${role}" in
   *) die "bluefin.install-homelab must be control-plane or node, not $(printf '%q' "${role}")" ;;
 esac
 template="${src}/homelab-${role}.bu"
-[ -s "${template}" ] || die "${template} is missing from the installer"
-[ -d "${src}/repart.d" ] || die "${src}/repart.d is missing from the installer"
+if [ ! -s "${template}" ]; then
+  log_installer_contents
+  die "${template} is missing from the installer"
+fi
+if [ ! -d "${src}/repart.d" ]; then
+  log_installer_contents
+  die "${src}/repart.d is missing from the installer"
+fi
 
 args=("--definitions=${src}/repart.d" "--load-credential=ignition.config:${template}")
 umask 077
