@@ -78,6 +78,9 @@ def test_unit_workflow_tests_every_go_module() -> None:
     assert len(setup) == 1
     assert re.fullmatch(r"actions/setup-go@[0-9a-f]{40}", setup[0]["uses"])
     assert setup[0]["with"]["go-version-file"] == "${{ matrix.module }}/go.mod"
+    # setup-go reads the toolchain directive only when GOTOOLCHAIN is not local.
+    assert setup[0]["env"]["GOTOOLCHAIN"] == "auto"
+    assert job["env"]["GOTOOLCHAIN"] == "local"
 
     runs = "\n".join(s.get("run", "") for s in job["steps"])
     for command in ("gofmt -l", "go vet ./...", "go test -race ./..."):

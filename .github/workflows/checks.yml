@@ -106,6 +106,9 @@ jobs:
       # Dependencies are vendored, so there is no module cache to restore.
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        # setup-go ignores the toolchain directive when GOTOOLCHAIN=local.
+        env:
+          GOTOOLCHAIN: auto
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache: false
