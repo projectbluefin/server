@@ -648,6 +648,11 @@ if args[0] == "push":
     with open(os.environ["ORAS_STATE"], "w") as f:
         json.dump(state, f)
 elif args[0] == "resolve":
+    if state.get("lag", 0) > 0:
+        state["lag"] -= 1
+        with open(os.environ["ORAS_STATE"], "w") as f:
+            json.dump(state, f)
+        sys.exit(f"Error response from registry: failed to resolve digest: {args[1]}: not found")
     print(lookup(args[1]))
 elif args[:2] == ["manifest", "fetch"]:
     print(json.dumps(state["manifests"][lookup(args[2])]))
@@ -662,7 +667,7 @@ else:
 OCI_REF = "localhost:5000/bluefin-server"
 
 
-def oci(release: Path, tmp_path: Path, latest: str | None, broken: bool = False) -> tuple[subprocess.CompletedProcess[str], dict, str]:
+def oci(release: Path, tmp_path: Path, latest: str | None, broken: bool = False, lag: int = 0) -> tuple[subprocess.CompletedProcess[str], dict, str]:
     bin_dir = tmp_path / "oras-bin"
     bin_dir.mkdir()
     (bin_dir / "oras").write_text(FAKE_ORAS)
@@ -672,12 +677,14 @@ def oci(release: Path, tmp_path: Path, latest: str | None, broken: bool = False)
         old = {"annotations": {"org.opencontainers.image.version": latest}, "layers": []}
         state = {"tags": {latest: "sha256:old", "latest": "sha256:old"}, "manifests": {"sha256:old": old}}
     files = {"state": tmp_path / "oras-state.json", "calls": tmp_path / "oras-calls"}
+    state["lag"] = lag
     files["state"].write_text(json.dumps(state))
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "ORAS_STATE": str(files["state"]),
         "ORAS_CALLS": str(files["calls"]),
+        "RETRY_DELAY": "0",
         "GITHUB_SHA": "0" * 40,
     }
     env.pop("GITHUB_OUTPUT", None)
@@ -713,6 +720,20 @@ def test_oci_pushes_nothing_when_latest_cannot_be_read(release: Path, tmp_path: 
     assert f"cannot read {OCI_REF}:latest" in result.stderr
     assert "push" not in calls
     assert state["tags"]["latest"] == "sha256:old"
+
+
+def test_oci_waits_for_a_pushed_tag_to_become_visible(release: Path, tmp_path: Path) -> None:
+    result, state, calls = oci(release, tmp_path, None, lag=2)
+    assert result.returncode == 0, result.stderr
+    assert f"digest={state['tags'][VERSION]}" in result.stdout.splitlines()
+    assert len([c for c in calls.splitlines() if c.startswith("push")]) == 1
+
+
+def test_oci_fails_when_a_pushed_tag_never_becomes_visible(release: Path, tmp_path: Path) -> None:
+    result, _, calls = oci(release, tmp_path, None, lag=99)
+    assert result.returncode != 0
+    assert f"{OCI_REF}:{VERSION} was pushed but cannot be resolved" in result.stderr
+    assert len([c for c in calls.splitlines() if c.startswith("resolve")]) == 3
 
 
 def test_oci_carries_the_size_report(release: Path, tmp_path: Path) -> None:
