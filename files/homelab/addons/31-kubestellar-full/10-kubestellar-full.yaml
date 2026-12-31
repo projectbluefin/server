@@ -693,7 +693,7 @@ spec:
               readOnly: true
           containers:
           - name: status
-            image: quay.io/kubestellar/helm:3.16.4@sha256:ff01f962b51698575df6c770ef2678db3ffca18740acdd871b9c15a8e1239a05
+            image: docker.io/alpine/helm:3.21.4@sha256:82c0ce1b4196539946ed01bdfd9345cf74ca999b95d3074ce3f2f5ea45c96e80
             args:
             - upgrade
             - --install
@@ -737,6 +737,9 @@ spec:
             - name: kubeconfig
               mountPath: /etc/kube
               readOnly: true
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
           volumes:
           - name: kubeconfig
             secret:

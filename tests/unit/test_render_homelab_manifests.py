@@ -413,6 +413,30 @@ def test_console_patches_drop_helm_only_jobs() -> None:
     assert [d["kind"] for d in full] == ["ConfigMap"]
 
 
+def test_kubestellar_status_addon_uses_the_patched_helm_and_stays_non_root() -> None:
+    def hook(*images: str) -> dict:
+        pod = {"containers": [{"image": i} for i in images]}
+        return {"kind": "PostCreateHook", "metadata": {"name": "install-status-addon"}, "spec": {"templates": [
+            {"kind": "ServiceAccount", "metadata": {"name": "x"}},
+            {"kind": "Job", "spec": {"template": {"spec": pod}}}]}}
+
+    (doc,) = render.patch_kubestellar_full([hook("quay.io/kubestellar/helm:3.16.4", "quay.io/kubestellar/kubectl:1.32.13")])
+    helm, kubectl = doc["spec"]["templates"][1]["spec"]["template"]["spec"]["containers"]
+    assert helm == {"image": render.KUBESTELLAR_HELM, "securityContext": {"runAsNonRoot": True, "runAsUser": 65532}}
+    assert kubectl == {"image": "quay.io/kubestellar/kubectl:1.32.13"}
+
+
+def test_vendored_manifests_carry_the_overridden_nginx_and_helm_images() -> None:
+    (loki,) = [c for c in render.COMPONENTS if c.directory == "71-loki"]
+    image = loki.values["gateway"]["image"]
+    (kubestellar,) = [c for c in render.ADDON_COMPONENTS if c.directory == "31-kubestellar-full"]
+    loki_yaml, kubestellar_yaml = loki.manifest_path.read_text(), kubestellar.manifest_path.read_text()
+    assert f"image: docker.io/{image['repository']}:{image['tag']}@sha256:" in loki_yaml
+    assert "nginx-unprivileged" not in loki_yaml
+    assert f"image: {render.KUBESTELLAR_HELM}@sha256:" in kubestellar_yaml
+    assert "quay.io/kubestellar/helm:" not in kubestellar_yaml
+
+
 # YAML I/O and file layout ------------------------------------------------------
 
 def test_dump_quotes_placeholders_and_uses_literal_blocks(tmp_path: Path) -> None:

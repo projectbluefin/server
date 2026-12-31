@@ -298,7 +298,11 @@ COMPONENTS = [
             "backend": {"replicas": 0}, "read": {"replicas": 0}, "write": {"replicas": 0},
             "minio": {"enabled": False},
             "chunksCache": {"enabled": False}, "resultsCache": {"enabled": False},
-            "gateway": {"enabled": True, "replicas": 1},
+            # The chart's nginx-unprivileged image has no build with the fixes in
+            # nginx 1.31.8 to 1.31.11. The official image works unchanged: the
+            # chart sets the user, the port and the writable paths.
+            "gateway": {"enabled": True, "replicas": 1,
+                        "image": {"repository": "library/nginx", "tag": "1.31.11-alpine"}},
             "test": {"enabled": False}, "lokiCanary": {"enabled": False},
         },
     ),
@@ -495,8 +499,23 @@ def patch_console(docs: list[dict]) -> list[dict]:
     return [d for d in docs if not d["metadata"]["name"].startswith("kubestellar-console-pvc-migration")]
 
 
+KUBESTELLAR_HELM = "docker.io/alpine/helm:3.21.4"
+
+
 def patch_kubestellar_full(docs: list[dict]) -> list[dict]:
-    return [d for d in docs if not (d["kind"] == "Job" and "install-postgresql" in d["metadata"]["name"])]
+    docs = [d for d in docs if not (d["kind"] == "Job" and "install-postgresql" in d["metadata"]["name"])]
+    for d in docs:
+        if d["kind"] != "PostCreateHook":
+            continue
+        for template in d["spec"]["templates"]:
+            pod = template.get("spec", {}).get("template", {}).get("spec", {})
+            for c in pod.get("containers", []):
+                # quay.io/kubestellar/helm has no build with Helm's chart-parsing
+                # fixes. It runs as 65532; alpine/helm would default to root.
+                if c["image"].startswith("quay.io/kubestellar/helm:"):
+                    c["image"] = KUBESTELLAR_HELM
+                    c["securityContext"] = {"runAsNonRoot": True, "runAsUser": 65532}
+    return docs
 
 
 # ECR Public limits anonymous pulls per source IP and refuses them once a
