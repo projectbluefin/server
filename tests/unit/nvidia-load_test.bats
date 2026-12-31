@@ -8,6 +8,8 @@
 # the latter "binds" the GPUs listed in NVIDIA_STUB_BINDS by creating their
 # /proc/driver/nvidia/gpus/<address> directories, as the real driver does.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
     REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
     SCRIPT="${REPO_ROOT}/files/nvidia/sysext/nvidia-load"
@@ -61,9 +63,9 @@ run_helper() {
     add_device 0000:02:00.0 0x10de 0x030000
     NVIDIA_STUB_BINDS=0000:02:00.0 run_helper
     [ "$status" -eq 0 ]
-    ! grep -q '^modprobe ' "${LOG}"
     grep -qx 'bluefin-sysext-modules nvidia nvidia-uvm nvidia-modeset nvidia-drm' "${LOG}"
     [[ "$output" == *"nvidia drives 0000:02:00.0"* ]]
+    run ! grep -q '^modprobe ' "${LOG}"
 }
 
 @test "a GPU bound to nouveau: nouveau is removed before nvidia loads" {

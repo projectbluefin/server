@@ -1196,6 +1196,45 @@ def test_release_channel_refuses_downgrade(tmp_path: Path) -> None:
     assert not any("upload" in c or "delete-asset" in c for c in log.read_text().splitlines())
 
 
+def test_release_channel_stops_when_its_assets_cannot_be_listed(tmp_path: Path) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    (rel / "bluefin-server_26.12.90.raw").write_bytes(b"img")
+    (rel / "SHA256SUMS").write_text("0" * 64 + "  bluefin-server_26.12.90.raw\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        '    echo \'published\' ;;\n'
+        '  "release view")\n'
+        '    exit 1 ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "GITHUB_SHA": "deadbeef",
+        "GITHUB_OUTPUT": str(out),
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "release-channel", str(rel), "26.12.90", "testing"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode != 0
+    assert "cannot list assets of testing" in res.stderr
+    assert not any("upload" in c or "delete-asset" in c for c in log.read_text().splitlines())
+
+
 X86_ONLY_SYSEXTS = ("amd-gpu", "intel-gpu")
 
 

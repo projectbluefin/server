@@ -295,7 +295,7 @@ def run_disk_question(tmp_path: Path, disks: int, rows: list[str]) -> subprocess
         "cred", "boot_menu", "hold_console", "screen_capture", "wait_disk_question"))
     script = (
         'set -euo pipefail\nstate="$1"; console_disks="$2"; console_failure=none; profile=minimal\n'
-        "target_dev=/dev/disk/by-id/virtio-bluefin-target; stick=(); disk=(); install_creds=()\n"
+        "target_size=16G; target_dev=/dev/disk/by-id/virtio-bluefin-target; stick=(); disk=(); install_creds=()\n"
         + stubs
         + 'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
         'boot_start() { echo "qemu: $*"; }\n'
@@ -655,3 +655,68 @@ def test_no_disk_fails_when_the_guest_has_a_disk(tmp_path: Path) -> None:
     result = run_no_disk(tmp_path, disks=1)
     assert result.returncode != 0
     assert "expected 0 disks besides the stick: PROBE cancel-disks=1" in result.stderr
+
+
+TOO_SMALL = "The selected disk is not large enough for an OS installation."
+DISK_LIST = ("  1) 8G       unknown model                  virtio-bluefin-target\n"
+             "  2) 8G       unknown model                  virtio-bluefin-decoy\n")
+
+
+def run_too_small(tmp_path: Path, shown: str = TOO_SMALL, parts: int = 0) -> subprocess.CompletedProcess:
+    """Run console_install for too-small against fixed logs of the guest."""
+    (tmp_path / "t.screen.log").write_text(DISK_LIST + shown + "\n")
+    (tmp_path / "t.ttyS1.log").write_text(
+        "PROBE failure-result=exit-code status=1 action=none\nPROBE failure-journal=retained\n"
+        f"PROBE failure-parts={parts} decoy-parts=0\nPROBE failure-done-invocation=\n"
+        "PROBE-LOG failure-disk-choice BLUEFIN_INSTALL_TARGET=/dev/disk/by-id/virtio-bluefin-target\n")
+    (tmp_path / "t.ttyS2.log").write_text("systemd-sysinstall.service: Failed with result 'exit-code'.\n")
+    script = (
+        'set -euo pipefail\nstate="$1"; console_disks=2; console_failure=too-small; profile=minimal; timeout_s=5\n'
+        "target_size=8G; target_dev=/dev/disk/by-id/virtio-bluefin-target\n"
+        "stick=(the-stick); disk=(the-target); install_creds=()\n"
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; kill "${qemu_pid}" 2>/dev/null || true; exit 1; }\n'
+        + "".join(f"{name}() {{ :; }}\n" for name in (
+            "cred", "boot_start", "boot_menu", "hold_console", "screen_capture", "wait_screen", "wait_prompt",
+            "wait_disk_question", "boot_wait", "sleep"))
+        + 'type_keys() { printf "typed: %q\\n" "$2"; }\n'
+        + function("last_screen") + function("disk_questions") + function("wait_too_small")
+        + function("check_console_failure") + function("console_install") + "console_install t\n"
+    )
+    return subprocess.run(["bash", "-c", script, "too-small", str(tmp_path)],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_too_small_picks_the_target_and_accepts_the_refusal(tmp_path: Path) -> None:
+    result = run_too_small(tmp_path)
+    assert result.returncode == 0, result.stderr
+    typed = [line for line in result.stdout.splitlines() if line.startswith("typed: ")]
+    assert typed[-1] == "typed: $'1\\n'"
+    assert TOO_SMALL in (tmp_path / "t.failure.screen.txt").read_text()
+
+
+def test_too_small_fails_when_the_installer_accepts_the_disk(tmp_path: Path) -> None:
+    result = run_too_small(
+        tmp_path, "Please type 'yes' to confirm the choices above and begin the\ninstallation:")
+    assert result.returncode != 0
+    assert "accepted a disk that is too small" in result.stderr
+
+
+def test_too_small_fails_when_the_target_was_partitioned(tmp_path: Path) -> None:
+    result = run_too_small(tmp_path, parts=2)
+    assert result.returncode != 0
+    assert "left partitions on the target or other disk" in result.stderr
+
+
+def test_the_too_small_target_fits_only_without_slot_b() -> None:
+    # 8G must stay below what the install needs, and above what it would need if
+    # slot B could be left out: only then does the refusal prove the slot counts.
+    def gib(name: str) -> float:
+        text = (ROOT / "files/os/repart.d" / name).read_text(encoding="utf-8")
+        number, unit = re.search(r"^SizeMinBytes=(\d+)([MG])$", text, re.M).groups()
+        return int(number) / (1024 if unit == "M" else 1)
+
+    sizes = {p.name: gib(p.name) for p in (ROOT / "files/os/repart.d").glob("*.conf")}
+    target = int(re.search(r"^    target_size=(\d+)G$", TEXT, re.M)[1])
+    slot_b = sizes["30-usr-b.conf"] + sizes["31-usr-verity-b.conf"]
+    assert sum(sizes.values()) - slot_b < target < sum(sizes.values())

@@ -49,7 +49,19 @@ Deploys Argo Workflows behind Envoy Gateway HTTPS with client-token authenticati
 
 ### Kubernetes MCP Server (`mcp`)
 
-Deploys a bearer-authenticated Kubernetes MCP server (read-only by default).
+Deploys a bearer-authenticated Kubernetes MCP server (read-only by default). Its `mcp-client` account includes read-only cluster node access (`mcp-client-nodes-read`, covering `nodes` and `metrics.k8s.io/nodes`).
+
+### Node OS Observability (`bluefin-node-info`)
+
+The unprivileged `bluefin-node-info` DaemonSet (`kube-system`) reads host OS state from read-only mounts and publishes `bluefin.dev/version`, `bluefin.dev/channel`, `bluefin.dev/kernel-flavor`, `bluefin.dev/staged-version`, `bluefin.dev/reboot-required`, `bluefin.dev/reboot-paused`, and `sysext.bluefin.dev/<name>=<version>` labels (plus `bluefin.dev/channel-source`, `bluefin.dev/keyring-sha256`, `bluefin.dev/sysexts-merged`, and `bluefin.dev/sysexts-staged` annotations) on each `Node`:
+
+```bash
+kubectl get nodes -L bluefin.dev/version,bluefin.dev/channel,bluefin.dev/kernel-flavor,bluefin.dev/reboot-required,bluefin.dev/reboot-paused
+```
+
+The `sysexts-merged` and `sysexts-staged` annotations list the merged and downloaded extension images. The reporter restarts hourly to pick up `systemd-sysext refresh`; for an immediate update run `kubectl -n kube-system rollout restart ds/bluefin-node-info`.
+
+It is on by default. Set `HOMELAB_BLUEFIN_NODE_INFO=no` in `/etc/bluefin/homelab.conf` to skip it; if it was already applied, also run `kubectl -n kube-system delete ds bluefin-node-info`.
 
 ### KubeStellar (`kubestellar`)
 

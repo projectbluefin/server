@@ -102,7 +102,44 @@ def test_an_empty_answer_leaves_the_passphrase_to_the_template(installer: Instal
 def test_an_unknown_role_or_a_stick_without_templates_fails(installer: Installer) -> None:
     assert installer.run("worker").returncode != 0
     (installer.stick / "homelab-node.bu").unlink()
-    assert installer.run("node", stdin="\n").returncode != 0
+    missing = installer.run("node", stdin="\n")
+    assert missing.returncode != 0
+    assert "homelab-node.bu is missing from the installer" in missing.stderr
+    assert f"contents of {installer.stick}:" in missing.stderr
+    assert "homelab-control-plane.bu" in missing.stderr
+
+
+def test_empty_template_or_missing_directory_logs_installer_state(installer: Installer) -> None:
+    template = installer.stick / "homelab-node.bu"
+    template.write_text("", encoding="utf-8")
+    empty = installer.run("node", stdin="\n")
+    assert empty.returncode != 0
+    assert "0 bytes" in empty.stderr
+    assert "homelab-node.bu is missing from the installer" in empty.stderr
+
+    installer.stick = installer.stick / "absent"
+    absent = installer.run("node", stdin="\n")
+    assert absent.returncode != 0
+    assert f"directory {installer.stick} does not exist" in absent.stderr
+    assert "homelab-node.bu is missing from the installer" in absent.stderr
+
+
+def test_empty_or_missing_repart_dir_fails_with_diagnostics(installer: Installer) -> None:
+    (installer.stick / "repart.d" / "10-esp.conf.d").rmdir()
+    empty = installer.run("control-plane")
+    assert empty.returncode != 0
+    assert "repart.d is missing or empty on the installer" in empty.stderr
+    assert f"contents of {installer.stick}:" in empty.stderr
+
+    (installer.stick / "repart.d").rmdir()
+    missing = installer.run("control-plane")
+    assert missing.returncode != 0
+    assert "repart.d is missing or empty on the installer" in missing.stderr
+
+    (installer.stick / "repart.d").write_text("not a dir\n", encoding="utf-8")
+    not_dir = installer.run("control-plane")
+    assert not_dir.returncode != 0
+    assert "repart.d is missing or empty on the installer" in not_dir.stderr
 
 
 def test_unit_runs_only_from_a_homelab_entry_before_sysinstall() -> None:

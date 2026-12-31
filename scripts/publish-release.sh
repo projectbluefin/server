@@ -734,13 +734,14 @@ cmd_release_channel() {
     done
     [ "${#manifest_files[@]}" -eq 2 ] || die "${dir} must contain SHA256SUMS and SHA256SUMS.gpg"
 
-    local state current="" existing_assets=() asset prev_body="" prev_sha=""
+    local state current="" existing_assets=() asset asset_list prev_body="" prev_sha=""
     state="$(release_state "${repo}" "${channel}")"
     if [ "${state}" = published ]; then
-        mapfile -t existing_assets < <(
-            gh release view "${channel}" --repo "${repo}" --json assets --jq '.assets[].name' \
-                || die "cannot list assets of ${channel} in ${repo}"
-        )
+        # Not inside < <(...): die would only leave that subshell, and an empty
+        # list disables the downgrade check below.
+        asset_list="$(gh release view "${channel}" --repo "${repo}" --json assets --jq '.assets[].name')" \
+            || die "cannot list assets of ${channel} in ${repo}"
+        mapfile -t existing_assets < <(printf '%s' "${asset_list}")
         prev_body="$(gh release view "${channel}" --repo "${repo}" --json body --jq '.body // empty' 2>/dev/null || true)"
         if [[ "${prev_body}" =~ \<!--\ channel-sha:([0-9a-f]{40})\ --\> ]]; then
             prev_sha="${BASH_REMATCH[1]}"

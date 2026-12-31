@@ -21,7 +21,7 @@
 # Components: HOMELAB_<ID>=yes|no overrides the default listed in
 # /usr/share/bluefin/homelab/components. On by default: CILIUM (kubeadm only),
 # LOCAL_PATH_PROVISIONER, METALLB, ENVOY_GATEWAY, CERT_MANAGER, ARGOCD,
-# METRICS_SERVER (kubeadm only), RELOADER, KURED. Off by default: NFS,
+# METRICS_SERVER (kubeadm only), RELOADER, KURED, BLUEFIN_NODE_INFO. Off by default: NFS,
 # DEMOCRATIC_CSI, GPU_OPERATOR and monitoring (KUBE_PROMETHEUS_STACK, LOKI,
 # ALLOY; enable all three together).
 #

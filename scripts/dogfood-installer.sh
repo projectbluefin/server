@@ -63,6 +63,9 @@
 #   sysinstall must never start. DOGFOOD_CONSOLE_FAILURE=no-disk attaches the
 #   stick alone: the installer must say that it found no disk, without asking
 #   for one or offering the stick, and sysinstall must never start.
+#   DOGFOOD_CONSOLE_FAILURE=too-small makes the target 8G, less than the
+#   install and its second usr slot need: sysinstall must refuse it before its
+#   summary and any disk write.
 #   DOGFOOD_CONSOLE_DISKS=1 leaves the second disk out: the disk list must
 #   then hold the target alone, Enter alone must pick it, and steps 2 to 4 go
 #   on as above.
@@ -133,8 +136,9 @@
 #   DOGFOOD_CONSOLE_FAILURE=.. none (default), kernel (a wrong guest kernel
 #                              payload path), declined ("no" at the summary),
 #                              unanswered (Enter alone at the summary),
-#                              cancelled ("q" at the disk question) or
-#                              no-disk (no disk but the stick attached);
+#                              cancelled ("q" at the disk question),
+#                              no-disk (no disk but the stick attached) or
+#                              too-small (an 8G target; blank DOGFOOD_TARGET);
 #                              console only, all before any disk write
 #   DOGFOOD_CONSOLE_DISKS=2|1  disks the installer can offer (default 2); with 1,
 #                              Enter alone picks it; console only, not with
@@ -191,8 +195,8 @@ case "${console_noise}" in
     *) echo "ERROR: DOGFOOD_CONSOLE_NOISE must be 0 or 1" >&2; exit 1 ;;
 esac
 case "${console_failure}" in
-    none|kernel|declined|unanswered|cancelled|no-disk) ;;
-    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined, unanswered, cancelled or no-disk" >&2; exit 1 ;;
+    none|kernel|declined|unanswered|cancelled|no-disk|too-small) ;;
+    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined, unanswered, cancelled, no-disk or too-small" >&2; exit 1 ;;
 esac
 case "${console_hold}" in
     [2-8]) ;;
@@ -200,6 +204,14 @@ case "${console_hold}" in
 esac
 [ "${install_mode}" = console ] || { [ "${console_noise}" = 0 ] && [ "${console_failure}" = none ]; } \
     || { echo "ERROR: console noise/failure requires DOGFOOD_INSTALL=console" >&2; exit 1; }
+target_size=16G
+if [ "${console_failure}" = too-small ]; then
+    [ "${target_kind}" = blank ] \
+        || { echo "ERROR: DOGFOOD_CONSOLE_FAILURE=too-small needs a blank DOGFOOD_TARGET" >&2; exit 1; }
+    # Below the summed SizeMinBytes= of files/os/repart.d (about 9.3G), but
+    # enough without slot B: an installer that may leave the slot out accepts it.
+    target_size=8G
+fi
 case "${console_disks}" in
     2) ;;
     1) [ "${install_mode}" = console ] && [ "${console_failure}" = none ] \
@@ -263,7 +275,7 @@ target="$(realpath -m "${DOGFOOD_TARGET_DISK:-${state}/target.raw}")"
 [ "${console_failure}" = none ] || [[ "${target}" == "${state}/"* ]] \
     || { echo "ERROR: forced failure requires a disposable target inside DOGFOOD_STATE" >&2; exit 1; }
 rm -f "${target}"
-truncate -s 16G "${target}"
+truncate -s "${target_size}" "${target}"
 vars="${state}/vars.fd"
 cp "${vars_tmpl}" "${vars}"
 
@@ -963,6 +975,23 @@ wait_confirm_again() {
     fail "$1: the installer did not ask for the confirmation again after '$2'"
 }
 
+# wait_too_small <name> <message> [<seconds>]: wait until the monitor shows
+# <message>, sysinstall's refusal of the chosen disk. Its summary question
+# instead means that it accepted the disk: fail at once and say so.
+wait_too_small() {
+    local shown want="${2//[[:space:]]/}" deadline=$(( $(date +%s) + ${3:-300} ))
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        shown="$(last_screen "$1" | tr -d '[:space:]')"
+        [[ "${shown}" != *"type'yes'toconfirm"* ]] \
+            || fail "$1: systemd-sysinstall accepted a disk that is too small for both usr slots"
+        [[ "${shown}" != *"${want}"* ]] || return 0
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the monitor never showed '$2'"
+}
+
 # check_disk_cancelled <name>: the disk question failed without naming a disk
 # and systemd-sysinstall.service never started: no invocation when the probe
 # looked, and no start in the journal until the machine was powered off.
@@ -1046,8 +1075,9 @@ check_console_failure() {
 # the target by its number among two disks (or, with DOGFOOD_CONSOLE_DISKS=1,
 # with Enter alone as the only disk), confirm with "yes" after a wrong
 # answer, see the "installed" screen, press Enter to restart (or retain a
-# genuine failure, find no disk at all, cancel the disk question with "q", or
-# decline the summary with "no" or with Enter alone).
+# genuine failure, find no disk at all, cancel the disk question with "q", pick
+# a disk that is too small, or decline the summary with "no" or with Enter
+# alone).
 console_install() {
     local name="$1" decoy="${state}/decoy.raw" list n asked
     local target_disk=("${disk[@]}") decoy_disk=() decoy_parts=none question='Disk number \[1\], or q to cancel:'
@@ -1103,7 +1133,7 @@ FAILURE
     printf '%s\n' "${list}" | sed 's/^/    screen| /'
     n="$(printf '%s\n' "${list}" | sed -n 's/^  \([0-9]\)) .* virtio-bluefin-target$/\1/p')"
     [ -n "${n}" ] || fail "${name}: the target is not in the installer's disk list"
-    printf '%s\n' "${list}" | grep -qE "^  ${n}\) 16G +.* virtio-bluefin-target$" || fail "${name}: the disk list does not show the target's size"
+    printf '%s\n' "${list}" | grep -qE "^  ${n}\) ${target_size} +.* virtio-bluefin-target$" || fail "${name}: the disk list does not show the target's size"
     ! printf '%s\n' "${list}" | grep -q 'bluefin-installer' || fail "${name}: the installer offers its own stick"
     if [ "${console_disks}" = 1 ]; then
         [ "$(printf '%s\n' "${list}" | wc -l)" -eq 1 ] || fail "${name}: the disk list shows more than the only disk"
@@ -1131,6 +1161,12 @@ FAILURE
     type_keys "${name}" "${n}"$'\n'
     if [ "${console_failure}" = kernel ]; then
         check_console_failure "${name}" 'Failed to open kernel image'
+        return 0
+    fi
+    if [ "${console_failure}" = too-small ]; then
+        wait_too_small "${name}" 'The selected disk is not large enough for an OS installation'
+        last_screen "${name}" | sed '/^$/d' | sed 's/^/    screen| /'
+        check_console_failure "${name}" 'The selected disk is not large enough for an OS installation'
         return 0
     fi
     wait_screen "${name}" "type 'yes' to confirm"

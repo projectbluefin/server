@@ -12,10 +12,12 @@
 """
 
 
+import importlib.util
 import json
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -245,14 +247,21 @@ def test_renovate_tracks_every_justfile_tool_image_by_tag_and_digest() -> None:
 
 def test_renovate_tracks_the_hand_written_kubeflex_postgres_image() -> None:
     patterns = [js_regex(p) for p in RENOVATE["kubernetes"]["managerFilePatterns"]]
-    managed = [p for p in tracked_files() if any(r.search(p) for r in patterns)]
-    assert managed == ["files/homelab/addons/31-kubestellar-full/20-postgres.yaml"]
+    managed = sorted(p for p in tracked_files() if any(r.search(p) for r in patterns))
+    assert managed == [
+        "files/homelab/addons/31-kubestellar-full/20-postgres.yaml",
+        "files/homelab/manifests/63-bluefin-node-info/10-bluefin-node-info.yaml",
+    ]
 
-    images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[0]).read_text(encoding="utf-8"), re.M)
-    assert len(images) == 1, images
-    pin = re.fullmatch(r"docker\.io/library/postgres:17\.([0-9]+)-alpine@sha256:[0-9a-f]{64}", images[0])
-    assert pin, images[0]
+    pg_images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[0]).read_text(encoding="utf-8"), re.M)
+    assert len(pg_images) == 1, pg_images
+    pin = re.fullmatch(r"docker\.io/library/postgres:17\.([0-9]+)-alpine@sha256:[0-9a-f]{64}", pg_images[0])
+    assert pin, pg_images[0]
     assert int(pin.group(1)) >= 12, "17.10 to 17.12 are security releases"
+
+    node_info_images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[1]).read_text(encoding="utf-8"), re.M)
+    assert len(node_info_images) == 1, node_info_images
+    assert re.fullmatch(r"ghcr\.io/projectbluefin/lab-runner:\d+\.\d+@sha256:[0-9a-f]{64}", node_info_images[0])
 
     rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["docker.io/library/postgres"]]
     assert [r.get("matchManagers") for r in rules] == [["kubernetes"]] * len(rules)
@@ -280,6 +289,89 @@ def test_renovate_automerges_through_the_merge_queue() -> None:
     # GitHub's auto-merge enqueues instead (docs/skills/merge-queue.md).
     assert RENOVATE["platformAutomerge"] is True
     assert RENOVATE["internalChecksFilter"] == "strict"
+
+
+@pytest.fixture(scope="module")
+def homelab_renderer():
+    path = ROOT / "scripts" / "render-homelab-manifests.py"
+    spec = importlib.util.spec_from_file_location("render_homelab_renovate", path)
+    render = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = render
+    spec.loader.exec_module(render)
+
+    return render
+
+
+def homelab_pins(render) -> list[tuple[str, str, str]]:
+    """(datasource, package, version) of every chart and manifest the renderer pins."""
+    pins = []
+    for component in render.COMPONENTS + render.ADDON_COMPONENTS:
+        source = component.source
+        if isinstance(source, render.Manifest):
+            url = re.fullmatch(
+                r"https://(?:raw\.githubusercontent\.com/([^/]+/[^/]+)/(v[^/]+)"
+                r"|github\.com/([^/]+/[^/]+)/releases/download/(v[^/]+))/.+",
+                source.url,
+            )
+            assert url, f"{component.directory}: no Renovate manager understands {source.url}"
+            repo, version = (g for g in url.groups() if g)
+            pins.append(("github-releases", repo, version))
+        elif source.repo.startswith("oci://"):
+            pins.append(("docker", f"{source.repo.removeprefix('oci://')}/{source.name}", source.version))
+        else:
+            pins.append(("helm", f"{source.repo} {source.name}", source.version))
+    return pins
+
+
+def homelab_managers() -> list[dict]:
+    return [m for m in RENOVATE["customManagers"] if m.get("depTypeTemplate") == "homelab-component"]
+
+
+def test_renovate_tracks_every_homelab_chart_and_manifest_pin(homelab_renderer) -> None:
+    found = []
+    for manager in homelab_managers():
+        datasource = manager["datasourceTemplate"]
+        for _, m in matches(manager):
+            groups = m.groupdict()
+            package = groups["depName"]
+            if datasource == "docker":
+                assert manager["packageNameTemplate"] == "{{{ociRepository}}}/{{{depName}}}"
+                package = f"{groups['ociRepository']}/{package}"
+            elif datasource == "helm":
+                package = f"{groups['registryUrl']} {package}"
+            found.append((datasource, package, groups["currentValue"]))
+
+    assert sorted(found) == sorted(homelab_pins(homelab_renderer)), "a Chart(...) or Manifest(...) pin no Renovate manager matches"
+
+
+def test_renovate_only_reports_homelab_pins() -> None:
+    # A version bump alone is not mergeable: the SHA-256 and the rendered YAML
+    # change with it. So nothing opens until it is ticked on the dashboard.
+    rule = RENOVATE["packageRules"][-1]
+    assert rule["matchDepTypes"] == ["homelab-component"]
+    assert rule["dependencyDashboardApproval"] is True
+    # Ungrouped, or one pin awaiting approval would sit with unrelated updates.
+    assert rule["groupName"] is None and rule["groupSlug"] is None
+    # OCI releases carry no date, which a cooldown would hold forever.
+    assert rule["minimumReleaseAge"] is None
+    assert rule["pinDigests"] is False
+    assert rule["automerge"] is False
+    assert "--print-pins" in rule["prBodyNotes"][0]
+    assert "just render-homelab-manifests" in rule["prBodyNotes"][0]
+    tool_rule = next(r for r in RENOVATE["packageRules"]
+                     if "scripts/render-homelab-manifests.py" in r.get("matchFileNames", []))
+    tool_manager = next(m for m in RENOVATE["customManagers"] if "HELM|SKOPEO" in m["matchStrings"][0])
+    assert tool_rule["matchDepTypes"] == [tool_manager["depTypeTemplate"]] == ["homelab-renderer-tool"]
+
+
+def test_rendered_homelab_manifests_match_pins(homelab_renderer) -> None:
+    render = homelab_renderer
+    for component in render.COMPONENTS + render.ADDON_COMPONENTS:
+        expected = render.GENERATED + render.source_header(component.source)
+        with component.manifest_path.open(encoding="utf-8") as manifest:
+            assert manifest.read(len(expected)) == expected, (
+                f"{component.directory}: source pin changed, run just render-homelab-manifests"
+            )
 
 
 def test_every_renovate_custom_manager_matches_live_files() -> None:
@@ -362,7 +454,7 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
         if rule.get("automerge") is True:
             assert rule["groupName"] == "weekly-automerge", f"automerge rule not in weekly-automerge: {rule}"
             assert rule["groupSlug"] == "weekly-automerge", f"automerge rule missing groupSlug: {rule}"
-        if rule.get("automerge") is False:
+        if rule.get("automerge") is False and rule.get("matchDepTypes") != ["homelab-component"]:
             assert rule["groupName"] == "weekly-review", f"non-automerge rule not in weekly-review: {rule}"
             assert rule["groupSlug"] == "weekly-review", f"non-automerge rule missing groupSlug: {rule}"
         if "minimumReleaseAge" not in rule:
@@ -372,7 +464,9 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
         bad_pkgs = set(rule.get("matchPackageNames", [])) & timestampless_pkgs
         assert not bad_pkgs, f"minimumReleaseAge paired with timestampless package {bad_pkgs}: {rule}"
 
-    major_catchall = RENOVATE["packageRules"][-1]
+    # Only the homelab report-only rule may follow it: it has to override the
+    # catchall's group, so majors are not regrouped into weekly-review.
+    major_catchall = RENOVATE["packageRules"][-2]
     assert major_catchall["matchUpdateTypes"] == ["major"]
     assert major_catchall["automerge"] is False
     assert major_catchall["groupName"] == "weekly-review"

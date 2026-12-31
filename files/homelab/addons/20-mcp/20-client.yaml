@@ -3,8 +3,9 @@
 # may do. mcp-client is the account for that token: the Secret below is
 # filled in by Kubernetes (kubectl -n mcp get secret mcp-client-token -o
 # jsonpath='{.data.token}' | base64 -d), and it may read, not write, through
-# the "view" ClusterRole (no Secrets). 21-client-read-write.yaml adds "edit"
-# when HOMELAB_MCP_READ_WRITE=yes.
+# the "view" ClusterRole (no Secrets) plus read-only cluster node access
+# (mcp-client-nodes-read) so MCP tools can inspect OS/channel/sysext state.
+# 21-client-read-write.yaml adds "edit" when HOMELAB_MCP_READ_WRITE=yes.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -28,6 +29,31 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: view
+subjects:
+- kind: ServiceAccount
+  name: mcp-client
+  namespace: mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mcp-client-nodes-read
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["metrics.k8s.io"]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mcp-client-nodes-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mcp-client-nodes-read
 subjects:
 - kind: ServiceAccount
   name: mcp-client

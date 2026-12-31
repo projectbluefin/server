@@ -84,6 +84,15 @@ Verify Sigstore provenance and SBOM attestations with GitHub CLI:
 gh attestation verify bluefin-server_<ver>.raw --owner projectbluefin
 ```
 
+On ARM64 (`aarch64`) nodes, download from the rolling `stable-aarch64` release instead, because `releases/latest/download/` holds the x86_64 files:
+
+```bash
+curl -fsSLO https://github.com/projectbluefin/server/releases/download/stable-aarch64/SHA256SUMS
+curl -fsSLO https://github.com/projectbluefin/server/releases/download/stable-aarch64/SHA256SUMS.gpg
+```
+
+Then run the same `gpgv` and `sha256sum` commands.
+
 To verify offline from another host, download `files/os/sysupdate-keys/import-pubring.gpg` from `projectbluefin/server` and pass it to `gpgv --keyring`.
 
 ## Related Pages

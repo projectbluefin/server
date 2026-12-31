@@ -7,6 +7,8 @@
 # each file it is asked to apply (in apply order) and answers the readiness
 # queries; most tests use the real vendored manifests.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
     REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
     SCRIPT="${REPO_ROOT}/files/homelab/sysext/bluefin-homelab-apply"
@@ -122,7 +124,7 @@ applied_components() {
     run_applier
     [ "$status" -eq 0 ]
     [[ "$output" == *"runtime kubeadm, kubeconfig ${FAKE_ROOT}/etc/kubernetes/admin.conf"* ]]
-    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured" ]
+    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured bluefin-node-info" ]
     [[ "$output" == *"nfs: disabled (HOMELAB_NFS)"* ]]
     [[ "$output" == *"kube-prometheus-stack: disabled (HOMELAB_KUBE_PROMETHEUS_STACK)"* ]]
     [[ "$output" == *"gpu-operator: disabled (HOMELAB_GPU_OPERATOR)"* ]]
@@ -172,7 +174,7 @@ EOF
     [[ "$output" == *"runtime k0s"* ]]
     [[ "$output" == *"cilium: not used with k0s"* ]]
     [[ "$output" == *"metrics-server: not used with k0s"* ]]
-    [ "$(applied_components)" = "local-path-provisioner metallb envoy-gateway cert-manager argocd reloader kured" ]
+    [ "$(applied_components)" = "local-path-provisioner metallb envoy-gateway cert-manager argocd reloader kured bluefin-node-info" ]
     grep -q -- "--kubeconfig ${FAKE_ROOT}/var/lib/k0s/pki/admin.conf" "${LOG}"
 }
 
@@ -189,7 +191,7 @@ EOF
     kubeadm_node
     run_applier HOMELAB_GPU_OPERATOR=yes HOMELAB_KUBE_PROMETHEUS_STACK=yes HOMELAB_LOKI=no HOMELAB_ALLOY=off HOMELAB_KURED=maybe
     [ "$status" -eq 0 ]
-    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured kube-prometheus-stack gpu-operator" ]
+    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured bluefin-node-info kube-prometheus-stack gpu-operator" ]
     [[ "$output" == *"ignoring HOMELAB_KURED=maybe: expected yes or no"* ]]
     [[ "$output" == *"loki: disabled (HOMELAB_LOKI)"* ]]
 }
@@ -198,9 +200,9 @@ EOF
     kubeadm_node
     run_applier
     [[ "$output" == *"metallb: skipping 20-pool.yaml: HOMELAB_METALLB_ADDRESSES not set"* ]]
-    ! ls "${APPLIED}"/*-20-pool.yaml
     [[ "$output" == *"cert-manager: skipping 21-acme-issuer.yaml: HOMELAB_ACME_EMAIL not set"* ]]
     [[ "$output" == *"argocd: skipping 20-root-app.yaml: HOMELAB_ARGOCD_ROOT_REPO not set"* ]]
+    run ! ls "${APPLIED}"/*-20-pool.yaml
 }
 
 @test "without envoy-gateway, cert-manager skips the Gateway's certificate" {
@@ -234,7 +236,7 @@ EOF
         [ "$status" -eq 0 ]
         [[ "$output" == *"ignoring HOMELAB_GATEWAY_ISSUER=${issuer}: does not match"* ]]
         [[ "$output" == *"cert-manager: skipping 23-gateway-cert.yaml: HOMELAB_GATEWAY_ISSUER not set in /etc/bluefin/homelab.conf"* ]]
-        ! ls "${APPLIED}"/*-23-gateway-cert.yaml
+        run ! ls "${APPLIED}"/*-23-gateway-cert.yaml
     done
 }
 
@@ -245,7 +247,7 @@ EOF
     envoy=$(ls "${APPLIED}"/*-10-envoy-gateway.yaml)
     grep -q '^      enableEnvoyPatchPolicy: false$' "${envoy}"
     grep -q 'homelab.bluefin.dev/envoy-patch-policy: "false"' "${envoy}"
-    ! grep -q 'HOMELAB_' "${envoy}"
+    run ! grep -q 'HOMELAB_' "${envoy}"
     rm -f "${APPLIED}"/*
     run_applier HOMELAB_ENVOY_PATCH_POLICY=yes
     [ "$status" -eq 0 ]
@@ -274,7 +276,7 @@ EOF
     [ "$status" -eq 0 ]
     grep -q 'addresses: \["192.0.2.240-192.0.2.250", "198.51.100.0/28"\]' "${APPLIED}"/*-20-pool.yaml
     [[ "$output" == *'ignoring HOMELAB_ACME_EMAIL=bad"email'* ]]
-    ! ls "${APPLIED}"/*-21-acme-issuer.yaml
+    run ! ls "${APPLIED}"/*-21-acme-issuer.yaml
     grep -q 'repoURL: "https://example.com/me/homelab.git"' "${APPLIED}"/*-20-root-app.yaml
     grep -q 'targetRevision: "HEAD"' "${APPLIED}"/*-20-root-app.yaml
     grep -q -- '--time-zone=UTC"' "${APPLIED}"/*-10-kured.yaml
@@ -306,7 +308,7 @@ EOF
     run_applier HOMELAB_DEMOCRATIC_CSI=yes
     [ "$status" -eq 0 ]
     [[ "$output" == *"democratic-csi: skipped, missing /etc/bluefin/homelab.d/democratic-csi/driver-config-file.yaml"* ]]
-    ! ls "${APPLIED}"/*-10-democratic-csi.yaml
+    run ! ls "${APPLIED}"/*-10-democratic-csi.yaml
     mkdir -p "${FAKE_ROOT}/etc/bluefin/homelab.d/democratic-csi"
     echo 'driver: zfs-generic-iscsi' >"${FAKE_ROOT}/etc/bluefin/homelab.d/democratic-csi/driver-config-file.yaml"
     run_applier HOMELAB_DEMOCRATIC_CSI=yes SECRET_RC=0
@@ -383,7 +385,7 @@ with_addons() {
     with_addons
     run_applier
     [ "$status" -eq 0 ]
-    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured argo-workflows mcp kubestellar-console" ]
+    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured bluefin-node-info argo-workflows mcp kubestellar-console" ]
     [[ "$output" == *"kubestellar-full: disabled (HOMELAB_KUBESTELLAR_FULL)"* ]]
     grep -q 'argo-server' "${APPLIED}"/*-10-argo-workflows.yaml
 }
@@ -429,7 +431,7 @@ with_addons() {
     printf '# comment\n\non kubeadm\n' >"${ADDONS}/20-other/addon"
     run_applier
     [ "$status" -eq 0 ]
-    [[ "$(applied_components)" == *"kured other" ]]
+    [[ "$(applied_components)" == *"kured bluefin-node-info other" ]]
 }
 
 console_issue() {
@@ -449,10 +451,7 @@ console_issue() {
     grep -q 'homelab.bluefin.dev/console-sign-in: "password"' "${console}"
     grep -A1 'name: AUTH_ALLOWED_GITHUB_LOGINS' "${console}" | grep -q 'value: ""'
     grep -q 'value: "https://kubestellar.home.arpa"' "${console}"
-    ! grep -q 'HOMELAB_' "${console}"
     grep -q '"kubestellar.home.arpa"' "${APPLIED}"/*-11-login-gate.yaml
-    ! grep -q 'create secret generic kubestellar-console-github-oauth' "${LOG}"
-    ! grep -q -- '--from-literal' "${LOG}"
     [[ "$(sed -n 's/^secret-data kubestellar-console-bootstrap bootstrap-token=//p' "${LOG}")" =~ ^[0-9a-f]{48}$ ]]
     line=$(grep 'create secret generic kubestellar-console-login' "${LOG}")
     [[ "${line}" == *" --from-file=.htpasswd="*"/secret/.htpasswd --from-file=password="*"/secret/password "* ]]
@@ -474,6 +473,10 @@ console_issue() {
     grep -q "get secret kubestellar-console-login -o jsonpath='{.data.password}' | base64 -d" "$(console_issue)"
     [[ "$output" != *0123456789abcdef0123456789abcdef* ]]
     [[ "$output" != *"without HOMELAB_KUBESTELLAR_CONSOLE_ALLOWED_LOGINS"* ]]
+    # Last: `run` replaces $output, which the checks above read.
+    run ! grep -q 'HOMELAB_' "${console}"
+    run ! grep -q 'create secret generic kubestellar-console-github-oauth' "${LOG}"
+    run ! grep -q -- '--from-literal' "${LOG}"
 }
 
 @test "KubeStellar Console: the generated Secrets are never rotated" {
@@ -492,7 +495,7 @@ console_issue() {
     printf %s dummy-id >"${d}/github-client-id"
     run_applier
     [ "$status" -eq 0 ]
-    ! grep -q 'create secret generic kubestellar-console-github-oauth' "${LOG}"
+    run ! grep -q 'create secret generic kubestellar-console-github-oauth' "${LOG}"
     grep -q 'console-sign-in: "password"' "${APPLIED}"/*-10-kubestellar-console.yaml
     printf %s dummy-secret >"${d}/github-client-secret"
     rm -f "${APPLIED}"/*
