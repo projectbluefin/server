@@ -91,6 +91,10 @@ class Component:
     # The base set (OUT) or an add-on (ADDONS).
     root: Path = OUT
 
+    @property
+    def manifest_path(self) -> Path:
+        return self.root / self.directory / f"10-{self.directory.split('-', 1)[1]}.yaml"
+
 
 PH = lambda name: "${HOMELAB_" + name + "}"  # noqa: E731
 
@@ -800,9 +804,14 @@ def _str(dumper: Dumper, value: str) -> yaml.ScalarNode:
 Dumper.add_representer(str, _str)
 
 
-def dump(path: Path, docs: list[dict]) -> None:
+def source_header(source: Chart | Manifest) -> str:
+    location = source.url if isinstance(source, Manifest) else f"{source.repo}/{source.name} {source.version}"
+    return f"# Source: {location} (sha256: {source.sha256})\n"
+
+
+def dump(path: Path, docs: list[dict], header: str = "") -> None:
     body = "---\n".join(yaml.dump(d, Dumper=Dumper, sort_keys=False, width=1 << 16) for d in docs)
-    path.write_text(GENERATED + "---\n" + body)
+    path.write_text(GENERATED + header + "---\n" + body)
 
 
 def write_component(comp: Component, docs: list[dict]) -> None:
@@ -822,7 +831,7 @@ def write_component(comp: Component, docs: list[dict]) -> None:
         dump(out / "00-crds.yaml", crds)
     if namespaces:
         dump(out / "01-namespace.yaml", namespaces)
-    dump(out / f"10-{comp.directory.split('-', 1)[1]}.yaml", rest)
+    dump(comp.manifest_path, rest, source_header(comp.source))
 
 
 class Loader(yaml.SafeLoader):
