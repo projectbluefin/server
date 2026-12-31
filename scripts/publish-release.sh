@@ -418,16 +418,19 @@ cmd_oci() {
         --annotation "org.opencontainers.image.revision=${GITHUB_SHA:-$(git rev-parse HEAD)}" \
         "${ref}:${tags}" "${files[@]}")
 
+    # Retried: GHCR can answer "not found" for a tag it accepted a moment ago.
     local digest channel_digest
-    digest="$(oras resolve "${flags[@]}" "${ref}:${ver}")"
+    digest="$(retry 3 oras resolve "${flags[@]}" "${ref}:${ver}")" \
+        || die "${ref}:${ver} was pushed but cannot be resolved"
     if [ "${no_channel}" = 0 ] && [ "${newest}" = true ]; then
-        channel_digest="$(oras resolve "${flags[@]}" "${ref}:${channel}")"
+        channel_digest="$(retry 3 oras resolve "${flags[@]}" "${ref}:${channel}")" \
+            || die "${ref}:${channel} was pushed but cannot be resolved"
         [ "${digest}" = "${channel_digest}" ] || die "${ref}:${channel} is ${channel_digest}, not ${digest}"
     fi
 
     # The registry holds exactly the published files, byte for byte.
     diff -u <(published_digests "${dir}" "${ver}") \
-        <(oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
+        <(retry 3 oras manifest fetch "${flags[@]}" "${ref}@${digest}" \
             | jq -r --arg k "${TITLE_KEY}" '.layers[] | "\(.digest | ltrimstr("sha256:")) \(.annotations[$k])"' \
             | LC_ALL=C sort -k2) \
         || die "${ref}@${digest} does not match ${dir}"
