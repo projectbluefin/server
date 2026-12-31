@@ -108,10 +108,11 @@ bucket_install() {
 # The offline USB installer onto a blank disk: outside releases also the
 # out-of-the-box update contract of a stick install (#310); the supervised
 # console path under concurrent noise, including a real prewrite failure
-# (#454), a "no" and Enter alone at the summary, a "q" at the disk question and
-# a machine without a disk, and onto the only disk of a machine, picked with
-# Enter alone; the refusal without Secure Boot (#309); and the documented
-# install from a diskless node, typed at its console (#450).
+# (#454), a "no" and Enter alone at the summary, a "q" at the disk question,
+# a machine without a disk and a disk that is too small, and onto the only disk
+# of a machine, picked with Enter alone; the refusal without Secure Boot
+# (#309); and the documented install from a diskless node, typed at its
+# console (#450).
 bucket_installer() {
     if [ "${release}" = true ]; then
         scenario "Install from the offline USB installer and boot it" \
@@ -142,6 +143,10 @@ bucket_installer() {
     scenario "Say that there is no disk to install to when the USB stick is the only one" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=no-disk \
         DOGFOOD_STATE=dist/dogfood-installer-console-no-disk \
+        -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Refuse a disk that is too small for the USB console install" \
+        DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=too-small \
+        DOGFOOD_STATE=dist/dogfood-installer-console-too-small \
         -- scripts/dogfood-installer.sh dist/diskless
     scenario "Install from the USB installer at the console onto the only disk with Enter alone" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_DISKS=1 \
