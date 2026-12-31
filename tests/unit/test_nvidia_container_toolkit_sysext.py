@@ -192,7 +192,7 @@ def test_sysext_ships_only_usr() -> None:
 
 
 def test_kubeadm_containerd_keeps_cdi_on_and_runc_as_the_default() -> None:
-    # containerd 2.1 defaults: enable_cdi = true, cdi_spec_dirs = ["/etc/cdi", "/var/run/cdi"].
+    # containerd 2.3 defaults: enable_cdi = true, cdi_spec_dirs = ["/etc/cdi", "/var/run/cdi"].
     runtime = tomllib.loads(CONTAINERD_CONFIG.read_text(encoding="utf-8"))["plugins"]["io.containerd.cri.v1.runtime"]
     assert runtime.get("enable_cdi", True) is True
     assert "/var/run/cdi" in runtime.get("cdi_spec_dirs", ["/etc/cdi", "/var/run/cdi"])
