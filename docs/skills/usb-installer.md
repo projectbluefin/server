@@ -53,7 +53,13 @@ All 4 installer menu entries are profiles of one signed UKI:
 3. **Homelab: Control Plane**: adds `systemd.set_credential=bluefin.install-homelab:control-plane`.
 4. **Homelab: Node**: adds `systemd.set_credential=bluefin.install-homelab:node`.
 
-`bluefin-homelab-install.service` (`ConditionCredential=bluefin.install-homelab`) writes `BLUEFIN_INSTALL_ARGS` referencing `/run/bluefin/installer/bluefin/homelab/repart.d` (`50-bluefin-homelab.conf`), copying `bluefin/extensions/` onto the installed ESP. Home Server uses `50-home-server.conf` independently via `BLUEFIN_HOME_SERVER_INSTALL_ARGS`.
+`bluefin-homelab-install.service` (`ConditionCredential=bluefin.install-homelab`) writes `BLUEFIN_INSTALL_ARGS` referencing `/run/bluefin/installer/bluefin/homelab/repart.d` (`50-bluefin-homelab.conf`), copying `bluefin/extensions/` (never `bluefin/homelab/`) onto the installed ESP. Home Server uses `50-home-server.conf` independently via `BLUEFIN_HOME_SERVER_INSTALL_ARGS`.
+
+For interactive Homelab installs (skipped when `systemd.unit-dropin.systemd-sysinstall.service*` is present), `bluefin-homelab-install` also supports pulling a remote `.bu`/`.ign`/`.yaml`/`.yml` file or shallow bare Git repo (`homelab-<role>.{bu,ign}`):
+- Starts `systemd-networkd.service`, `systemd-resolved.service` (and `systemd-timesyncd.service` if present) on demand only when a remote URL is chosen; waits up to 30 s for a `routable` link and waits for `systemd-resolved` active (plus `^nameserver ` in `/run/systemd/resolve/resolv.conf` for non-`.local` hostnames).
+- Merges optional `<ESP>/bluefin/homelab/ca.crt` (PEM, ≤256 KiB) with the system bundle into `${RUNTIME_DIRECTORY}/ca-bundle.crt`.
+- Caps fetched configs at 512 KiB (under systemd's 1 MiB credential limit), validates `.ign` via `jq` and `.bu`/`.yaml`/`.yml` for structure/encoding, rejects Git symlinks (`mode 120000`) via `ls-tree`, and guards against role mismatches.
+- Persists successful non-query URLs to `<ESP>/bluefin/homelab/config-urls` (max 10, MRU, no `chmod` on vfat) by temporarily remounting `/run/bluefin/installer` `rw,nosuid,nodev,noexec` and always restoring `ro,nosuid,nodev,noexec` via an `EXIT INT TERM` trap.
 
 `check-image` rejects installer images ≥ 4 GiB. ESP size is computed with 25% slack plus reserve.
 
@@ -81,6 +87,7 @@ Use `--with-key=null` only for throwaway lab sticks (e.g., `user=<user>`, paired
 - [ ] `just dogfood-installer` passes (blank disk, `prior-install`, `foreign-gpt`).
 - [ ] `DOGFOOD_CONSOLE_NOISE=1`, `DOGFOOD_CONSOLE_FAILURE=kernel|declined|unanswered|cancelled|no-disk|too-small` and `DOGFOOD_CONSOLE_DISKS=1` pass in CI `installer` bucket.
 - [ ] `just dogfood-homelab-installer` passes in opt-in E2E.
+- [ ] `scripts/dogfood-homelab-remote.sh <dir>` passes (interactive HTTPS Git + `ca.crt`, ESP `config-urls` persistence, Node `[1]` reuse, offline boot, RO media fallback).
 - [ ] No hardcoded personal usernames in examples.
 
 ## See also

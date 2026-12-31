@@ -1,36 +1,31 @@
 #!/usr/bin/bash
-# bluefin-homelab-install — turn a USB installer boot from one of its Homelab
-# entries into a Homelab install.
+# bluefin-homelab-install — prepare a Homelab install on the USB installer.
 #
-# The installer defaults to Home Server; advanced minimal and the preserved
-# "(Homelab: control plane)" / "(Homelab: node)" profiles share its signed UKI.
-# Only the Homelab entries add bluefin.install-homelab (control-plane | node).
-# For those, this writes BLUEFIN_INSTALL_ARGS, which the image's
-# systemd-sysinstall drop-in appends to its command line:
-#
+# Homelab entries set bluefin.install-homelab (control-plane | node). This
+# writes BLUEFIN_INSTALL_ARGS for systemd-sysinstall's drop-in:
 #   --definitions=<stick>/bluefin/homelab/repart.d
-#       an ESP drop-in that copies the stick's kubeadm and homelab sysexts and
-#       the homelab add-ons (and their SHA256SUMS) onto the installed disk's ESP, where
-#       bluefin-sysext-fetch.service installs them on the first boot: the
-#       install needs no network
-#   --load-credential=ignition.config:<stick>/bluefin/homelab/homelab-<role>.bu
-#       the role's Homelab template (Butane, which Ignition reads as is),
-#       stored with the installed UKI; edit it on the stick to customise
+#   --load-credential=ignition.config:<file>
 #   --load-credential=bluefin-cluster.passphrase:<file>   (node only)
-#       the control plane's join passphrase, from the bluefin-cluster.passphrase
-#       credential or typed at the prompt on the console; never on a kernel
-#       command line or in the template on the stick
 #
-# Home Server and advanced minimal have no bluefin.install-homelab credential,
-# so this unit is skipped. Home Server uses an independent argument helper.
+# Unattended installs (systemd.unit-dropin.systemd-sysinstall.service*) skip
+# all prompts and use the built-in offline template.
 #
-# Test overrides: BLUEFIN_INSTALLER_HOMELAB (the stick's homelab directory).
+# Test overrides: BLUEFIN_INSTALLER_HOMELAB, BLUEFIN_INSTALLER_MOUNT,
+# BLUEFIN_INSTALLER_ESP_CREDS, BLUEFIN_SYSTEM_CA_BUNDLE, BLUEFIN_RESOLV_CONF,
+# BLUEFIN_NET_TIMEOUT, BLUEFIN_SKIP_NET_WAIT. Stub commands via PATH.
 
 set -euo pipefail
 export LC_ALL=C
+umask 077
 
 PROG="${0##*/}"
-die() { printf '%s: %s\n' "${PROG}" "$*" >&2; exit 1; }
+MAX_BYTES=524288
+MAX_CA_BYTES=262144
+MAX_CACHE=10
+
+log() { printf '%s: %s\n' "${PROG}" "$*" >&2; }
+say() { printf '%s\n' "$@"; }
+die() { log "$*"; exit 1; }
 
 log_installer_contents() {
   local dir mnt
@@ -58,8 +53,43 @@ log_installer_contents() {
 }
 
 creds="${CREDENTIALS_DIRECTORY:?no credentials}"
-src="${BLUEFIN_INSTALLER_HOMELAB:-/run/bluefin/installer/bluefin/homelab}"
 out="${RUNTIME_DIRECTORY:?no runtime directory}"
+src="${BLUEFIN_INSTALLER_HOMELAB:-/run/bluefin/installer/bluefin/homelab}"
+if [ -n "${BLUEFIN_INSTALLER_MOUNT+x}" ]; then
+  esp_mount="${BLUEFIN_INSTALLER_MOUNT}"
+elif [ -z "${BLUEFIN_INSTALLER_HOMELAB+x}" ]; then
+  esp_mount="/run/bluefin/installer"
+else
+  esp_mount=""
+fi
+esp_creds="${BLUEFIN_INSTALLER_ESP_CREDS:-/run/bluefin/installer/loader/credentials}"
+system_ca="${BLUEFIN_SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"
+resolv_conf="${BLUEFIN_RESOLV_CONF:-/run/systemd/resolve/resolv.conf}"
+net_timeout="${BLUEFIN_NET_TIMEOUT:-30}"
+skip_net_wait="${BLUEFIN_SKIP_NET_WAIT:-0}"
+
+rm -f "${out}/sysinstall.env" "${out}/fetched.bu" "${out}/fetched.tmp" \
+  "${out}/fetched.name" "${out}/passphrase" "${out}/ca-bundle.crt"
+
+cancel() {
+  local reason="${1:-installation cancelled}"
+  rm -f "${out}/sysinstall.env" "${out}/fetched.bu" "${out}/fetched.tmp" "${out}/fetched.name" "${out}/passphrase"
+  say "" "Installation cancelled: ${reason}." "No disk was changed." ""
+  die "${reason}"
+}
+
+unattended() {
+  local f
+  for f in "${creds}/systemd.unit-dropin.systemd-sysinstall.service" "${creds}"/systemd.unit-dropin.systemd-sysinstall.service~*; do
+    [ -e "${f}" ] && return 0
+  done
+  return 1
+}
+
+trim() {
+  local s="${1#"${1%%[![:space:]]*}"}"
+  printf '%s' "${s%"${s##*[![:space:]]}"}"
+}
 
 role="$(<"${creds}/bluefin.install-homelab")"
 case "${role}" in
@@ -76,19 +106,459 @@ if [ ! -d "${src}/repart.d" ] || [ -z "$(ls -A "${src}/repart.d" 2>/dev/null)" ]
   die "${src}/repart.d is missing or empty on the installer"
 fi
 
-args=("--definitions=${src}/repart.d" "--load-credential=ignition.config:${template}")
-umask 077
+cache_file="${src}/config-urls"
+CA_BUNDLE=""
+FETCHED_FORMAT=""
+FETCHED_SOURCE=""
+cached_urls=()
 
+validate_url() {
+  local url="$1" rest authority
+  if [ -z "${url}" ] || [ "${#url}" -gt 2048 ]; then
+    printf 'URL must be 1..2048 characters.\n'; return 1
+  fi
+  if [[ "${url}" == -* ]] || [[ "${url}" == *'#'* ]] || [[ "${url}" =~ [[:space:][:cntrl:]] ]]; then
+    printf 'URL must not start with "-", contain whitespace/control chars, or include "#".\n'; return 1
+  fi
+  if [[ ! "${url}" =~ ^https?://([^/?#]+) ]]; then
+    printf 'URL must start with https:// or http:// and include a host.\n'; return 1
+  fi
+  rest="${url#*://}"
+  authority="${rest%%[/?]*}"
+  if [[ "${authority}" == *'@'* ]]; then
+    printf 'URL must not embed credentials (user:pass@).\n'; return 1
+  fi
+  if [[ "${authority}" != \[* ]] && [[ "${authority}" == *:* ]] && [[ ! "${authority#*:}" =~ ^[0-9]+$ ]]; then
+    printf 'URL has an invalid port.\n'; return 1
+  fi
+}
+
+url_host() {
+  local rest="${1#*://}" authority host
+  authority="${rest%%[/?]*}"
+  if [[ "${authority}" == \[* ]]; then
+    host="${authority#\[}"; host="${host%%\]*}"
+  else
+    host="${authority%%:*}"
+  fi
+  printf '%s' "${host}"
+}
+
+classify_url() {
+  local noq="${1%%\?*}" rest path
+  rest="${noq#*://}"
+  [[ "${rest}" == */* ]] || { printf git; return; }
+  path="/${rest#*/}"
+  case "${path,,}" in
+    *.bu|*.ign|*.yaml|*.yml) printf raw ;;
+    *) printf git ;;
+  esac
+}
+
+url_matches_role() {
+  local url="$1" target="$2" noq base
+  [ "$(classify_url "${url}")" != git ] || return 0
+  noq="${url%%\?*}"; base="${noq##*/}"; base="${base,,}"
+  [ "${target}" != node ] || [[ "${base}" != *control-plane* ]] || return 1
+  [ "${target}" != control-plane ] || [[ "${base}" != *node* ]] || return 1
+}
+
+load_cache() {
+  local line existing dup
+  cached_urls=()
+  [ -r "${cache_file}" ] || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="$(trim "${line%$'\r'}")"
+    [ -n "${line}" ] && [[ "${line}" != \#* ]] || continue
+    validate_url "${line}" >/dev/null || { log "ignoring invalid cached URL entry"; continue; }
+    dup=0
+    for existing in "${cached_urls[@]}"; do
+      [ "${existing}" != "${line}" ] || { dup=1; break; }
+    done
+    [ "${dup}" = 0 ] || continue
+    cached_urls+=("${line}")
+    [ "${#cached_urls[@]}" -lt "${MAX_CACHE}" ] || break
+  done < "${cache_file}"
+}
+
+save_cache() {
+  local new_url="$1" existing
+  if [[ "${new_url}" == *'?'* ]]; then
+    say "Note: URL contains query parameters (?...) and was not saved to the USB stick."
+    return 0
+  fi
+  local -a entries=("${new_url}")
+  for existing in "${cached_urls[@]}"; do
+    [ "${existing}" != "${new_url}" ] || continue
+    entries+=("${existing}")
+    [ "${#entries[@]}" -lt "${MAX_CACHE}" ] || break
+  done
+  (
+    tmp_cache="${src}/config-urls.tmp.$$"
+    remounted=0
+    # shellcheck disable=SC2329 # the EXIT trap below runs it
+    cleanup_mount() {
+      rm -f "${tmp_cache}" 2>/dev/null || true
+      if [ "${remounted}" = 1 ] && [ -n "${esp_mount}" ]; then
+        mount -o remount,ro,nosuid,nodev,noexec "${esp_mount}" 2>/dev/null || true
+      fi
+    }
+    trap cleanup_mount EXIT INT TERM
+    if [ -n "${esp_mount}" ]; then
+      if ! mount -o remount,rw,nosuid,nodev,noexec "${esp_mount}" >/dev/null 2>&1; then
+        say "Warning: USB installer media is read-only; could not save URL to config-urls."
+        log "could not remount ${esp_mount} read-write to save config-urls"
+        exit 0
+      fi
+      remounted=1
+    fi
+    # No chmod on vfat (EPERM).
+    if ! printf '%s\n' "${entries[@]}" > "${tmp_cache}"; then
+      say "Warning: Could not write config-urls on the USB installer media; continuing."
+      exit 0
+    fi
+    sync -f "${tmp_cache}" 2>/dev/null || sync 2>/dev/null || true
+    mv -f "${tmp_cache}" "${cache_file}" || {
+      say "Warning: Could not update config-urls on the USB installer media; continuing."
+      exit 0
+    }
+    sync -f "${cache_file}" 2>/dev/null || sync 2>/dev/null || true
+  )
+}
+
+tls_hint() {
+  say "Hint: For TLS errors, check the machine's UEFI clock or place your LAN CA at <ESP>/bluefin/homelab/ca.crt."
+}
+
+ensure_network() {
+  local url="$1" host host_l i link_ok=0 dns_ok=0 wait_left
+  [ "${skip_net_wait}" != 1 ] || return 0
+  say "Bringing up wired network (DHCP)..."
+  systemctl start --no-block systemd-networkd.service systemd-resolved.service >/dev/null 2>&1 || true
+  if systemctl list-unit-files systemd-timesyncd.service >/dev/null 2>&1; then
+    systemctl start --no-block systemd-timesyncd.service >/dev/null 2>&1 || true
+  fi
+  for (( i = 0; i < net_timeout; i++ )); do
+    grep -qw 'routable' < <(networkctl list --no-legend 2>/dev/null) && { link_ok=1; break; }
+    sleep 1
+  done
+  if [ "${link_ok}" != 1 ]; then
+    say "" "Network link did not become routable within ${net_timeout}s." \
+      "The installer only supports wired DHCPv4 (no Wi-Fi, static IP, or VLAN setup)." \
+      "Check the Ethernet cable and DHCP server, then retry or choose the built-in offline template." ""
+    log "network link wait timed out after ${net_timeout}s"
+    return 1
+  fi
+  host="$(url_host "${url}")"
+  if [[ "${host}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || [[ "${host}" == *:* ]]; then
+    return 0
+  fi
+  wait_left=$(( net_timeout - i ))
+  [ "${wait_left}" -ge 10 ] || wait_left=10
+  host_l="${host,,}"
+  for (( i = 0; i < wait_left; i++ )); do
+    if systemctl is-active --quiet systemd-resolved.service 2>/dev/null; then
+      if [[ "${host_l}" == *.local ]] || { [ -r "${resolv_conf}" ] && grep -Eq '^nameserver[[:space:]]+' "${resolv_conf}"; }; then
+        dns_ok=1; break
+      fi
+    fi
+    sleep 1
+  done
+  if [ "${dns_ok}" != 1 ]; then
+    say "" "Resolver did not become ready in time for ${host}." \
+      "Check DHCP DNS options (or use an IP address), then retry or choose the built-in offline template." ""
+    log "resolver wait timed out for ${host}"
+    return 1
+  fi
+}
+
+prepare_ca_bundle() {
+  local ca_file="${src}/ca.crt" ca_size
+  CA_BUNDLE=""
+  [ -e "${ca_file}" ] || return 0
+  [ -f "${ca_file}" ] && [ -r "${ca_file}" ] || { say "Warning: ${ca_file} is unreadable; using system CAs only."; return 0; }
+  ca_size="$(stat -c %s "${ca_file}")"
+  if [ "${ca_size}" -lt 1 ] || [ "${ca_size}" -gt "${MAX_CA_BYTES}" ] || ! grep -q -- '-----BEGIN CERTIFICATE-----' "${ca_file}"; then
+    say "Warning: ${ca_file} is invalid or oversized; using system CAs only."
+    return 0
+  fi
+  { [ -r "${system_ca}" ] && { cat "${system_ca}"; printf '\n'; }; cat "${ca_file}"; printf '\n'; } > "${out}/ca-bundle.crt"
+  CA_BUNDLE="${out}/ca-bundle.crt"
+  say "Using custom LAN CA certificate from bluefin/homelab/ca.crt."
+}
+
+fetch_raw() {
+  local url="$1" dest="$2" err_log="${out}/fetch.err" rc=0 noq="${1%%\?*}"
+  local -a proto_args=(--proto '=https' --proto-redir '=https')
+  [[ "${url}" == https://* ]] || proto_args=(--proto '=http,https' --proto-redir '=http,https')
+  say "Fetching ${url}..."
+  env ${CA_BUNDLE:+"CURL_CA_BUNDLE=${CA_BUNDLE}"} curl \
+    --silent --show-error "${proto_args[@]}" --fail --location \
+    --max-redirs 5 --max-filesize "${MAX_BYTES}" --connect-timeout 10 --max-time 30 \
+    -o "${dest}" -- "${url}" 2>"${err_log}" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    say "Failed to fetch ${url} (curl exit ${rc}): $(head -n 3 "${err_log}" | tr '\n' ' ')"
+    log "curl failed (${rc}) for ${url}: $(cat "${err_log}")"
+    rm -f "${err_log}" "${dest}"
+    case "${rc}" in 35|51|58|60|77|83) tls_hint ;; esac
+    return 1
+  fi
+  rm -f "${err_log}"
+  FETCHED_FORMAT=bu
+  [[ "${noq,,}" != *.ign ]] || FETCHED_FORMAT=ign
+  FETCHED_SOURCE="${url}"
+}
+
+fetch_git() {
+  local url="$1" dest="$2" found=""
+  rm -f "${out}/fetched.name"
+  (
+    git_work="$(mktemp -d "${out}/git-work.XXXXXX")"
+    err_log="${out}/fetch.err"
+    mounted=0
+    # shellcheck disable=SC2329 # the EXIT trap below runs it
+    cleanup_git() {
+      [ "${mounted}" = 0 ] || umount "${git_work}" 2>/dev/null || true
+      rm -rf "${git_work}" "${err_log}" 2>/dev/null || true
+    }
+    trap cleanup_git EXIT INT TERM
+    if [ "${EUID}" -eq 0 ] && mount -t tmpfs -o size=64m,mode=0700,nosuid,nodev,noexec tmpfs "${git_work}" >/dev/null 2>&1; then
+      mounted=1
+    fi
+    mkdir -p "${git_work}/home" "${git_work}/repo.git"
+    export HOME="${git_work}/home" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 \
+      GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_LFS_SKIP_SMUDGE=1
+    [ -z "${CA_BUNDLE}" ] || export GIT_SSL_CAINFO="${CA_BUNDLE}"
+    proto_cfg=(-c protocol.allow=never -c protocol.https.allow=always -c http.followRedirects=initial)
+    [[ "${url}" == https://* ]] || proto_cfg=(-c protocol.allow=never -c protocol.http.allow=always -c protocol.https.allow=always -c http.followRedirects=initial)
+    say "Cloning ${url} (shallow bare)..."
+    if ! timeout 30s git "${proto_cfg[@]}" clone --bare --depth=1 --single-branch --no-tags \
+      -- "${url}" "${git_work}/repo.git" 2>"${err_log}"; then
+      err_text="$(cat "${err_log}")"
+      say "Failed to clone ${url}: $(head -n 3 "${err_log}" | tr '\n' ' ')"
+      log "git clone failed for ${url}: ${err_text}"
+      if [[ "${err_text}" == *"No space left"* ]]; then
+        say "Hint: Repository exceeded the 64 MiB installer limit. Use a raw .bu/.ign file URL instead."
+      elif grep -Eiq 'ssl|tls|certificate|verify' <<< "${err_text}"; then
+        tls_hint
+      fi
+      exit 1
+    fi
+    for fname in "homelab-${role}.bu" "homelab-${role}.ign"; do
+      tree_line="$(git --git-dir="${git_work}/repo.git" ls-tree HEAD -- "${fname}" 2>/dev/null || true)"
+      [ -n "${tree_line}" ] || continue
+      mode="${tree_line%% *}"
+      if [ "${mode}" = "120000" ]; then
+        say "Refusing symlink ${fname} in repository."
+        exit 1
+      fi
+      if [ "${mode}" != "100644" ] && [ "${mode}" != "100755" ]; then
+        say "Refusing non-regular entry ${fname} (mode ${mode}) in repository."
+        exit 1
+      fi
+      obj_size="$(git --git-dir="${git_work}/repo.git" cat-file -s "HEAD:${fname}" 2>/dev/null || echo 0)"
+      if ! [[ "${obj_size}" =~ ^[0-9]+$ ]] || [ "${obj_size}" -lt 1 ] || [ "${obj_size}" -gt "${MAX_BYTES}" ]; then
+        say "File ${fname} size (${obj_size} bytes) is outside the allowed range (1..${MAX_BYTES} bytes)."
+        exit 1
+      fi
+      git --git-dir="${git_work}/repo.git" cat-file blob "HEAD:${fname}" > "${dest}"
+      printf '%s' "${fname}" > "${out}/fetched.name"
+      exit 0
+    done
+    say "Repository does not contain homelab-${role}.bu or homelab-${role}.ign at the root of its default branch."
+    exit 1
+  ) || return 1
+  found="$(<"${out}/fetched.name")"
+  rm -f "${out}/fetched.name"
+  FETCHED_FORMAT=bu
+  [[ "${found}" != *.ign ]] || FETCHED_FORMAT=ign
+  FETCHED_SOURCE="${url} (${found})"
+}
+
+validate_config() {
+  local file="$1" fmt="$2" target="$3" size digest mismatch="" confirm=""
+  size="$(stat -c %s "${file}")"
+  if [ "${size}" -lt 1 ] || [ "${size}" -gt "${MAX_BYTES}" ]; then
+    say "Config size (${size} bytes) is outside the allowed range (1..${MAX_BYTES} bytes)."; return 1
+  fi
+  if [ "$(LC_ALL=C tr -cd '\000' < "${file}" | wc -c)" -gt 0 ]; then
+    say "Config contains NUL bytes and was rejected."; return 1
+  fi
+  if grep -Eiq '<!doctype[[:space:]]+html|<html([[:space:]>]|$)' "${file}"; then
+    say "Fetched content looks like HTML, not a Butane/Ignition config. Use a raw file URL or Git repository URL."; return 1
+  fi
+  if [ "${fmt}" = ign ]; then
+    if ! jq -e 'type == "object" and (.ignition.version | type == "string") and (.ignition.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "${file}" >/dev/null 2>&1; then
+      say "Fetched Ignition JSON is invalid or missing a semantic ignition.version."; return 1
+    fi
+  else
+    if [ "$(LC_ALL=C tr -cd '\001-\010\013\014\016-\037\177' < "${file}" | wc -c)" -gt 0 ]; then
+      say "Fetched Butane YAML contains disallowed control bytes."; return 1
+    fi
+    local normalized
+    normalized="$(sed -e '1s/^\xef\xbb\xbf//' -e 's/\r$//' "${file}")"
+    if grep -qE $'^\t' <<< "${normalized}"; then
+      say "Fetched Butane YAML uses leading tab indentation (YAML requires spaces)."; return 1
+    fi
+    if ! grep -qE "^variant:[[:space:]]*['\"]?[A-Za-z0-9_-]+['\"]?([[:space:]]*(#.*)?)?$" <<< "${normalized}"; then
+      say "Fetched Butane YAML is missing a valid top-level \"variant:\" field."; return 1
+    fi
+    if ! grep -qE "^version:[[:space:]]*['\"]?[0-9]+\\.[0-9]+\\.[0-9]+['\"]?([[:space:]]*(#.*)?)?$" <<< "${normalized}"; then
+      say "Fetched Butane YAML is missing a valid top-level semantic \"version:\" field."; return 1
+    fi
+  fi
+  # Strip comment lines so prose like "# ... HOMELAB_ROLE=node" never triggers
+  # a false mismatch. For .ign, also decode homelab.conf(.template) data: URLs
+  # (plain or gzip+base64, as Butane emits them).
+  local inspect="${out}/inspect.txt"
+  if [ "${fmt}" = ign ]; then
+    jq -r '
+      (.storage.files // [])[]
+      | select(.path == "/etc/bluefin/homelab.conf" or .path == "/etc/bluefin/homelab.conf.template")
+      | "\(.contents.compression // "none")\t\(.contents.source // "")"
+    ' "${file}" 2>/dev/null | while IFS=$'\t' read -r comp src_url; do
+      case "${src_url}" in
+        data:*\;base64,*)
+          if [ "${comp}" = gzip ]; then
+            printf '%s' "${src_url#*,}" | base64 -d 2>/dev/null | gzip -dc 2>/dev/null || true
+          else
+            printf '%s' "${src_url#*,}" | base64 -d 2>/dev/null || true
+          fi
+          ;;
+        data:*,*)
+          printf '%s\n' "${src_url#*,}" | sed -e 's/%0[aA]/\n/g' -e 's/%3[dD]/=/g' -e 's/%23/#/g' -e 's/%20/ /g'
+          ;;
+      esac
+    done | sed -e 's/\r$//' -e '/^[[:space:]]*#/d' > "${inspect}"
+    grep -oE 'kubeadm-init\.service|k0s-first-boot\.service' "${file}" >> "${inspect}" 2>/dev/null || true
+  else
+    sed -e 's/\r$//' -e '/^[[:space:]]*#/d' "${file}" > "${inspect}"
+  fi
+  if [ "${target}" = node ]; then
+    if grep -qE '(^|[[:space:]])HOMELAB_ROLE=control-plane([^A-Za-z0-9_-]|$)|kubeadm-init\.service|k0s-first-boot\.service' "${inspect}"; then
+      mismatch="This config appears to be for a control plane, not a node."
+    fi
+  elif grep -qE '(^|[[:space:]])HOMELAB_ROLE=node([^A-Za-z0-9_-]|$)' "${inspect}"; then
+    mismatch="This config appears to be for a node, not a control plane."
+  fi
+  rm -f "${inspect}"
+  if [ -n "${mismatch}" ]; then
+    say "" "WARNING: Role mismatch detected!" "  ${mismatch}" "  Booted installer entry: Homelab (${target})" ""
+    printf 'Type "yes" to use this config anyway: '
+    IFS= read -r confirm || cancel "installation cancelled"
+    [ "${confirm}" = yes ] || { say "Skipped config due to role mismatch."; return 1; }
+  fi
+  ! grep -qE '# REPLACE|%23%20REPLACE' "${file}" \
+    || say "Warning: Config still contains a \"# REPLACE\" SSH key placeholder."
+  grep -qE 'HOMELAB_ROLE|bluefin-sysext-fetch' "${file}" \
+    || say "Warning: Config does not mention HOMELAB_ROLE or bluefin-sysext-fetch."
+  digest="$(sha256sum "${file}")"
+  say "" "Validated config:" "  Source: ${FETCHED_SOURCE}" "  Size:   ${size} bytes" "  SHA256: ${digest%% *}" ""
+}
+
+select_config_source() {
+  local default_choice=0 choice idx edit_idx n_edit chosen_url new_url confirm err_msg
+  load_cache
+  if [ "${#cached_urls[@]}" -gt 0 ] && url_matches_role "${cached_urls[0]}" "${role}"; then
+    default_choice=1
+  fi
+  [ ! -t 1 ] || printf '\033[H\033[2J\033[3J'
+  say "" "Bluefin Server: Homelab (${role})" ""
+  [ ! -e "${esp_creds}/ignition.config.cred" ] || say \
+    "Warning: loader/credentials/ignition.config.cred already exists on this stick" \
+    "and may conflict with the selected Homelab configuration." ""
+
+  while :; do
+    say "Select the Ignition/Butane configuration source:"
+    say "  0) Built-in template (offline: ${template##*/})"
+    for idx in "${!cached_urls[@]}"; do say "  $(( idx + 1 ))) ${cached_urls[idx]}"; done
+    [ "${#cached_urls[@]}" -eq 0 ] || say "  e) Edit a cached URL"
+    say "  n) Enter a new URL (Git repo or raw .bu/.ign/.yaml/.yml)" "  q) Cancel" ""
+    printf 'Choice [%d]: ' "${default_choice}"
+    IFS= read -r choice || cancel "no configuration source selected"
+    choice="$(trim "${choice}")"
+    [ -n "${choice}" ] || choice="${default_choice}"
+    new_url=""
+    case "${choice}" in
+      0) config_file="${template}"; config_label="${template##*/} on this stick"; return 0 ;;
+      q|Q|quit|cancel) cancel "no configuration source selected" ;;
+      n|N) printf '\nConfig URL (https:// or http://): '; IFS= read -r new_url || cancel "no configuration URL entered" ;;
+      e|E)
+        [ "${#cached_urls[@]}" -gt 0 ] || { say "No cached URLs to edit." ""; continue; }
+        if [ "${#cached_urls[@]}" -eq 1 ]; then
+          n_edit=1
+        else
+          printf 'Edit which URL (1-%d): ' "${#cached_urls[@]}"
+          IFS= read -r edit_idx || cancel "installation cancelled"
+          edit_idx="$(trim "${edit_idx}")"
+          if ! [[ "${edit_idx}" =~ ^[0-9]+$ ]] || [ "$(( 10#${edit_idx} ))" -lt 1 ] || [ "$(( 10#${edit_idx} ))" -gt "${#cached_urls[@]}" ]; then
+            say "Invalid selection: ${edit_idx}" ""; continue
+          fi
+          n_edit="$(( 10#${edit_idx} ))"
+        fi
+        chosen_url="${cached_urls[$(( n_edit - 1 ))]}"
+        if [ -t 0 ] && [ -t 1 ]; then
+          # bash/Readline writes -p and the edited buffer to stderr; with
+          # StandardError=journal, redirect it to stdout so tty1 shows it.
+          IFS= read -r -e -i "${chosen_url}" -p 'Edit URL: ' new_url 2>&1 || cancel "installation cancelled"
+        else
+          printf 'Current URL: %s\nEdited URL: ' "${chosen_url}"
+          IFS= read -r new_url || cancel "installation cancelled"
+        fi
+        ;;
+      *[!0-9]*) say "Invalid choice: ${choice}" ""; continue ;;
+      *)
+        if [ "$(( 10#${choice} ))" -lt 1 ] || [ "$(( 10#${choice} ))" -gt "${#cached_urls[@]}" ]; then
+          say "Invalid choice: ${choice}" ""; continue
+        fi
+        new_url="${cached_urls[$(( 10#${choice} - 1 ))]}"
+        ;;
+    esac
+    new_url="$(trim "${new_url}")"
+    if ! err_msg="$(validate_url "${new_url}")"; then say "Invalid URL: ${err_msg}" ""; continue; fi
+    if [[ "${new_url}" == http://* ]]; then
+      say "" "WARNING: Unencrypted HTTP URL! No TLS verification."
+      printf 'Type "yes" to fetch over HTTP: '
+      IFS= read -r confirm || cancel "installation cancelled"
+      [ "${confirm}" = yes ] || { say "Cancelled plain HTTP fetch." ""; continue; }
+    fi
+    ensure_network "${new_url}" || continue
+    prepare_ca_bundle
+    rm -f "${out}/fetched.tmp"
+    if [ "$(classify_url "${new_url}")" = raw ]; then
+      fetch_raw "${new_url}" "${out}/fetched.tmp" || { rm -f "${out}/fetched.tmp"; say ""; continue; }
+    else
+      fetch_git "${new_url}" "${out}/fetched.tmp" || { rm -f "${out}/fetched.tmp"; say ""; continue; }
+    fi
+    validate_config "${out}/fetched.tmp" "${FETCHED_FORMAT}" "${role}" || { rm -f "${out}/fetched.tmp"; say ""; continue; }
+    mv -f "${out}/fetched.tmp" "${out}/fetched.bu"
+    config_file="${out}/fetched.bu"
+    config_label="${FETCHED_SOURCE}"
+    used_remote=1
+    save_cache "${new_url}"
+    return 0
+  done
+}
+
+config_file="${template}"
+config_label="${template##*/} on this stick"
+used_remote=0
+is_unattended=0
+unattended && is_unattended=1
+[ "${is_unattended}" -ne 0 ] || select_config_source
+
+args=("--definitions=${src}/repart.d" "--load-credential=ignition.config:${config_file}")
 if [ "${role}" = node ]; then
   pass=""
   if [ -s "${creds}/bluefin-cluster.passphrase" ]; then
     pass="$(<"${creds}/bluefin-cluster.passphrase")"
-  else
-    [ ! -t 1 ] || printf '\033[H\033[2J\033[3J'
+  elif [ "${is_unattended}" -eq 0 ]; then
+    # Keep the validated source, SHA256, and any warnings visible for remote installs.
+    [ "${used_remote}" -ne 0 ] || [ ! -t 1 ] || printf '\033[H\033[2J\033[3J'
     printf '\nBluefin Server: Homelab (node)\n\n'
     printf 'Type the join passphrase that the control plane shows on its console\n'
     printf '(or prints with "bluefin-cluster passphrase"), then press Enter.\n'
-    printf 'Press Enter alone if %s on this stick\n' "${template##*/}"
+    printf 'Press Enter alone if %s\n' "${config_label}"
     printf 'already sets HOMELAB_JOIN_PASSPHRASE.\n\nJoin passphrase: '
     IFS= read -r pass || pass=""
   fi
@@ -99,7 +569,7 @@ if [ "${role}" = node ]; then
 fi
 
 printf 'BLUEFIN_INSTALL_ARGS=%s\n' "${args[*]}" > "${out}/sysinstall.env"
-msg="Homelab ${role} install: template ${template##*/}, kubeadm, homelab and add-on sysexts from the installer"
+msg="Homelab ${role} install: config ${config_label}, kubeadm, homelab and add-on sysexts from the installer"
 [ "${role}" != node ] || msg+=", join passphrase $([ -s "${out}/passphrase" ] && echo set || echo 'from the template')"
 printf '\n%s\n' "${msg}"
-printf '%s: %s\n' "${PROG}" "${msg}" >&2
+log "${msg}"

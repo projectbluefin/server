@@ -28,6 +28,7 @@ RuntimeDirectory=bluefin-homelab-install
 RuntimeDirectoryMode=0700
 ImportCredential=bluefin.install-homelab
 ImportCredential=bluefin-cluster.passphrase
+ImportCredential=systemd.unit-dropin.systemd-sysinstall.service*
 ExecCondition=/usr/bin/systemctl is-active --quiet bluefin-installer-secure-boot.service
 ExecStart=/usr/libexec/bluefin-homelab-install
 # A node asks for the join passphrase on the monitor, like sysinstall
