@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import socket
@@ -212,7 +213,8 @@ SCREENS = {
     ],
     "diskless_console_install": [
         ("'Please enter target disk device:", "diskless-install", "type_keys \"${name}\" $'\\x15'\"${n}\""),
-        ("'yes' to confirm the choices above", "diskless-summary", "type_keys \"${name}\" $'\\x15yes\\n'"),
+        ("'yes' to confirm the choices above", "diskless-summary", "type_keys \"${name}\" $'\\x15no\\n'"),
+        ('wait_declined "${name}"', "diskless-declined", "type_keys \"${name}\" $'poweroff\\n'"),
     ],
     "console_first_boot": [
         ("'new root password' \"${timeout_s}\"", "root-password", "type_keys \"${name}\" $'\\n'"),
@@ -720,3 +722,79 @@ def test_the_too_small_target_fits_only_without_slot_b() -> None:
     target = int(re.search(r"^    target_size=(\d+)G$", TEXT, re.M)[1])
     slot_b = sizes["30-usr-b.conf"] + sizes["31-usr-verity-b.conf"]
     assert sum(sizes.values()) - slot_b < target < sum(sizes.values())
+
+
+DECLINED = "Installation not confirmed, cancelling."
+DISKLESS_SCREEN = """  1) /dev/disk/by-id/virtio-bluefin-decoy
+  2) /dev/disk/by-id/virtio-bluefin-target
+Selected Disk: /dev/disk/by-id/virtio-bluefin-target
+Erase Disk: yes
+Register in Firmware: yes
+"""
+
+
+def run_diskless_declined(tmp_path: Path, shown: str = DECLINED, written: str = "") -> subprocess.CompletedProcess:
+    """Run diskless_console_install for declined against a fixed screen; the
+    guest writes one byte to the disk image <written> before it powers off."""
+    (tmp_path / "t.screen.log").write_text(DISKLESS_SCREEN + shown + "\n")
+    (tmp_path / "target.raw").write_bytes(bytes(1 << 20))
+    script = (
+        'set -euo pipefail\nstate="$1"; written="$2"; dir="$1"; target="$1/target.raw"; port=0; ver=1; timeout_s=5\n'
+        f"here={shlex.quote(str(ROOT / 'scripts'))}; console_failure=declined\n"
+        "target_dev=/dev/disk/by-id/virtio-bluefin-target\n"
+        "medium=(); disk=(); journal_creds=(); screen_creds=()\n"
+        '(exec sleep 60) & qemu_pid=$!\n'
+        "trap 'kill \"${qemu_pid}\" ${http_pid:-} 2>/dev/null || true' EXIT\n"
+        'fail() { echo "FAIL: $*" >&2; exit 1; }\n'
+        + "".join(f"{name}() {{ :; }}\n" for name in (
+            "cred", "boot_start", "wait_screen", "wait_prompt", "wait_question", "screen_capture", "sleep"))
+        + 'openssl() { cat >/dev/null; echo hash; }\n'
+        'truncate() { command truncate -s 1M "$3"; }\n'
+        'boot_wait() { [ -z "${written}" ] || printf x | dd of="${state}/${written}" bs=1 seek=512 conv=notrunc status=none; }\n'
+        'type_keys() { printf "typed: %q\\n" "$2"; }\n'
+        + function("last_screen") + function("diskless_install_command") + function("wait_declined")
+        + function("diskless_console_install") + "diskless_console_install t\n"
+    )
+    return subprocess.run(["bash", "-c", script, "diskless", str(tmp_path), written],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_a_declined_diskless_install_types_no_and_leaves_both_disks_blank(tmp_path: Path) -> None:
+    result = run_diskless_declined(tmp_path)
+    assert result.returncode == 0, result.stderr
+    typed = [line for line in result.stdout.splitlines() if line.startswith("typed: ")]
+    assert typed[-2:] == [r"typed: $'\025no\n'", r"typed: $'poweroff\n'"]
+
+
+@pytest.mark.parametrize("written", ["target.raw", "decoy.raw"])
+def test_a_declined_diskless_install_fails_when_a_disk_was_written(tmp_path: Path, written: str) -> None:
+    result = run_diskless_declined(tmp_path, written=written)
+    assert result.returncode != 0
+    assert f"the declined install wrote to {written}" in result.stderr
+
+
+def test_a_declined_diskless_install_fails_when_the_install_went_ahead(tmp_path: Path) -> None:
+    result = run_diskless_declined(tmp_path, shown="Installation succeeded.")
+    assert result.returncode != 0
+    assert "installed after a 'no' at its summary" in result.stderr
+    assert "poweroff" not in result.stdout
+
+
+@pytest.mark.parametrize(("failure", "noise", "accepted"), [
+    ("declined", "0", True), ("declined", "1", False), ("none", "1", False), ("kernel", "0", False),
+    ("unanswered", "0", False), ("cancelled", "0", False), ("no-disk", "0", False), ("too-small", "0", False),
+])
+def test_the_diskless_console_install_takes_declined_only(
+    tmp_path: Path, failure: str, noise: str, accepted: bool
+) -> None:
+    # The empty artifact directory ends an accepted run right after the options.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DOGFOOD_")}
+    env.update(DOGFOOD_INSTALL="diskless-console", DOGFOOD_CONSOLE_FAILURE=failure, DOGFOOD_CONSOLE_NOISE=noise,
+               DOGFOOD_STATE=str(tmp_path / "state"))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    result = subprocess.run(["bash", str(ROOT / "scripts/dogfood-installer.sh"), str(artifacts)],
+                            env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode != 0
+    wanted = "no bluefin-server-netboot_" if accepted else "console noise/failure requires DOGFOOD_INSTALL=console"
+    assert wanted in result.stderr

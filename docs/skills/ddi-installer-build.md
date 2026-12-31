@@ -65,7 +65,7 @@ Key environment variables:
 - `DOGFOOD_TARGET=prior-install|foreign-gpt|ext4|xfs` — non-empty target disk tests.
 - `DOGFOOD_CONSOLE_NOISE=1` / `DOGFOOD_CONSOLE_FAILURE=kernel|declined|unanswered|cancelled|no-disk|too-small` — console prompt noise, pre-write failure, "no" or Enter alone at the summary, "q" at the disk question, no disk but the stick & an 8G target that sysinstall must refuse.
 - `DOGFOOD_CONSOLE_DISKS=1`: console install onto the only disk, picked with Enter alone.
-- `DOGFOOD_INSTALL=diskless-console` — interactive tty1 diskless install.
+- `DOGFOOD_INSTALL=diskless-console` — interactive tty1 diskless install; with `DOGFOOD_CONSOLE_FAILURE=declined`, "no" at the summary must leave both disks blank.
 - `DOGFOOD_PROFILE=home-server` — USB installer Home Server profile check.
 - `DOGFOOD_RETRY_OK=<ERE>` — `--check` ignores matching `[FAILED]` console lines for a retrying unit (`Restart=on-failure`); the probe's own `failed=0` must still hold.
 
