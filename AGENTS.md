@@ -35,7 +35,7 @@ A green build on `main` publishes `dist/diskless/` as-is to the `testing` channe
 6. One canonical source per fact; do not duplicate content across docs.
 7. No user-facing `/usr/bin/bluefin*` commands; OS glue lives in `/usr/libexec/` only for genuine upstream systemd/FSDK gaps.
 8. No `*-migrate.service` units for pre-1.0 config, preset, or feature changes — document breaking changes in release notes instead.
-9. Never wrap or re-implement `systemd-sysupdate` (manifest fetching, GPG verification, INI parsing).
+9. Never wrap or re-implement `systemd-sysupdate` (manifest fetching, GPG verification, INI parsing). Read-only reporting that reads a single `Path=` value to label the update channel (`bluefin-node-info`) is exempt.
 
 ## Commit and attribution conventions
 

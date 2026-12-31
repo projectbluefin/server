@@ -15,6 +15,7 @@
 60-metrics-server            on       kubeadm
 61-reloader                  on       kubeadm,k0s
 62-kured                     on       kubeadm,k0s
+63-bluefin-node-info         on       kubeadm,k0s
 70-kube-prometheus-stack     off      kubeadm,k0s
 71-loki                      off      kubeadm,k0s
 72-alloy                     off      kubeadm,k0s

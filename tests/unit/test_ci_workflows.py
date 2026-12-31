@@ -245,14 +245,21 @@ def test_renovate_tracks_every_justfile_tool_image_by_tag_and_digest() -> None:
 
 def test_renovate_tracks_the_hand_written_kubeflex_postgres_image() -> None:
     patterns = [js_regex(p) for p in RENOVATE["kubernetes"]["managerFilePatterns"]]
-    managed = [p for p in tracked_files() if any(r.search(p) for r in patterns)]
-    assert managed == ["files/homelab/addons/31-kubestellar-full/20-postgres.yaml"]
+    managed = sorted(p for p in tracked_files() if any(r.search(p) for r in patterns))
+    assert managed == [
+        "files/homelab/addons/31-kubestellar-full/20-postgres.yaml",
+        "files/homelab/manifests/63-bluefin-node-info/10-bluefin-node-info.yaml",
+    ]
 
-    images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[0]).read_text(encoding="utf-8"), re.M)
-    assert len(images) == 1, images
-    pin = re.fullmatch(r"docker\.io/library/postgres:17\.([0-9]+)-alpine@sha256:[0-9a-f]{64}", images[0])
-    assert pin, images[0]
+    pg_images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[0]).read_text(encoding="utf-8"), re.M)
+    assert len(pg_images) == 1, pg_images
+    pin = re.fullmatch(r"docker\.io/library/postgres:17\.([0-9]+)-alpine@sha256:[0-9a-f]{64}", pg_images[0])
+    assert pin, pg_images[0]
     assert int(pin.group(1)) >= 12, "17.10 to 17.12 are security releases"
+
+    node_info_images = re.findall(r"^\s*image: (\S+)$", (ROOT / managed[1]).read_text(encoding="utf-8"), re.M)
+    assert len(node_info_images) == 1, node_info_images
+    assert re.fullmatch(r"ghcr\.io/projectbluefin/lab-runner:\d+\.\d+@sha256:[0-9a-f]{64}", node_info_images[0])
 
     rules = [r for r in RENOVATE["packageRules"] if r.get("matchPackageNames") == ["docker.io/library/postgres"]]
     assert [r.get("matchManagers") for r in rules] == [["kubernetes"]] * len(rules)

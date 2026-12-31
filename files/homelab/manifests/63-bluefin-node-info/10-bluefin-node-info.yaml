@@ -1,0 +1,474 @@
+# Unprivileged read-only DaemonSet exposing Bluefin Server OS version, update
+# channel, kernel flavor, staged update state, reboot state,
+# keyring hash, and sysext.bluefin.dev/<name>=<version> metadata on each
+# Kubernetes Node object. Zero host write access; UID 65532.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bluefin-node-info
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: bluefin-homelab
+    app.kubernetes.io/name: bluefin-node-info
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bluefin-node-info
+  labels:
+    app.kubernetes.io/part-of: bluefin-homelab
+    app.kubernetes.io/name: bluefin-node-info
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bluefin-node-info
+  labels:
+    app.kubernetes.io/part-of: bluefin-homelab
+    app.kubernetes.io/name: bluefin-node-info
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bluefin-node-info
+subjects:
+  - kind: ServiceAccount
+    name: bluefin-node-info
+    namespace: kube-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bluefin-node-info-script
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: bluefin-homelab
+    app.kubernetes.io/name: bluefin-node-info
+data:
+  collector.py: |
+    #!/usr/bin/env python3
+    """Publish read-only Bluefin Server host state as Node labels & annotations."""
+
+    import hashlib
+    import json
+    import os
+    import re
+    import signal
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    HOST = Path("/host")
+    NODE_NAME = os.environ.get("NODE_NAME", "")
+    INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "60"))
+
+    LABEL_VALUE_RE = re.compile(r"^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$")
+    LABEL_NAME_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+    SYSEXT_PREFIX = "sysext.bluefin.dev/"
+
+
+    def parse_kv(path: Path) -> dict[str, str]:
+        data: dict[str, str] = {}
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return data
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            data[k.strip()] = v.strip().strip('"').strip("'")
+        return data
+
+
+    def parse_ini_key(path: Path, section: str, key: str) -> str | None:
+        cur = None
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("#", ";")):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                cur = line[1:-1].strip()
+                continue
+            if cur == section and "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() == key:
+                    return v.strip()
+        return None
+
+
+    def host_path(p: str) -> Path:
+        if p.startswith("/"):
+            return HOST / p.lstrip("/")
+        return HOST / p
+
+
+    def resolve_host_symlink(path: Path) -> tuple[Path, str | None]:
+        """Resolve a symlink under /host without letting absolute targets escape /host."""
+        if not path.is_symlink():
+            return path, None
+        target = os.readlink(path)
+        if target.startswith("/"):
+            return host_path(target), target
+        resolved = Path(os.path.normpath(str(path.parent / target)))
+        return resolved, target
+
+
+    def map_channel_from_url(url: str) -> str:
+        if "/releases/download/testing" in url:
+            return "testing"
+        if "/releases/latest/download" in url:
+            return "stable"
+        if "/releases/download/stable-aarch64" in url:
+            return "stable-aarch64"
+        return "custom"
+
+
+    def detect_channel() -> tuple[str, str, Path]:
+        etc_transfer = HOST / "etc/sysupdate.d/10-usr.transfer"
+        run_dir = HOST / "run/sysupdate.d"
+        usr_dir = HOST / "usr/lib/sysupdate.d"
+        usr_testing_dir = HOST / "usr/lib/sysupdate-testing.d"
+        legacy_ch = HOST / "etc/bluefin/channel"
+        tmpfiles_testing = HOST / "etc/tmpfiles.d/bluefin-testing.conf"
+
+        persistent = False
+        try:
+            if tmpfiles_testing.is_file() and "sysupdate-testing.d" in tmpfiles_testing.read_text(
+                encoding="utf-8", errors="replace"
+            ):
+                persistent = True
+        except OSError:
+            pass
+
+        if etc_transfer.is_file():
+            url = parse_ini_key(etc_transfer, "Source", "Path") or ""
+            return map_channel_from_url(url), "/etc/sysupdate.d/10-usr.transfer", etc_transfer.parent
+
+        if run_dir.exists() or run_dir.is_symlink():
+            resolved_dir, target = resolve_host_symlink(run_dir)
+            run_transfer = resolved_dir / "10-usr.transfer"
+            if run_transfer.is_file():
+                url = parse_ini_key(run_transfer, "Source", "Path") or ""
+                src = f"/run/sysupdate.d -> {target}" if target else "/run/sysupdate.d"
+                if persistent and target and "sysupdate-testing.d" in target:
+                    src += " (persistent)"
+                return map_channel_from_url(url), src, resolved_dir
+
+        if legacy_ch.is_file() and not usr_testing_dir.is_dir():
+            try:
+                val = legacy_ch.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                val = ""
+            if val:
+                ch = val if val in ("stable", "testing", "stable-aarch64") else "custom"
+                return ch, "/etc/bluefin/channel (legacy)", usr_dir
+
+        usr_transfer = usr_dir / "10-usr.transfer"
+        if usr_transfer.is_file():
+            url = parse_ini_key(usr_transfer, "Source", "Path") or ""
+            return map_channel_from_url(url), "/usr/lib/sysupdate.d", usr_dir
+
+        return "custom", "unknown", usr_dir
+
+
+    def parse_version_tuple(ver: str) -> tuple[int, ...] | None:
+        parts = ver.split(".")
+        nums = []
+        for p in parts:
+            if not p.isdigit():
+                return None
+            nums.append(int(p))
+        return tuple(nums) if nums else None
+
+
+    def is_newer(candidate: str, booted: str) -> bool:
+        if not candidate or candidate == booted:
+            return False
+        ct = parse_version_tuple(candidate)
+        bt = parse_version_tuple(booted)
+        if ct is not None and bt is not None:
+            return ct > bt
+        return candidate > booted
+
+
+    def valid_label_value(v: str) -> bool:
+        return bool(v) and len(v) <= 63 and bool(LABEL_VALUE_RE.match(v))
+
+
+    def sanitize_label_name(name: str) -> str:
+        s = LABEL_NAME_RE.sub("-", name).strip(".-_")
+        return s[:63] if s else "unknown"
+
+
+    def detect_sysexts_merged() -> tuple[dict[str, str], str]:
+        labels: dict[str, str] = {}
+        items: list[str] = []
+        rel_dir = HOST / "usr/lib/extension-release.d"
+        if rel_dir.is_dir():
+            for f in sorted(rel_dir.iterdir()):
+                if not f.name.startswith("extension-release."):
+                    continue
+                raw_name = f.name[len("extension-release.") :]
+                kv = parse_kv(f)
+                ver = (
+                    kv.get("IMAGE_VERSION")
+                    or kv.get("VERSION_ID")
+                    or kv.get("SYSEXT_LEVEL")
+                    or "merged"
+                )
+                name = raw_name[: -(len(ver) + 1)] if raw_name.endswith(f"_{ver}") else raw_name
+                lkey = SYSEXT_PREFIX + sanitize_label_name(name)
+                labels[lkey] = ver if valid_label_value(ver) else "merged"
+                items.append(f"{name}={ver}")
+        return labels, ",".join(items)
+
+
+    def detect_sysexts_staged(booted_ver: str) -> tuple[str | None, str]:
+        ext_dir = HOST / "var/lib/extensions"
+        staged_files: list[str] = []
+        highest_ver: str | None = None
+        if ext_dir.is_dir():
+            for f in sorted(ext_dir.glob("*.raw")):
+                stem = f.stem
+                if "_" not in stem:
+                    continue
+                ver = stem.rsplit("_", 1)[1]
+                if is_newer(ver, booted_ver):
+                    staged_files.append(f.name)
+                    if highest_ver is None or is_newer(ver, highest_ver):
+                        highest_ver = ver
+        return highest_ver, ",".join(staged_files)
+
+
+    def detect_keyring_sha() -> str:
+        kr = HOST / "usr/lib/systemd/import-pubring.pgp"
+        try:
+            return hashlib.sha256(kr.read_bytes()).hexdigest()[:16]
+        except OSError:
+            return "missing"
+
+
+    def detect_kernel_flavor() -> str:
+        try:
+            rel = Path("/proc/sys/kernel/osrelease").read_text(encoding="utf-8").strip()
+        except OSError:
+            return "unknown"
+        return "lts" if rel.endswith("-lts") else "mainline"
+
+
+    def collect() -> tuple[dict[str, str | None], dict[str, str]]:
+        os_rel = parse_kv(HOST / "usr/lib/os-release")
+        version = os_rel.get("IMAGE_VERSION") or os_rel.get("VERSION_ID") or "unknown"
+        channel, channel_source, _ = detect_channel()
+        kernel_flavor = detect_kernel_flavor()
+        reboot_req = (
+            "true"
+            if (HOST / "run/reboot-required").exists() or (HOST / "run/reboot-required").is_symlink()
+            else "false"
+        )
+        reboot_paused = (
+            "true"
+            if (HOST / "etc/reboot-lock").exists()
+            or (HOST / "etc/reboot-lock").is_symlink()
+            or (HOST / "run/reboot-lock").exists()
+            or (HOST / "run/reboot-lock").is_symlink()
+            else "false"
+        )
+        sysext_labels, sysexts_merged = detect_sysexts_merged()
+        staged_ver, sysexts_staged = detect_sysexts_staged(version)
+        keyring_sha = detect_keyring_sha()
+
+        labels: dict[str, str | None] = {
+            "bluefin.dev/version": version if valid_label_value(version) else "unknown",
+            "bluefin.dev/channel": channel,
+            "bluefin.dev/kernel-flavor": kernel_flavor,
+            "bluefin.dev/reboot-required": reboot_req,
+            "bluefin.dev/reboot-paused": reboot_paused,
+            "bluefin.dev/staged-version": (
+                staged_ver if (staged_ver and valid_label_value(staged_ver)) else None
+            ),
+        }
+        labels.update(sysext_labels)
+
+        annotations: dict[str, str] = {
+            "bluefin.dev/sysexts-merged": sysexts_merged,
+            "bluefin.dev/sysexts-staged": sysexts_staged,
+            "bluefin.dev/channel-source": channel_source,
+            "bluefin.dev/keyring-sha256": keyring_sha,
+        }
+        return labels, annotations
+
+
+    def reconcile() -> None:
+        raw = subprocess.check_output(
+            ["kubectl", "get", "node", NODE_NAME, "-o", "json"],
+            text=True,
+            timeout=15,
+        )
+        node = json.loads(raw)
+        cur_labels = (node.get("metadata") or {}).get("labels") or {}
+        cur_annos = (node.get("metadata") or {}).get("annotations") or {}
+
+        desired_labels, desired_annos = collect()
+        label_patch: dict[str, str | None] = {}
+        for k, v in desired_labels.items():
+            if v is None:
+                if k in cur_labels:
+                    label_patch[k] = None
+            elif cur_labels.get(k) != v:
+                label_patch[k] = v
+
+        # Remove stale sysext.bluefin.dev/* labels no longer merged.
+        for k in cur_labels:
+            if k.startswith(SYSEXT_PREFIX) and k not in desired_labels:
+                label_patch[k] = None
+
+        anno_patch: dict[str, str] = {}
+        for k, v in desired_annos.items():
+            if cur_annos.get(k) != v:
+                anno_patch[k] = v
+
+        if not label_patch and not anno_patch:
+            return
+
+        patch: dict[str, dict] = {"metadata": {}}
+        if label_patch:
+            patch["metadata"]["labels"] = label_patch
+        if anno_patch:
+            patch["metadata"]["annotations"] = anno_patch
+
+        subprocess.check_call(
+            ["kubectl", "patch", "node", NODE_NAME, "--type=merge", "-p", json.dumps(patch)],
+            stdout=subprocess.DEVNULL,
+            timeout=15,
+        )
+        print(f"updated {NODE_NAME}: labels={label_patch} annotations={anno_patch}", flush=True)
+
+
+    def main() -> None:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        if not NODE_NAME:
+            sys.exit("NODE_NAME is required")
+        print(f"bluefin-node-info starting for node {NODE_NAME} (interval={INTERVAL}s)", flush=True)
+        # hostPath /usr/lib is pinned to the /usr overlay mounted at container
+        # start; `systemd-sysext refresh` replaces it. Exit hourly so the
+        # kubelet restarts the container on the current one.
+        deadline = time.monotonic() + 3600
+        while time.monotonic() < deadline:
+            try:
+                reconcile()
+            except Exception as exc:
+                print(f"reconcile error on {NODE_NAME}: {exc}", file=sys.stderr, flush=True)
+            time.sleep(INTERVAL)
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: bluefin-node-info
+  namespace: kube-system
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/part-of: bluefin-homelab
+    app.kubernetes.io/name: bluefin-node-info
+spec:
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bluefin-node-info
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: bluefin-homelab
+        app.kubernetes.io/name: bluefin-node-info
+    spec:
+      serviceAccountName: bluefin-node-info
+      hostNetwork: false
+      hostPID: false
+      tolerations:
+        - operator: Exists
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector
+          image: ghcr.io/projectbluefin/lab-runner:26.08@sha256:44acf5afb6a7f1f12a1ca00ec2e2d930c7a8e6d5dae520bc1b3bd2332a1a318a
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          command: [python3, -u, /scripts/collector.py]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+            - name: host-usr-lib
+              mountPath: /host/usr/lib
+              readOnly: true
+            - name: host-etc
+              mountPath: /host/etc
+              readOnly: true
+            - name: host-run
+              mountPath: /host/run
+              readOnly: true
+            - name: host-var-extensions
+              mountPath: /host/var/lib/extensions
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: bluefin-node-info-script
+            defaultMode: 0444
+        - name: host-usr-lib
+          hostPath:
+            path: /usr/lib
+            type: Directory
+        - name: host-etc
+          hostPath:
+            path: /etc
+            type: Directory
+        - name: host-run
+          hostPath:
+            path: /run
+            type: Directory
+        - name: host-var-extensions
+          hostPath:
+            path: /var/lib/extensions
+            type: Directory

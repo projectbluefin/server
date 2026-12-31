@@ -21,7 +21,8 @@
   },
   "kubernetes": {
     "managerFilePatterns": [
-      "/^files/homelab/addons/31-kubestellar-full/20-postgres\\.yaml$/"
+      "/^files/homelab/addons/31-kubestellar-full/20-postgres\\.yaml$/",
+      "/^files/homelab/manifests/63-bluefin-node-info/10-bluefin-node-info\\.yaml$/"
     ]
   },
   "customDatasources": {

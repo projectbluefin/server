@@ -124,7 +124,7 @@ applied_components() {
     run_applier
     [ "$status" -eq 0 ]
     [[ "$output" == *"runtime kubeadm, kubeconfig ${FAKE_ROOT}/etc/kubernetes/admin.conf"* ]]
-    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured" ]
+    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured bluefin-node-info" ]
     [[ "$output" == *"nfs: disabled (HOMELAB_NFS)"* ]]
     [[ "$output" == *"kube-prometheus-stack: disabled (HOMELAB_KUBE_PROMETHEUS_STACK)"* ]]
     [[ "$output" == *"gpu-operator: disabled (HOMELAB_GPU_OPERATOR)"* ]]
@@ -174,7 +174,7 @@ EOF
     [[ "$output" == *"runtime k0s"* ]]
     [[ "$output" == *"cilium: not used with k0s"* ]]
     [[ "$output" == *"metrics-server: not used with k0s"* ]]
-    [ "$(applied_components)" = "local-path-provisioner metallb envoy-gateway cert-manager argocd reloader kured" ]
+    [ "$(applied_components)" = "local-path-provisioner metallb envoy-gateway cert-manager argocd reloader kured bluefin-node-info" ]
     grep -q -- "--kubeconfig ${FAKE_ROOT}/var/lib/k0s/pki/admin.conf" "${LOG}"
 }
 
@@ -191,7 +191,7 @@ EOF
     kubeadm_node
     run_applier HOMELAB_GPU_OPERATOR=yes HOMELAB_KUBE_PROMETHEUS_STACK=yes HOMELAB_LOKI=no HOMELAB_ALLOY=off HOMELAB_KURED=maybe
     [ "$status" -eq 0 ]
-    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured kube-prometheus-stack gpu-operator" ]
+    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured bluefin-node-info kube-prometheus-stack gpu-operator" ]
     [[ "$output" == *"ignoring HOMELAB_KURED=maybe: expected yes or no"* ]]
     [[ "$output" == *"loki: disabled (HOMELAB_LOKI)"* ]]
 }
@@ -385,7 +385,7 @@ with_addons() {
     with_addons
     run_applier
     [ "$status" -eq 0 ]
-    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured argo-workflows mcp kubestellar-console" ]
+    [ "$(applied_components)" = "cilium local-path-provisioner metallb envoy-gateway cert-manager argocd metrics-server reloader kured bluefin-node-info argo-workflows mcp kubestellar-console" ]
     [[ "$output" == *"kubestellar-full: disabled (HOMELAB_KUBESTELLAR_FULL)"* ]]
     grep -q 'argo-server' "${APPLIED}"/*-10-argo-workflows.yaml
 }
@@ -431,7 +431,7 @@ with_addons() {
     printf '# comment\n\non kubeadm\n' >"${ADDONS}/20-other/addon"
     run_applier
     [ "$status" -eq 0 ]
-    [[ "$(applied_components)" == *"kured other" ]]
+    [[ "$(applied_components)" == *"kured bluefin-node-info other" ]]
 }
 
 console_issue() {
