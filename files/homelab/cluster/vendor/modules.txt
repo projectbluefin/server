@@ -7,7 +7,7 @@ github.com/gtank/ristretto255
 github.com/gtank/ristretto255/internal/edwards25519
 github.com/gtank/ristretto255/internal/radix51
 github.com/gtank/ristretto255/internal/scalar
-# golang.org/x/crypto v0.57.0
+# golang.org/x/crypto v0.62.0
 ## explicit; go 1.26.0
 golang.org/x/crypto/cryptobyte
 golang.org/x/crypto/cryptobyte/asn1
