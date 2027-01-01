@@ -493,6 +493,8 @@ def test_bluefin_node_info_is_unprivileged_and_read_only() -> None:
     assert sc["capabilities"]["drop"] == ["ALL"]
     assert all(m.get("readOnly") is True for m in container["volumeMounts"])
     assert all(v["hostPath"]["path"] != "/run/reboot-required" for v in pod_spec["volumes"] if "hostPath" in v)
+    extensions = next(v for v in pod_spec["volumes"] if v["name"] == "host-var-extensions")
+    assert extensions["hostPath"] == {"path": "/var/lib/extensions", "type": "DirectoryOrCreate"}
 
 
 def unit() -> configparser.ConfigParser:

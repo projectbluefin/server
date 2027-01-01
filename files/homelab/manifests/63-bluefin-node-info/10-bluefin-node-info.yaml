@@ -471,4 +471,5 @@ spec:
         - name: host-var-extensions
           hostPath:
             path: /var/lib/extensions
-            type: Directory
+            # Fresh nodes may have extensions only under /etc/extensions.
+            type: DirectoryOrCreate
