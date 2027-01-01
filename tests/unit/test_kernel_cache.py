@@ -250,14 +250,27 @@ def test_seed_builds_elements_only_cached_locally(checkout: Path, env: dict[str,
             "freedesktop-sdk.bst:components/mtools.bst",
             "bluefin-server/nfs-utils.bst",
             "bluefin-server/rpcbind.bst",
+            "bluefin-server/iana-etc.bst",
             "bluefin-server/os-host.bst",
+            "ignition/gptfdisk.bst",
+            "ignition/ignition.bst",
+            "homelab/bluefin-cluster.bst",
             "homebrew/seed.bst",
             "runtimes/podman-runtime.bst",
             "runtimes/docker-bin.bst",
+            "runtimes/nspawn-org-bin.bst",
+            "runtimes/tailscale-bin.bst",
+            "runtimes/netbird-bin.bst",
             "kubeadm/kubeadm-bin.bst",
+            "k0s/k0s-bin.bst",
+            "nvidia/nvidia-container-toolkit.bst",
             "oci/k0s-sysext.bst",
             "oci/nvidia-container-toolkit-sysext.bst",
             "bluefin-server/initrd/initrd-microcode.bst",
+            "amd/libdrm-amdgpu.bst",
+            "amd/amd-smi.bst",
+            "amd/amd-ctk.bst",
+            "amd/amdgpu-top.bst",
         }),
     ],
 )
@@ -375,3 +388,25 @@ def test_seed_aarch64_includes_nvidia_drivers(
         "nvidia/nvidia-open-595.bst",
         "nvidia/nvidia-open-620.bst",
     }
+
+
+def test_seed_shared_aarch64_excludes_x86_only_elements(
+    checkout: Path, env: dict[str, str]
+) -> None:
+    env["GRAPH"] = "freedesktop-sdk/components/go.bst"
+    env["BST_FLAGS"] = "-o arch aarch64"
+    result = run(checkout, env, "shared")
+    assert result.returncode == 0, result.stderr
+    built = set((Path(env["LOG"]) / "built").read_text().split()[2:])
+    assert {
+        "bluefin-server/initrd/initrd-microcode.bst",
+        "amd/libdrm-amdgpu.bst",
+        "amd/amd-smi.bst",
+        "amd/amd-ctk.bst",
+        "amd/amdgpu-top.bst",
+    }.isdisjoint(built)
+    assert {
+        "ignition/ignition.bst",
+        "homelab/bluefin-cluster.bst",
+        "nvidia/nvidia-container-toolkit.bst",
+    } <= built

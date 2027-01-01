@@ -230,8 +230,10 @@ def test_a_bucket_runs_its_scenarios_in_order(tmp_path: Path) -> None:
         "scripts/dogfood-installer.sh dist/diskless target=prior-install",
         "scripts/dogfood-installer.sh dist/diskless target=foreign-gpt",
         "scripts/dogfood-installer.sh dist/diskless target=",
+        "scripts/dogfood-installer.sh dist/diskless dist/diskless-next target=",
+        "scripts/dogfood-installer.sh dist/diskless target=",
     ]
-    assert out.stdout.count("::group::") == out.stdout.count("::endgroup::") == 3
+    assert out.stdout.count("::group::") == out.stdout.count("::endgroup::") == 5
 
 
 def test_a_bucket_stops_at_the_first_failure(tmp_path: Path) -> None:

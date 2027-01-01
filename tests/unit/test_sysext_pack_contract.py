@@ -14,7 +14,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-RECIPE = yaml.safe_load((ROOT / "include" / "sysext.yml").read_text(encoding="utf-8"))["variables"]["sysext-pack"]
+SYSEXT_YML = yaml.safe_load((ROOT / "include" / "sysext.yml").read_text(encoding="utf-8"))
+RECIPE = SYSEXT_YML["variables"]["sysext-pack"]
 
 
 def test_the_uncompressed_image_is_built_outside_the_artifact() -> None:
@@ -23,7 +24,9 @@ def test_the_uncompressed_image_is_built_outside_the_artifact() -> None:
 
 
 def test_the_artifact_holds_the_compressed_image_and_its_checksum() -> None:
-    assert 'zstd -T0 -19 -q "${out}" -o "%{install-root}/%{sysext-image}.raw.zst"' in RECIPE
+    assert SYSEXT_YML["variables"]["sysext-zstd-level"] == "19"
+    assert SYSEXT_YML["(?)"] == [{"update_test_only": {"variables": {"sysext-zstd-level": "3"}}}]
+    assert 'zstd -T0 -%{sysext-zstd-level} -q "${out}" -o "%{install-root}/%{sysext-image}.raw.zst"' in RECIPE
     assert '(cd "%{install-root}" && sha256sum --binary "%{sysext-image}.raw.zst" > SHA256SUMS)' in RECIPE
 
 
