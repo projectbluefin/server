@@ -222,6 +222,52 @@ run_isolated() {
   ! grep -q "^kc-agent " "$STUB_LOG"
 }
 
+@test "start with a new origin restarts a healthy agent it started" {
+  stub_curl_healthy
+  stub_kc_agent_running
+  mkdir -p "$STATE_DIR"
+  sleep 30 &
+  OLD_PID=$!
+  echo "$OLD_PID" > "$PID_FILE"
+  echo "http://old.test" > "$STATE_DIR/kc-agent.origin"
+
+  run_isolated --origin http://new.test
+  [ "$status" -eq 0 ]
+  NEW_PID="$(cat "$PID_FILE")"
+  kill "$NEW_PID" 2>/dev/null || true
+  [ "$NEW_PID" != "$OLD_PID" ]
+  [ "$(cat "$STATE_DIR/kc-agent.origin")" = "http://new.test" ]
+  ! kill -0 "$OLD_PID" 2>/dev/null
+}
+
+@test "start keeps a healthy agent when the origin is unchanged or not given" {
+  stub_curl_healthy
+  stub_kc_agent_running
+  mkdir -p "$STATE_DIR"
+  sleep 30 &
+  OLD_PID=$!
+  echo "$OLD_PID" > "$PID_FILE"
+  echo "http://old.test" > "$STATE_DIR/kc-agent.origin"
+
+  for args in "" "--origin=http://old.test"; do
+    run_isolated ${args:+"$args"}
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ "Allowed origin(s): http://old.test" ]]
+    [ "$(cat "$PID_FILE")" = "$OLD_PID" ]
+  done
+  kill "$OLD_PID"
+}
+
+@test "start warns when it cannot apply an origin to an agent it did not start" {
+  stub_curl_healthy
+  stub_kc_agent_running
+  run_isolated --origin http://new.test
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "--origin http://new.test was not applied" ]]
+  [[ "$output" =~ "Allowed origin(s): unknown" ]]
+  [ ! -f "$PID_FILE" ]
+}
+
 @test "foreground start ignores the already-healthy short circuit" {
   stub_curl_healthy
   stub_kc_agent_foreground
