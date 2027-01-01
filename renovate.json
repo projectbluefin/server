@@ -46,6 +46,13 @@
     "sourceforge-files": {
       "defaultRegistryUrlTemplate": "https://sourceforge.net/projects/{{packageName}}/files/{{packageName}}/",
       "format": "html"
+    },
+    "tailscale-stable": {
+      "defaultRegistryUrlTemplate": "https://pkgs.tailscale.com/stable/?mode=json",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": [{\"version\": TarballsVersion}]}"
+      ]
     }
   },
   "customManagers": [
@@ -397,6 +404,18 @@
         "Homebrew/brew"
       ],
       "minimumReleaseAge": "5 days",
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
+    },
+    {
+      "description": "Tailscale static Linux tarballs come from pkgs.tailscale.com/stable/?mode=json (no releaseTimestamp, so minimumReleaseAge is omitted) and join weekly-automerge.",
+      "matchDatasources": [
+        "custom.tailscale-stable"
+      ],
+      "matchPackageNames": [
+        "tailscale"
+      ],
       "automerge": true,
       "groupName": "weekly-automerge",
       "groupSlug": "weekly-automerge"

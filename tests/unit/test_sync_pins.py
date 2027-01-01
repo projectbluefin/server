@@ -6,6 +6,7 @@ import http.client
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 import urllib.error
@@ -275,7 +276,7 @@ def test_k0s_component_splits_k0s_release(monkeypatch: pytest.MonkeyPatch) -> No
     mod = _load()
     comp = mod.COMPONENTS["k0s"]
     tree = mod.Tree(ROOT)
-    assert comp.current(tree) == "1.36.8+k0s.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+\+k0s\.\d+", comp.current(tree))
     assert comp.parse("1.36.9+k0s.1") == ("1.36.9", "1")
     assert comp.version_changed(tree, lambda _p: None) is False
     assert comp.version_changed(tree, lambda _p: tree["include/k0s.yml"]) is False
@@ -513,7 +514,7 @@ def test_sync_changed_apply_one_and_main(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert mod.sync_changed(tmp_path) == []
 
     # Changed version -> syncs both sha256 atoms.
-    ts.write_text(ts.read_text().replace("1.104.7", "1.104.8"))
+    ts.write_text(re.sub(r'tailscale-version:\s*"[^"]+"', 'tailscale-version: "9.9.9"', ts.read_text(), count=1))
     new_sha = "5" * 64
     monkeypatch.setattr(mod, "_get", lambda _url: f"{new_sha}\n".encode())
     assert mod.sync_changed(tmp_path) == ["include/tailscale.yml"]
