@@ -1145,6 +1145,9 @@ FAILURE
                 wait_screen "${name}" 'Choose yes or no \(Enter accepts the displayed default\)\.'
                 wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$" 300 console
                 type_keys "${name}" $'q\n'
+                # hold_console reads complete snapshots only, so wait for one
+                # that shows the message.
+                wait_question "${name}" 'Installation cancelled. No disk was changed.'
                 check_console_failure "${name}" 'Installation cancelled\. No disk was changed\.' disk
                 return 0
             fi

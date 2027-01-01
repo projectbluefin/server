@@ -682,6 +682,7 @@ def run_home_server_cancelled(tmp_path: Path, screen: str = HOME_CANCELLED, ttys
         + 'boot_menu() { echo "menu: $2"; }\n'
         'wait_screen() { echo "shown: $2"; grep -qE -- "$2" "${state}/$1.screen.log" || fail "never showed $2"; }\n'
         'wait_prompt() { echo "asked: $2"; }\n'
+        'wait_question() { echo "complete: $2"; }\n'
         'type_keys() { printf "typed: %q\\n" "$2"; }\n'
         + function("last_screen") + function("check_disk_cancelled")
         + function("check_console_failure") + function("console_install") + "console_install t\n"
@@ -693,11 +694,12 @@ def run_home_server_cancelled(tmp_path: Path, screen: str = HOME_CANCELLED, ttys
 def test_a_wrong_home_server_answer_is_asked_again_before_the_cancel(tmp_path: Path) -> None:
     result = run_home_server_cancelled(tmp_path)
     assert result.returncode == 0, result.stderr
-    steps = [line for line in result.stdout.splitlines() if line.startswith(("menu: ", "shown: ", "asked: ", "typed: "))]
+    steps = [line for line in result.stdout.splitlines() if line.startswith(("menu: ", "shown: ", "asked: ", "complete: ", "typed: "))]
     asked = "asked: Enable Podman host engine.*yes/no or q to cancel:$"
     assert steps == [
         "menu: 1", asked, r"typed: $'maybe\n'",
         r"shown: Choose yes or no \(Enter accepts the displayed default\)\.", asked, r"typed: $'q\n'",
+        "complete: Installation cancelled. No disk was changed.",
         r"shown: Installation cancelled\. No disk was changed\.",
     ]
     assert "No disk was changed." in (tmp_path / "t.failure.screen.txt").read_text()

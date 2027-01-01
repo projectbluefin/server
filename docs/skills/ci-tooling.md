@@ -74,7 +74,7 @@ arguments. `tests/unit/test_countme.py` enforces all three harnesses.
 Canonical figures:
 - **Full `build` on `main`**: median ~50 min, p90 ~2 h (slow runs compile the kernel).
 - **Cold FSDK kernel**: ~1 h 43 min build + ~6 min fetch (junction override `linux-module-cert.bst` and `patches/freedesktop-sdk/0006-*` change its cache key).
-- **Boot test buckets** (merge queue): `installer` holds the 8 USB-console scenarios plus `diskless-console`; `installer-disks` holds the 3 non-empty disk scenarios plus the non-console blank-disk update contract and Secure Boot refusal (balanced from `installer`). Release builds run fewer scenarios: `diskless` ~3 min, `install` ~1 min.
+- **Boot test buckets** (merge queue): `installer` holds the 9 USB-console scenarios plus `diskless-console`; `installer-disks` holds the 3 non-empty disk scenarios plus the non-console blank-disk update contract and Secure Boot refusal (balanced from `installer`). Release builds run fewer scenarios: `diskless` ~3 min, `install` ~1 min.
 - **Version-only change**: ~2 min local warm cache; <10 min CI.
 - **NVIDIA driver sysext**: ~400 MB `.run`, ~1 min build, adds ~183 MB per image set.
 
