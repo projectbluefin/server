@@ -112,7 +112,7 @@ bucket_install() {
 # a machine without a disk and a disk that is too small, and onto the only disk
 # of a machine, picked with Enter alone; the refusal without Secure Boot
 # (#309); and the documented install from a diskless node, typed at its
-# console (#450).
+# console (#450), also with a "no" at the summary.
 bucket_installer() {
     if [ "${release}" = true ]; then
         scenario "Install from the offline USB installer and boot it" \
@@ -157,6 +157,10 @@ bucket_installer() {
         -- scripts/dogfood-installer.sh dist/diskless
     scenario "Install from a diskless boot at the console" \
         DOGFOOD_INSTALL=diskless-console DOGFOOD_STATE=dist/dogfood-installer-diskless-console \
+        -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Leave both disks alone when the install from a diskless boot is declined" \
+        DOGFOOD_INSTALL=diskless-console DOGFOOD_CONSOLE_FAILURE=declined \
+        DOGFOOD_STATE=dist/dogfood-installer-diskless-console-declined \
         -- scripts/dogfood-installer.sh dist/diskless
 }
 
