@@ -659,6 +659,87 @@ def test_no_disk_fails_when_the_guest_has_a_disk(tmp_path: Path) -> None:
     assert "expected 0 disks besides the stick: PROBE cancel-disks=1" in result.stderr
 
 
+HOME_QUESTION = "Enable Podman host engine? [yes], yes/no or q to cancel:"
+HOME_CANCELLED = (f"{HOME_QUESTION} maybe\nChoose yes or no (Enter accepts the displayed default).\n"
+                  f"{HOME_QUESTION} q\n\nInstallation cancelled. No disk was changed.\n")
+
+
+def run_home_server_cancelled(tmp_path: Path, screen: str = HOME_CANCELLED, ttys1: str = CANCELLED["ttyS1"],
+                              unit: str = "bluefin-home-server-install") -> subprocess.CompletedProcess:
+    """Run console_install for home-server-cancelled against fixed logs of the guest."""
+    (tmp_path / "t.screen.log").write_text(screen)
+    (tmp_path / "t.ttyS1.log").write_text(ttys1)
+    (tmp_path / "t.ttyS2.log").write_text(
+        f"{unit}[9]: {unit}: installation cancelled\nsystemd[1]: Dependency failed for System Install Tool.\n")
+    script = (
+        'set -euo pipefail\nstate="$1"; console_disks=2; console_failure=home-server-cancelled; profile=home-server\n'
+        "timeout_s=5; screen_seen=0; target_dev=/dev/disk/by-id/virtio-bluefin-target\n"
+        "stick=(the-stick); disk=(the-target); install_creds=()\n"
+        '(exec sleep 60) & qemu_pid=$!\n'
+        'fail() { echo "FAIL: $*" >&2; kill "${qemu_pid}" 2>/dev/null || true; exit 1; }\n'
+        + "".join(f"{name}() {{ :; }}\n" for name in (
+            "cred", "boot_start", "hold_console", "screen_capture", "boot_wait", "sleep"))
+        + 'boot_menu() { echo "menu: $2"; }\n'
+        'wait_screen() { echo "shown: $2"; grep -qE -- "$2" "${state}/$1.screen.log" || fail "never showed $2"; }\n'
+        'wait_prompt() { echo "asked: $2"; }\n'
+        'type_keys() { printf "typed: %q\\n" "$2"; }\n'
+        + function("last_screen") + function("check_disk_cancelled")
+        + function("check_console_failure") + function("console_install") + "console_install t\n"
+    )
+    return subprocess.run(["bash", "-c", script, "home-server-cancelled", str(tmp_path)],
+                          capture_output=True, text=True, timeout=30)
+
+
+def test_a_wrong_home_server_answer_is_asked_again_before_the_cancel(tmp_path: Path) -> None:
+    result = run_home_server_cancelled(tmp_path)
+    assert result.returncode == 0, result.stderr
+    steps = [line for line in result.stdout.splitlines() if line.startswith(("menu: ", "shown: ", "asked: ", "typed: "))]
+    asked = "asked: Enable Podman host engine.*yes/no or q to cancel:$"
+    assert steps == [
+        "menu: 1", asked, r"typed: $'maybe\n'",
+        r"shown: Choose yes or no \(Enter accepts the displayed default\)\.", asked, r"typed: $'q\n'",
+        r"shown: Installation cancelled\. No disk was changed\.",
+    ]
+    assert "No disk was changed." in (tmp_path / "t.failure.screen.txt").read_text()
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"screen": HOME_CANCELLED.replace("Choose yes or no", "")}, "never showed Choose yes or no"),
+    ({"screen": f"{HOME_CANCELLED}Disk number (1-2), or q to cancel:\n"}, "asked for a disk after the cancel"),
+    ({"ttys1": CANCELLED["ttyS1"].replace("exit-code status=1", "success status=0")},
+     "the Home Server question did not fail"),
+    ({"ttys1": CANCELLED["ttyS1"].replace("inactive invocation=", "active invocation=0123")},
+     "systemd-sysinstall ran after the cancel"),
+    ({"ttys1": CANCELLED["ttyS1"].replace("cancel-disks=2", "cancel-disks=1")}, "expected 2 disks besides the stick"),
+    ({"ttys1": CANCELLED["ttyS1"].replace("decoy-parts=0", "decoy-parts=1")},
+     "left partitions on the target or other disk"),
+    ({"unit": "bluefin-installer-disk"}, "no cancellation reason in the serial journal"),
+])
+def test_a_cancelled_home_server_question_must_not_go_on(
+    tmp_path: Path, change: dict[str, str], error: str
+) -> None:
+    result = run_home_server_cancelled(tmp_path, **change)
+    assert result.returncode != 0
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize(("profile", "wanted"), [
+    ("minimal", "home-server-cancelled needs DOGFOOD_PROFILE=home-server"),
+    ("home-server", "no bluefin-server-installer_"),
+])
+def test_home_server_cancelled_needs_the_home_server_profile(tmp_path: Path, profile: str, wanted: str) -> None:
+    # The empty artifact directory ends an accepted run right after the options.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DOGFOOD_")}
+    env.update(DOGFOOD_INSTALL="console", DOGFOOD_CONSOLE_FAILURE="home-server-cancelled",
+               DOGFOOD_PROFILE=profile, DOGFOOD_STATE=str(tmp_path / "state"))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    result = subprocess.run(["bash", str(ROOT / "scripts/dogfood-installer.sh"), str(artifacts)],
+                            env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode != 0
+    assert wanted in result.stderr
+
+
 TOO_SMALL = "The selected disk is not large enough for an OS installation."
 DISK_LIST = ("  1) 8G       unknown model                  virtio-bluefin-target\n"
              "  2) 8G       unknown model                  virtio-bluefin-decoy\n")
@@ -783,6 +864,7 @@ def test_a_declined_diskless_install_fails_when_the_install_went_ahead(tmp_path:
 @pytest.mark.parametrize(("failure", "noise", "accepted"), [
     ("declined", "0", True), ("declined", "1", False), ("none", "1", False), ("kernel", "0", False),
     ("unanswered", "0", False), ("cancelled", "0", False), ("no-disk", "0", False), ("too-small", "0", False),
+    ("home-server-cancelled", "0", False),
 ])
 def test_the_diskless_console_install_takes_declined_only(
     tmp_path: Path, failure: str, noise: str, accepted: bool
