@@ -24,8 +24,8 @@ sources:
   url: github:Homebrew/brew.git
   ref: "%{homebrew-version}-0-g%{homebrew-commit}"
   directory: brew
-- kind: tar
-  url: github:Homebrew/homebrew-portable-ruby/releases/download/%{homebrew-portable-ruby-version}/portable-ruby-%{homebrew-portable-ruby-version}.%{ruby-tag}.bottle.tar.gz
+- kind: ghcr_tar
+  url: ghcr:v2/homebrew/core/portable-ruby/blobs/sha256:%{ruby-sha256}
   ref: "%{ruby-sha256}"
   base-dir: portable-ruby/%{homebrew-portable-ruby-version}
   directory: ruby

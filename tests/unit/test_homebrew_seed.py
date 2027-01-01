@@ -141,7 +141,7 @@ def test_element_pins_every_artifact() -> None:
     assert len(pins["homebrew-commit"]) == 40
     element = (ROOT / "elements/homebrew/seed.bst").read_text()
     assert "include/homebrew.yml" in element
-    assert "kind: tar" in element and "kind: git_repo" in element
+    assert "kind: ghcr_tar" in element and "kind: git_repo" in element
 
 
 # --- the extraction script ---------------------------------------------------
