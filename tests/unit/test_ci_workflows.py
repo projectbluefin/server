@@ -477,8 +477,17 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     )
     assert gomod_indirect["enabled"] is True
 
-    timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files"}
-    timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk"}
+    tailscale_rule = next(
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchPackageNames") == ["tailscale"]
+    )
+    assert tailscale_rule["matchDatasources"] == ["custom.tailscale-stable"]
+    assert tailscale_rule["automerge"] is True
+    assert tailscale_rule["groupName"] == "weekly-automerge"
+    assert "minimumReleaseAge" not in tailscale_rule
+
+    timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files", "custom.tailscale-stable"}
+    timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk", "tailscale"}
     for rule in RENOVATE["packageRules"]:
         assert "schedule" not in rule, f"per-rule schedule splits the weekly batch: {rule}"
         assert rule.get("groupName") in {None, "weekly-automerge", "weekly-review", "homelab-manifests"}, f"unexpected groupName: {rule}"
