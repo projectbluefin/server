@@ -413,5 +413,5 @@ export-intel-gpu-sysext: build-intel-gpu-sysext
 
 # Set up KubeStellar kc-agent for the user in ONE command.
 [group('test')]
-setup-kubestellar ORIGIN="http://localhost:8080,http://127.0.0.1:8080":
-    exec ./files/bin/bluefin-kubestellar start --origin "{{ORIGIN}}"
+setup-kubestellar ORIGIN="":
+    exec ./files/bin/bluefin-kubestellar start {{ if ORIGIN == "" { "" } else { "--origin " + quote(ORIGIN) } }}

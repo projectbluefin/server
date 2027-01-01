@@ -14,6 +14,7 @@ set -euo pipefail
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/bluefin-server"
 PID_FILE="${STATE_DIR}/kc-agent.pid"
 LOG_FILE="${STATE_DIR}/kc-agent.log"
+ORIGIN_FILE="${STATE_DIR}/kc-agent.origin"
 TUNNEL_PID_FILE="${STATE_DIR}/ssh-tunnel.pid"
 TUNNEL_LOG_FILE="${STATE_DIR}/ssh-tunnel.log"
 
@@ -301,6 +302,7 @@ case "$CMD" in
     if [ "$WITH_TUNNEL" -eq 1 ]; then
       start_tunnel || exit 1
     fi
+    REQUESTED_ORIGIN="$ORIGIN"
     ORIGIN="${ORIGIN:-http://localhost:8080,http://127.0.0.1:8080}"
     mkdir -p "$STATE_DIR"
 
@@ -311,9 +313,23 @@ case "$CMD" in
     # Check if already running and healthy (background mode only)
     if [ "$FOREGROUND" -eq 0 ]; then
       if curl --silent --fail --max-time 1 "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
-        echo "==> kc-agent is already running and healthy at http://127.0.0.1:${PORT}/health"
-        echo "==> Allowed origin(s): ${ORIGIN}"
-        exit 0
+        # kc-agent reads its origins only at launch, so a different --origin
+        # needs a restart, which is possible only for an agent we started.
+        MANAGED=0
+        RUNNING_ORIGIN=""
+        if [ -f "$PID_FILE" ] && kill -0 "$(<"$PID_FILE")" 2>/dev/null; then
+          MANAGED=1
+          [ ! -f "$ORIGIN_FILE" ] || RUNNING_ORIGIN=$(<"$ORIGIN_FILE")
+        fi
+        if [ "$MANAGED" -eq 0 ] || [ -z "$REQUESTED_ORIGIN" ] || [ "$REQUESTED_ORIGIN" = "$RUNNING_ORIGIN" ]; then
+          echo "==> kc-agent is already running and healthy at http://127.0.0.1:${PORT}/health"
+          echo "==> Allowed origin(s): ${RUNNING_ORIGIN:-unknown}"
+          if [ "$MANAGED" -eq 0 ] && [ -n "$REQUESTED_ORIGIN" ]; then
+            echo "WARNING: this kc-agent was not started by $(basename "$0"); --origin ${REQUESTED_ORIGIN} was not applied. Stop it and run start again." >&2
+          fi
+          exit 0
+        fi
+        echo "==> Restarting kc-agent to apply new origin(s)"
       fi
     fi
 
@@ -343,8 +359,19 @@ case "$CMD" in
     if [ -f "$PID_FILE" ]; then
       OLD_PID=$(<"$PID_FILE")
       if kill -0 "$OLD_PID" 2>/dev/null; then
+        # A stopping kc-agent keeps answering /health for up to 30s while it
+        # drains, so launch the new one only once the old process is gone.
+        echo "==> Waiting for the old kc-agent (PID: $OLD_PID) to exit..."
         kill "$OLD_PID" 2>/dev/null || true
-        sleep 0.5
+        STOP_TIMEOUT="${BLUEFIN_KUBESTELLAR_STOP_TIMEOUT:-40}"
+        STOP_START=$(date +%s)
+        while kill -0 "$OLD_PID" 2>/dev/null; do
+          if [ $(($(date +%s) - STOP_START)) -ge "$STOP_TIMEOUT" ]; then
+            echo "ERROR: the old kc-agent ($OLD_PID) did not exit within ${STOP_TIMEOUT}s; no new agent was started. Run start again once it has exited." >&2
+            exit 1
+          fi
+          sleep 0.2
+        done
       fi
       rm -f "$PID_FILE"
     fi
@@ -356,6 +383,7 @@ case "$CMD" in
     nohup kc-agent -allowed-origins "${ORIGIN}" -port "${PORT}" > "$LOG_FILE" 2>&1 &
     AGENT_PID=$!
     echo "$AGENT_PID" > "$PID_FILE"
+    echo "$ORIGIN" > "$ORIGIN_FILE"
 
     echo "==> Waiting for kc-agent health probe at http://127.0.0.1:${PORT}/health..."
     DEADLINE="${BLUEFIN_KUBESTELLAR_START_TIMEOUT:-15}"
