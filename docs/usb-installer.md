@@ -46,11 +46,24 @@ Homebrew in the Home Server profile is extracted from the base-image seed (`/usr
 
 1. Boot the target machine from the USB stick.
 2. Select a boot entry from the `systemd-boot` menu.
-3. Wait for `systemd-sysinstall` to detect disks.
-4. Select the target disk and confirm erasure.
-5. For **Homelab: Node**, enter the cluster join passphrase from the control plane.
-6. Remove the USB stick when prompted and reboot.
-7. On first boot, complete the `tty1` root password prompt (unless provisioned via Ignition or credentials).
+3. For **Homelab: Control Plane** and **Homelab: Node**, choose the Ignition/Butane configuration source (press Enter for the built-in offline template, pick a previously cached URL, edit one, or enter a new Git repo or raw `.bu`/`.ign`/`.yaml`/`.yml` URL).
+4. Wait for `systemd-sysinstall` to detect disks.
+5. Select the target disk and confirm erasure.
+6. For **Homelab: Node**, enter the cluster join passphrase from the control plane.
+7. Remove the USB stick when prompted and reboot.
+8. On first boot, complete the `tty1` root password prompt (unless provisioned via Ignition or credentials).
+
+### Remote Homelab Configuration
+
+During interactive **Homelab: Control Plane** and **Homelab: Node** installs, you can pull your cluster configuration directly from a Git repository or raw URL instead of editing files on the stick:
+
+- **Offline default:** Choosing `0` (the default when no matching URL is cached) uses the built-in template on the stick without bringing up the network.
+- **Git repository URLs:** The installer performs a shallow bare clone (default branch, 64 MiB limit) over wired DHCPv4 and reads `homelab-<role>.bu` (falling back to `homelab-<role>.ign`) from the repo root.
+- **Raw file URLs:** URLs whose path ends in `.bu`, `.ign`, `.yaml`, or `.yml` are downloaded directly (512 KiB limit). Use a raw URL for subdirectories, non-default branches, or `homelab-k0s-*` configs.
+- **URL history on the stick:** Successfully fetched URLs without `?query` parameters are remembered in `<ESP>/bluefin/homelab/config-urls` (up to 10 entries, newest first) so subsequent nodes default to your repo. URLs containing `?` are never saved. If the USB stick is write-protected/read-only, the installer warns and continues.
+- **Self-signed / LAN CAs:** Place your PEM CA certificate at `<ESP>/bluefin/homelab/ca.crt` on the stick to trust it during HTTPS fetches.
+- **v1 limits:** Unauthenticated `https://` (or interactively confirmed plain `http://`) only — `ssh://` and `git@` URLs and private-repo credentials are not supported.
+- **Idempotency:** Fetched configs are sealed as the node's `ignition.config` credential and applied by Ignition on every boot, so keep them idempotent (for example, seed `/etc/bluefin/homelab.conf` via `tmpfiles.d` `C` rather than overwriting it).
 
 ## Unattended Installs and ESP Credentials
 
