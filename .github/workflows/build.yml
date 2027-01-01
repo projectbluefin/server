@@ -771,8 +771,8 @@ jobs:
   # attestations, and updates the single rolling `testing` GitHub Pre-release
   # for systemd-sysupdate. Versioned GitHub Releases (v<version>) are created
   # only by promote-stable.yml when promoting a soaked candidate to `stable`.
-  # Only runs for builds on main, and is the only job in this workflow that
-  # holds write tokens. Every publish command is scripts/publish-release.sh,
+  # Only runs for builds on main, and is the only job in this workflow that can
+  # write contents or packages. Every publish command is scripts/publish-release.sh,
   # which release-dry-run rehearses on each pull request that builds.
   release:
     # Publish only a built, boot-tested and image-checked set.
@@ -943,3 +943,29 @@ jobs:
 
       - name: Move testing OCI channel tag on the local registry
         run: bash scripts/publish-release.sh tag-channel "${VERSION}" localhost:5000/bluefin-server testing --plain-http
+
+  # A push to main publishes :testing after the merge, so a failure there
+  # blocks no pull request: one open "Build of main failing" issue gets a
+  # comment per failed push run and is closed by the next one that passes.
+  status:
+    needs: [changes, validate, boot-test-preflight, build, boot-test-result, image-check, trivy-sarif-upload, release, release-dry-run]
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Checkout the tracking-issue script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/tracking-issue.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/tracking-issue.sh "Build of main failing" "The build of a push to main" "a later push build"
