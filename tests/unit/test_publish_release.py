@@ -640,6 +640,8 @@ if args[0] == "push":
         with open(name, "rb") as f:
             layers.append({"digest": "sha256:" + hashlib.sha256(f.read()).hexdigest(),
                            "annotations": {"org.opencontainers.image.title": name}})
+    if os.environ.get("ORAS_CORRUPT"):
+        layers[0]["digest"] = "sha256:" + "f" * 64
     manifest = {"annotations": annotations, "layers": layers}
     digest = "sha256:" + hashlib.sha256(json.dumps(manifest).encode()).hexdigest()
     state["manifests"][digest] = manifest
@@ -667,7 +669,7 @@ else:
 OCI_REF = "localhost:5000/bluefin-server"
 
 
-def oci(release: Path, tmp_path: Path, latest: str | None, broken: bool = False, lag: int = 0) -> tuple[subprocess.CompletedProcess[str], dict, str]:
+def oci(release: Path, tmp_path: Path, latest: str | None, broken: bool = False, lag: int = 0, corrupt: bool = False) -> tuple[subprocess.CompletedProcess[str], dict, str]:
     bin_dir = tmp_path / "oras-bin"
     bin_dir.mkdir()
     (bin_dir / "oras").write_text(FAKE_ORAS)
@@ -690,6 +692,8 @@ def oci(release: Path, tmp_path: Path, latest: str | None, broken: bool = False,
     env.pop("GITHUB_OUTPUT", None)
     if broken:
         env["ORAS_BROKEN"] = "1"
+    if corrupt:
+        env["ORAS_CORRUPT"] = "1"
     result = subprocess.run(["bash", str(SCRIPT), "oci", str(release), VERSION, OCI_REF, "--plain-http"], env=env, capture_output=True, text=True)
     calls = files["calls"].read_text() if files["calls"].exists() else ""
     return result, json.loads(files["state"].read_text()), calls
@@ -736,6 +740,13 @@ def test_oci_fails_when_a_pushed_tag_never_becomes_visible(release: Path, tmp_pa
     assert len([c for c in calls.splitlines() if c.startswith("resolve")]) == 3
 
 
+def test_oci_fails_when_the_registry_holds_an_altered_file(release: Path, tmp_path: Path) -> None:
+    result, _, _ = oci(release, tmp_path, None, corrupt=True)
+    assert result.returncode != 0
+    assert f"does not match {release}" in result.stderr
+    assert "digest=" not in result.stdout
+
+
 def test_oci_carries_the_size_report(release: Path, tmp_path: Path) -> None:
     add_size_report(release)
     result, state, _ = oci(release, tmp_path, None)
@@ -759,6 +770,21 @@ def test_tag_channel_moves_only_forward(tmp_path: Path, current: str | None, mov
     assert result.returncode == 0, result.stderr
     assert json.loads(state.read_text())["tags"]["testing"] == ("sha256:new" if moved else "sha256:old")
     assert f"moved={str(moved).lower()}" in result.stdout.splitlines()
+
+
+def test_tag_channel_refuses_an_artifact_that_declares_another_version(tmp_path: Path) -> None:
+    (tmp_path / "oras").write_text(FAKE_ORAS)
+    (tmp_path / "oras").chmod(0o755)
+    versions = {"sha256:new": "26.09.8", "sha256:old": "26.09.6"}
+    manifests = {d: {"annotations": {"org.opencontainers.image.version": v}} for d, v in versions.items()}
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"tags": {VERSION: "sha256:new", "testing": "sha256:old"}, "manifests": manifests}))
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "ORAS_STATE": str(state), "ORAS_CALLS": str(tmp_path / "calls")}
+    env.pop("GITHUB_OUTPUT", None)
+    result = subprocess.run(["bash", str(SCRIPT), "tag-channel", VERSION, OCI_REF, "testing", "--plain-http"], env=env, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert f"declares version '26.09.8', expected '{VERSION}'" in result.stderr
+    assert json.loads(state.read_text())["tags"]["testing"] == "sha256:old"
 
 
 WORKFLOW_REF = "projectbluefin/server/.github/workflows/build.yml@refs/heads/main"
@@ -1088,6 +1114,52 @@ def test_promote_candidate_finds_blockers_past_100_open_issues(tmp_path: Path) -
         assert "--author github-actions[bot]" in log
 
 
+@pytest.mark.parametrize("failing", ["--label promotion-hold", "--author github-actions[bot]"])
+def test_promote_candidate_stops_when_the_holds_cannot_be_listed(tmp_path: Path, failing: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "release list") echo "v26.12.90" ;;\n'
+        '  "issue list")\n'
+        '    if [[ "$*" == *"$FAILING"* ]]; then exit 1; fi\n'
+        "    echo '[]' ;;\n"
+        'esac\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    # An eligible candidate: only the failed lookup stands in its way.
+    annotations = {
+        "org.opencontainers.image.version": "26.12.100",
+        "org.opencontainers.image.created": "2026-12-20T21:00:00Z",
+        "org.opencontainers.image.revision": "2" * 40,
+    }
+    (bin_dir / "oras").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1 $2" in\n'
+        '  "repo tags") echo 26.12.100 ;;\n'
+        f"  \"manifest fetch\") echo '{json.dumps({'annotations': annotations})}' ;;\n"
+        'esac\n'
+    )
+    (bin_dir / "oras").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FAILING": failing,
+        "GH_REPO": "projectbluefin/server",
+        "NOW_EPOCH": "1798059600",
+        "GITHUB_OUTPUT": str(out),
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "promote-candidate", "--soak-hours", "48"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode != 0
+    assert "cannot list open issues of projectbluefin/server" in res.stderr
+    assert not out.exists()
+
+
 @pytest.mark.parametrize("args", [
     ["--force"],
     ["--force", "--reason", "   "],
@@ -1295,13 +1367,16 @@ def test_aarch64_verify_rejects_x86_only_sysext_and_bad_arch(release: Path, sign
     assert "unknown arch: riscv64" in bad_arch.stderr
 
 
-def test_promote_stable_creates_missing_release_from_oci_happy_path(
-    tmp_path: Path, release: Path, signers, fake_gh: Path,
-) -> None:
+MISSING_DIGEST = "sha256:" + "a" * 64
+
+
+def promote_missing_release(tmp_path: Path, release: Path, keyring: Path) -> tuple[subprocess.CompletedProcess[str], str, str]:
+    """promote-stable for a VERSION without a GitHub Release, whose OCI artifact
+    holds `release`; returns the result, GITHUB_OUTPUT and the oras calls."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     out = tmp_path / "output"
-    digest = "sha256:" + "a" * 64
+    digest = MISSING_DIGEST
     sha = "b" * 40
     oras_calls = tmp_path / "oras.calls"
     (bin_dir / "oras").write_text(
@@ -1341,15 +1416,33 @@ def test_promote_stable_creates_missing_release_from_oci_happy_path(
             VERSION,
             "ghcr.io/projectbluefin/bluefin-server",
             "--keyring",
-            str(signers[0].keyring),
+            str(keyring),
         ],
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
+    return res, out.read_text() if out.exists() else "", oras_calls.read_text()
+
+
+def test_promote_stable_refuses_a_release_signed_by_another_key(
+    tmp_path: Path, release: Path, signers, fake_gh: Path,
+) -> None:
+    res, output_text, tags_log = promote_missing_release(tmp_path, release, signers[1].keyring)
+    assert res.returncode != 0
+    assert "SHA256SUMS.gpg does not verify against" in res.stderr
+    assert output_text == ""
+    assert release_calls(fake_gh, "create") == []
+    assert not any(line.startswith("tag ") for line in tags_log.splitlines())
+
+
+def test_promote_stable_creates_missing_release_from_oci_happy_path(
+    tmp_path: Path, release: Path, signers, fake_gh: Path,
+) -> None:
+    digest = MISSING_DIGEST
+    res, output_text, tags_log = promote_missing_release(tmp_path, release, signers[0].keyring)
     assert res.returncode == 0, res.stderr
-    output_text = out.read_text()
     assert f"digest={digest}\n" in output_text
     assert "latest=--latest\n" in output_text
     assert "subjects=" not in output_text
@@ -1358,7 +1451,6 @@ def test_promote_stable_creates_missing_release_from_oci_happy_path(
     notes_val = create_call[create_call.index("--notes") + 1]
     assert "> **Promoted to `stable`:** 2026-12-29 14:03 UTC · **Built:** 2026-12-26 23:14 UTC (`bbbbbbb`, soaked 62h in `testing`)" in notes_val
     assert any("--draft=false" in c and "--latest" in c for c in release_calls(fake_gh, "edit"))
-    tags_log = oras_calls.read_text()
     assert f"tag ghcr.io/projectbluefin/bluefin-server@{digest} stable" in tags_log
     assert f"tag ghcr.io/projectbluefin/bluefin-server@{digest} latest" in tags_log
 

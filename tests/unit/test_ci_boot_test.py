@@ -88,7 +88,7 @@ def test_each_scenario_runs_once_and_its_fixtures_exist(release: bool) -> None:
                 for path in re.findall(r"\btests/fixtures/\S+", word):
                     assert (ROOT / path).is_file(), f"{name}: {path}"
     assert len(names) == len(set(names))
-    assert len(names) == (23 if release else 27)
+    assert len(names) == (24 if release else 28)
 
 
 @pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
@@ -116,6 +116,17 @@ def test_console_noise_and_real_failure_use_the_matching_installer(release: bool
                       "dist/dogfood-installer-console-too-small", "dist/dogfood-installer-console-one-disk"]
 
 
+@pytest.mark.parametrize("release", [False, True], ids=["pull-request", "release"])
+def test_the_diskless_console_install_is_also_declined(release: bool) -> None:
+    diskless = [words[:words.index("bash")] for _, words in scenarios("installer", release)
+                if "DOGFOOD_INSTALL=diskless-console" in words]
+    envs = [dict(word.split("=", 1) for word in words if "=" in word) for words in diskless]
+    assert [(env.get("DOGFOOD_CONSOLE_FAILURE"), env["DOGFOOD_STATE"]) for env in envs] == [
+        (None, "dist/dogfood-installer-diskless-console"),
+        ("declined", "dist/dogfood-installer-diskless-console-declined"),
+    ]
+
+
 def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> None:
     upload = next(s for s in JOB["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["if"] == "${{ always() && (matrix.scenario == 'installer' || failure()) }}"
@@ -141,11 +152,14 @@ def test_console_evidence_is_retained_on_success_and_failure(tmp_path: Path) -> 
     evidence.update(f"dist/dogfood-installer-diskless-console/{name}" for name in (
         "2-install.screen.log", "2-install.ttyS2.log", "3-first-boot.ttyS1.log",
     ))
+    evidence.update(f"dist/dogfood-installer-diskless-console-declined/2-install.{suffix}" for suffix in (
+        "screen.log", "ttyS2.log", "screen-diskless-declined.png",
+    ))
     private = {f"{state}/{name}" for state in failed for name in (
         "target.raw", "decoy.raw", "OVMF_VARS.fd", "password", "screen.sh",
     )}
-    # The diskless console run's root password hash and the credentials it boots with.
-    private |= {f"dist/dogfood-installer-diskless-console/{name}" for name in (
+    # The diskless console runs' root password hash and the credentials they boot with.
+    private |= {f"dist/dogfood-installer-diskless-console{run}/{name}" for run in ("", "-declined") for name in (
         "diskless-root.hash", "passwd.hashed-password.root", "import.pull", "target.raw", "decoy.raw",
     )}
     for path in evidence | private:

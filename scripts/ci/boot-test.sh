@@ -109,7 +109,8 @@ bucket_install() {
 # real prewrite failure (#454), a "no" and Enter alone at the summary, a "q" at
 # the disk question, a machine without a disk and a disk that is too small, onto
 # the only disk of a machine, picked with Enter alone, and the documented
-# install from a diskless node, typed at its console (#450).
+# install from a diskless node, typed at its console (#450), also with a "no" at
+# the summary.
 bucket_installer() {
     scenario "Install from the USB installer at the console under noise and log in" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_STATE=dist/dogfood-installer-console \
@@ -144,6 +145,10 @@ bucket_installer() {
         -- scripts/dogfood-installer.sh dist/diskless
     scenario "Install from a diskless boot at the console" \
         DOGFOOD_INSTALL=diskless-console DOGFOOD_STATE=dist/dogfood-installer-diskless-console \
+        -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Leave both disks alone when the install from a diskless boot is declined" \
+        DOGFOOD_INSTALL=diskless-console DOGFOOD_CONSOLE_FAILURE=declined \
+        DOGFOOD_STATE=dist/dogfood-installer-diskless-console-declined \
         -- scripts/dogfood-installer.sh dist/diskless
 }
 

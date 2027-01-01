@@ -21,6 +21,8 @@ def test_justfile_setup_kubestellar_calls_launcher() -> None:
     assert "setup-kubestellar" in justfile
     assert "exec ./files/bin/bluefin-kubestellar" in justfile
     assert "brew tap kubestellar/tap" not in justfile
+    # An explicit default would reset a running agent's custom origin.
+    assert 'setup-kubestellar ORIGIN="":' in justfile
 
 
 def test_bluefin_kubestellar_supports_ssh_tunnel() -> None:

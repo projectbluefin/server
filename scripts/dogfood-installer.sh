@@ -87,6 +87,9 @@
 #      usr slot A (+ verity), and the other disk stay blank; screendumps
 #      <name>.screen-{diskless-install,diskless-summary}.png (#876)
 #   3. boot the target on its own, as step 3 above
+#   DOGFOOD_CONSOLE_FAILURE=declined answers "no" after the summary instead:
+#   sysinstall must refuse, the shell must come back and both disks must stay
+#   blank; screendump <name>.screen-diskless-declined.png. Step 3 is left out.
 #   <next> is an image set with a higher version signed by the same key (dev
 #   keys locally, as in CI), or "release": the transfers stay on the image's
 #   own source (GitHub Releases) and the newest release must be found, staged
@@ -139,7 +142,8 @@
 #                              cancelled ("q" at the disk question),
 #                              no-disk (no disk but the stick attached) or
 #                              too-small (an 8G target; blank DOGFOOD_TARGET);
-#                              console only, all before any disk write
+#                              console only (declined also with
+#                              diskless-console), all before any disk write
 #   DOGFOOD_CONSOLE_DISKS=2|1  disks the installer can offer (default 2); with 1,
 #                              Enter alone picks it; console only, not with
 #                              DOGFOOD_CONSOLE_FAILURE
@@ -202,8 +206,10 @@ case "${console_hold}" in
     [2-8]) ;;
     *) echo "ERROR: DOGFOOD_CONSOLE_HOLD must be 2-8 seconds" >&2; exit 1 ;;
 esac
-[ "${install_mode}" = console ] || { [ "${console_noise}" = 0 ] && [ "${console_failure}" = none ]; } \
-    || { echo "ERROR: console noise/failure requires DOGFOOD_INSTALL=console" >&2; exit 1; }
+case "${install_mode}/${console_noise}/${console_failure}" in
+    console/*|*/0/none|diskless-console/0/declined) ;;
+    *) echo "ERROR: console noise/failure requires DOGFOOD_INSTALL=console (diskless-console takes DOGFOOD_CONSOLE_FAILURE=declined only)" >&2; exit 1 ;;
+esac
 target_size=16G
 if [ "${console_failure}" = too-small ]; then
     [ "${target_kind}" = blank ] \
@@ -230,8 +236,8 @@ esac
 steps=4
 [ -z "${next}" ] || steps=6
 [ "${target_kind}" != prior-install ] || steps=6
-[ "${console_failure}" = none ] || steps=2
 [ "${install_mode}" != diskless-console ] || steps=3
+[ "${console_failure}" = none ] || steps=2
 state="$(realpath -m "${DOGFOOD_STATE:-dist/dogfood-installer}")"
 # Never recreate proof state inside, or above, the exported source image set.
 [[ "${dir}/" != "${state}/"* ]] \
@@ -1210,13 +1216,31 @@ diskless_install_command() {
          s && /^```bash$/ {b = 1}' "${here}/../docs/skills/ddi-installer.md"
 }
 
+# wait_declined <name> [<seconds>]: wait until the monitor shows sysinstall's
+# refusal after a "no" at its summary. Its success message instead means that
+# it installed anyway: fail at once and say so.
+wait_declined() {
+    local shown deadline=$(( $(date +%s) + ${2:-300} ))
+    while kill -0 "${qemu_pid}" 2>/dev/null && [ "$(date +%s)" -lt "${deadline}" ]; do
+        shown="$(last_screen "$1" | tr -d '[:space:]')"
+        [[ "${shown}" != *"Installationsucceeded."* ]] \
+            || fail "$1: systemd-sysinstall installed after a 'no' at its summary"
+        [[ "${shown}" != *"Installationnotconfirmed,cancelling."* ]] || return 0
+        sleep 1
+    done
+    kill "${qemu_pid}" 2>/dev/null || true
+    tail -n 30 "${state}/$1.screen.log" >&2 || true
+    fail "$1: the monitor never showed 'Installation not confirmed, cancelling.'"
+}
+
 # diskless_console_install <name>: boot the netboot ESP diskless with the
 # target and a second disk, log in as root at tty1 with this run's password,
 # type the documented commands, answer systemd-sysinstall's questions (the
 # target by its number, erase, register in the firmware, yes), power off,
-# and check both disks from the host.
+# and check both disks from the host. With DOGFOOD_CONSOLE_FAILURE=declined
+# the last answer is "no" and both disks must still be blank.
 diskless_console_install() {
-    local name="$1" decoy="${state}/decoy.raw" commands list n pw summary want parts c
+    local name="$1" decoy="${state}/decoy.raw" commands list n pw summary want parts c image
     commands="$(diskless_install_command)"
     [[ "${commands}" == *systemd-sysinstall* ]] \
         || fail "${name}: no systemd-sysinstall command under 'From a diskless node' in docs/skills/ddi-installer.md"
@@ -1273,6 +1297,22 @@ diskless_console_install() {
         [[ "${summary}" == *"${want}"* ]] || fail "${name}: systemd-sysinstall's summary lacks '${want}'"
     done
     last_screen "${name}" | sed '/^$/d' | sed 's/^/    screen| /'
+    if [ "${console_failure}" = declined ]; then
+        type_keys "${name}" $'\x15no\n'
+        wait_declined "${name}"
+        wait_prompt "${name}" '[#$]$' 120
+        screen_capture "${name}" diskless-declined
+        last_screen "${name}" | sed '/^$/d' | tail -n 8 | sed 's/^/    screen| /'
+        type_keys "${name}" $'poweroff\n'
+        boot_wait "${name}" ''
+        # Both were created without data: any byte that is not zero, such as a
+        # partition table or a filesystem signature, was written by the guest.
+        for image in "${target}" "${decoy}"; do
+            cmp -n "$(stat -c %s "${image}")" "${image}" /dev/zero \
+                || fail "${name}: the declined install wrote to ${image##*/}"
+        done
+        return 0
+    fi
     type_keys "${name}" $'\x15yes\n'
     wait_question "${name}" 'Installation succeeded.' "${timeout_s}"
     wait_prompt "${name}" '[#$]$' 120
@@ -1323,6 +1363,10 @@ elif [ "${install_mode}" = console ]; then
 elif [ "${install_mode}" = diskless-console ]; then
     echo "==> 2/${steps} diskless boot of the netboot ESP; systemd-sysinstall typed at tty1 onto a ${target_kind} disk"
     diskless_console_install 2-install
+    if [ "${console_failure}" = declined ]; then
+        echo "PASS: a 'no' at systemd-sysinstall's summary on a diskless boot cancelled the install; the shell came back and both disks stayed blank (artifacts: ${state})"
+        exit 0
+    fi
 else
     echo "==> 2/${steps} offline install onto a ${target_kind} disk: ExecStart=${exec_start} ${install_args} ${target_dev}"
     run_install 2-install
