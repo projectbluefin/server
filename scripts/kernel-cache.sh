@@ -142,16 +142,31 @@ seed() {
             freedesktop-sdk.bst:components/mtools.bst
             bluefin-server/nfs-utils.bst
             bluefin-server/rpcbind.bst
+            bluefin-server/iana-etc.bst
             bluefin-server/os-host.bst
+            ignition/gptfdisk.bst
+            ignition/ignition.bst
+            homelab/bluefin-cluster.bst
             homebrew/seed.bst
             runtimes/podman-runtime.bst
             runtimes/docker-bin.bst
+            runtimes/nspawn-org-bin.bst
+            runtimes/tailscale-bin.bst
+            runtimes/netbird-bin.bst
             kubeadm/kubeadm-bin.bst
+            k0s/k0s-bin.bst
+            nvidia/nvidia-container-toolkit.bst
             oci/k0s-sysext.bst
             oci/nvidia-container-toolkit-sysext.bst
         )
         if [[ " ${BST_FLAGS:-} " != *" -o arch aarch64 "* ]] && [[ " ${BST_FLAGS:-} " != *" --option arch aarch64 "* ]]; then
-            elements+=(bluefin-server/initrd/initrd-microcode.bst)
+            elements+=(
+                bluefin-server/initrd/initrd-microcode.bst
+                amd/libdrm-amdgpu.bst
+                amd/amd-smi.bst
+                amd/amd-ctk.bst
+                amd/amdgpu-top.bst
+            )
         fi
     else
         local -a lts_elements=(

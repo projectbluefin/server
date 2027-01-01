@@ -1,5 +1,6 @@
 """Shared fixtures for the unit tests."""
 
+import fcntl
 import importlib.util
 import os
 import shutil
@@ -80,12 +81,21 @@ def host_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A directory with bluefin-host, built from files/homelab/cluster as
     os-host.bst builds it, and the /usr/libexec/bluefin-* names linked to it."""
     go = _required_tool("go")
-    out = tmp_path_factory.mktemp("bluefin-host")
-    env = dict(os.environ, CGO_ENABLED="0", GOFLAGS="-mod=vendor -trimpath -buildvcs=false", GOPROXY="off", GOTOOLCHAIN="local")
-    subprocess.run([go, "build", "-o", str(out / "bluefin-host"), "./cmd/bluefin-host"], cwd=HOST_MODULE, env=env, check=True)
-    for name in HOST_HELPERS:
-        (out / f"bluefin-{name}").symlink_to("bluefin-host")
-    return out
+    shared = tmp_path_factory.getbasetemp().parent / "bluefin-host-shared"
+    shared.mkdir(parents=True, exist_ok=True)
+    binary = shared / "bluefin-host"
+    with (shared / ".lock").open("w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not binary.exists():
+            tmp = shared / f"bluefin-host.{os.getpid()}.tmp"
+            env = dict(os.environ, CGO_ENABLED="0", GOFLAGS="-mod=vendor -trimpath -buildvcs=false", GOPROXY="off", GOTOOLCHAIN="local")
+            subprocess.run([go, "build", "-o", str(tmp), "./cmd/bluefin-host"], cwd=HOST_MODULE, env=env, check=True)
+            os.replace(tmp, binary)
+        for name in HOST_HELPERS:
+            link = shared / f"bluefin-{name}"
+            if not link.exists():
+                link.symlink_to("bluefin-host")
+    return shared
 
 
 def _load_module():

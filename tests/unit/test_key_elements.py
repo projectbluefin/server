@@ -44,7 +44,7 @@ BOOT_SIGNERS = {
     "bluefin-server/shim.bst",
     "oci/bluefin-server-boot.bst",
 }
-IMAGE_SIGNERS = {"oci/bluefin-server-image.bst"}
+IMAGE_SIGNERS = {"oci/bluefin-server-image.bst", "oci/bluefin-server-update-test.bst"}
 
 
 def load(rel: str) -> dict:

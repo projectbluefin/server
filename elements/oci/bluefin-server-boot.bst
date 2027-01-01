@@ -73,6 +73,8 @@ build-depends:
 
 variables:
   image-name: bluefin-server_%{image-version}
+  initrd-zstd-level: "19"
+  build-mainline: "true"
   # terminfo entries the initrd keeps for its emergency shell (console, serial
   # getty, and common SSH-era terminals); the other ~3000 are dropped.
   initrd-terminfo: >-
@@ -153,6 +155,10 @@ variables:
 - ignition_allow_unsigned:
     variables:
       netboot-ignition-cmdline: systemd.set_credential=bluefin.ignition.allow-unsigned:1
+- update_test_only:
+    variables:
+      initrd-zstd-level: "3"
+      build-mainline: "false"
 
 config:
   commands:
@@ -247,11 +253,13 @@ config:
       find /initrd -mindepth 1 -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
       # Staging and the clamp reset mtimes; PID 1 must not reset a valid RTC to 2011.
       touch -d "@$(cat /initrd/usr/lib/clock-epoch)" /initrd/usr/lib/clock-epoch
-      (cd /initrd && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | cpio -o -H newc --reproducible --quiet | zstd -19 -T0 -q > "/tmp/initrd-${tag}.cpio.zst")
+      (cd /initrd && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | cpio -o -H newc --reproducible --quiet | zstd -%{initrd-zstd-level} -T0 -q > "/tmp/initrd-${tag}.cpio.zst")
       ls -lh "/tmp/initrd-${tag}.cpio.zst"
     }
     build_initrd /kmods lts
-    build_initrd /kmods-mainline mainline
+    if [ "%{build-mainline}" = true ]; then
+      build_initrd /kmods-mainline mainline
+    fi
 
   - |
     set -eu
@@ -290,10 +298,12 @@ config:
       --os-release=@/tmp/lts.osrel
     uki bluefin-server-%{image-version} lts /kmods "%{disk-cmdline}" \
       --os-release=@/tmp/lts.osrel
-    uki bluefin-server-netboot-mainline_%{image-version} mainline /kmods-mainline "%{netboot-cmdline}" \
-      --os-release=@/tmp/mainline.osrel
-    uki bluefin-server_mainline-%{image-version} mainline /kmods-mainline "%{disk-cmdline}" \
-      --os-release=@/tmp/mainline.osrel
+    if [ "%{build-mainline}" = true ]; then
+      uki bluefin-server-netboot-mainline_%{image-version} mainline /kmods-mainline "%{netboot-cmdline}" \
+        --os-release=@/tmp/mainline.osrel
+      uki bluefin-server_mainline-%{image-version} mainline /kmods-mainline "%{disk-cmdline}" \
+        --os-release=@/tmp/mainline.osrel
+    fi
     # Profile zero remains the minimal installer. Home Server is an explicit
     # opt-in profile; its own os-release gives it a distinct menu title.
     printf 'ID=minimal\n' > /tmp/minimal.profile

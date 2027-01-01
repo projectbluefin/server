@@ -26,6 +26,7 @@
 #   sysext-architecture  ARCHITECTURE= (%{systemd-arch}), or "" for a payload
 #                        that runs on any architecture
 variables:
+  sysext-zstd-level: "19"
   sysext-pack: |
     set -euo pipefail
     rel="sysext%{indep-libdir}/extension-release.d/extension-release.%{sysext-release}"
@@ -42,5 +43,10 @@ variables:
     h="$(printf '%s' '%{sysext-image}' | sha256sum)"
     mkdir -p "%{install-root}"
     mkfs.erofs -d0 -U "${h:0:8}-${h:8:4}-${h:12:4}-${h:16:4}-${h:20:12}" "${out}" sysext
-    zstd -T0 -19 -q "${out}" -o "%{install-root}/%{sysext-image}.raw.zst"
+    zstd -T0 -%{sysext-zstd-level} -q "${out}" -o "%{install-root}/%{sysext-image}.raw.zst"
     (cd "%{install-root}" && sha256sum --binary "%{sysext-image}.raw.zst" > SHA256SUMS)
+
+(?):
+- update_test_only:
+    variables:
+      sysext-zstd-level: "3"

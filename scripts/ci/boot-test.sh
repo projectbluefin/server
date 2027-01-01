@@ -105,22 +105,12 @@ bucket_install() {
     fi
 }
 
-# The offline USB installer onto a blank disk: outside releases also the
-# out-of-the-box update contract of a stick install (#310); the supervised
-# console path under concurrent noise, including a real prewrite failure
-# (#454), a "no" and Enter alone at the summary, a "q" at the disk question,
-# a machine without a disk and a disk that is too small, and onto the only disk
-# of a machine, picked with Enter alone; the refusal without Secure Boot
-# (#309); and the documented install from a diskless node, typed at its
-# console (#450).
+# The offline USB installer console paths under concurrent noise, including a
+# real prewrite failure (#454), a "no" and Enter alone at the summary, a "q" at
+# the disk question, a machine without a disk and a disk that is too small, onto
+# the only disk of a machine, picked with Enter alone, and the documented
+# install from a diskless node, typed at its console (#450).
 bucket_installer() {
-    if [ "${release}" = true ]; then
-        scenario "Install from the offline USB installer and boot it" \
-            -- scripts/dogfood-installer.sh dist/diskless
-    else
-        scenario "Install from the offline USB installer, then update it" \
-            -- scripts/dogfood-installer.sh dist/diskless dist/diskless-next
-    fi
     scenario "Install from the USB installer at the console under noise and log in" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_STATE=dist/dogfood-installer-console \
         -- scripts/dogfood-installer.sh dist/diskless
@@ -152,9 +142,6 @@ bucket_installer() {
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_DISKS=1 \
         DOGFOOD_STATE=dist/dogfood-installer-console-one-disk \
         -- scripts/dogfood-installer.sh dist/diskless
-    scenario "Refuse to install from the USB installer without Secure Boot" \
-        DOGFOOD_SECURE_BOOT=off DOGFOOD_STATE=dist/dogfood-installer-secure-boot-off \
-        -- scripts/dogfood-installer.sh dist/diskless
     scenario "Install from a diskless boot at the console" \
         DOGFOOD_INSTALL=diskless-console DOGFOOD_STATE=dist/dogfood-installer-diskless-console \
         -- scripts/dogfood-installer.sh dist/diskless
@@ -162,7 +149,9 @@ bucket_installer() {
 
 # The offline USB installer onto disks that are not empty (#359): over a
 # Bluefin install, over another OS's GPT disk (ESP, ext4, swap), and with
-# the Home Server profile.
+# the Home Server profile; plus the non-console blank-disk update contract
+# (#310) and refusal without Secure Boot (#309), balanced here from
+# `installer`.
 bucket_installer-disks() {
     scenario "Install from the offline USB installer, boot it, reinstall over it" \
         DOGFOOD_TARGET=prior-install DOGFOOD_STATE=dist/dogfood-installer-prior-install \
@@ -172,6 +161,16 @@ bucket_installer-disks() {
         -- scripts/dogfood-installer.sh dist/diskless
     scenario "Install from the offline USB installer with the Home Server profile" \
         DOGFOOD_PROFILE=home-server DOGFOOD_STATE=dist/dogfood-installer-home-server \
+        -- scripts/dogfood-installer.sh dist/diskless
+    if [ "${release}" = true ]; then
+        scenario "Install from the offline USB installer and boot it" \
+            -- scripts/dogfood-installer.sh dist/diskless
+    else
+        scenario "Install from the offline USB installer, then update it" \
+            -- scripts/dogfood-installer.sh dist/diskless dist/diskless-next
+    fi
+    scenario "Refuse to install from the USB installer without Secure Boot" \
+        DOGFOOD_SECURE_BOOT=off DOGFOOD_STATE=dist/dogfood-installer-secure-boot-off \
         -- scripts/dogfood-installer.sh dist/diskless
 }
 

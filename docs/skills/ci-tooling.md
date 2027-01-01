@@ -65,7 +65,7 @@ arguments. `tests/unit/test_countme.py` enforces all three harnesses.
 
 - `build` uploads `dist/diskless/` in parts (`image-set-netboot`, `-installer`, `-sysupdate`, `-sysexts`, catch-all `image-set-core`); `tests/unit/test_ci_image_artifacts.py` keeps the split exhaustive.
 - `image-check` fails if `usr_raw` or `usr_verity_raw` exceeds 90% of the 2 GiB slot minimum, and warns on >5% / >5 MiB growth.
-- Non-release builds also emit `1.<run>.1` and `1.<run>.2` for A/B update and rollback tests (`DOGFOOD_SYSEXT=zfs,nvidia`).
+- Non-release builds also emit `1.<run>.1` and `1.<run>.2` via `oci/bluefin-server-update-test.bst` (`-o update_test_only True`: fast `zstd -3`, LTS-only UKIs, minimal ZFS + NVIDIA sysexts) for A/B update and rollback tests (`DOGFOOD_SYSEXT=zfs,nvidia`).
 - Releases push versioned `testing` builds to GHCR (`<ver>`, `:testing`) and update the single rolling `testing` GitHub pre-release (per-build changelog) via `scripts/publish-release.sh`; `promote-stable.yml` creates the versioned GitHub Release `v<ver>` (cumulative changelog) and promotes to `:stable` / `:latest` on Tuesdays and dispatches `server-release`. `release-dry-run` rehearses the same commands on PRs that build.
 - Versions: `YY.MM.<run>` on `main` releases, `0.<run>` on non-releases (`just set-version`).
 
@@ -74,7 +74,7 @@ arguments. `tests/unit/test_countme.py` enforces all three harnesses.
 Canonical figures:
 - **Full `build` on `main`**: median ~50 min, p90 ~2 h (slow runs compile the kernel).
 - **Cold FSDK kernel**: ~1 h 43 min build + ~6 min fetch (junction override `linux-module-cert.bst` and `patches/freedesktop-sdk/0006-*` change its cache key).
-- **Boot test buckets** (merge queue): `diskless` (~9 min), `install` (~10 min), `installer` (~9 min), `installer-disks` (~5 min), `sysexts` (~1 min), plus ~0.5–2 min setup each. Release builds run fewer scenarios: `diskless` ~3 min, `install` ~1 min.
+- **Boot test buckets** (merge queue): `installer` holds the 8 USB-console scenarios plus `diskless-console`; `installer-disks` holds the 3 non-empty disk scenarios plus the non-console blank-disk update contract and Secure Boot refusal (balanced from `installer`). Release builds run fewer scenarios: `diskless` ~3 min, `install` ~1 min.
 - **Version-only change**: ~2 min local warm cache; <10 min CI.
 - **NVIDIA driver sysext**: ~400 MB `.run`, ~1 min build, adds ~183 MB per image set.
 

@@ -100,6 +100,9 @@ test-unit:
     set -euo pipefail
     python3 -m pytest -n auto --cov --cov-report=term-missing:skip-covered
     if command -v bats >/dev/null 2>&1; then
+        if command -v parallel >/dev/null 2>&1; then
+            exec bats --jobs "$(nproc)" tests/unit
+        fi
         exec bats tests/unit
     fi
     echo "==> bats is not installed; running it from ${bats_image}" >&2
@@ -162,6 +165,14 @@ export-image OUT="dist/diskless": build-image
     rm -rf {{OUT}}
     just bst artifact checkout oci/bluefin-server-image.bst --directory /src/{{OUT}}
     @echo "==> wrote image artifacts:" && ls -lh {{OUT}}/
+
+# Export the minimal update-test image set (CI 1.<run>.1 / 1.<run>.2 only).
+[group('diskless')]
+export-update-test OUT: gen-dev-keys
+    just bst build oci/bluefin-server-update-test.bst
+    rm -rf {{OUT}}
+    just bst artifact checkout oci/bluefin-server-update-test.bst --directory /src/{{OUT}}
+    @echo "==> wrote update-test artifacts:" && ls -lh {{OUT}}/
 
 # Check an exported image set for broken library and program references
 # (.github/scripts/check-image.py); BASELINE is an older *.usr.raw to diff.

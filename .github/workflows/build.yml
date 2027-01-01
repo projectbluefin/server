@@ -326,6 +326,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-set-netboot
+          compression-level: 1
           path: |
             dist/diskless/bluefin-server_*.raw
             dist/diskless/bluefin-server-netboot_*
@@ -339,6 +340,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-set-installer
+          compression-level: 1
           path: dist/diskless/bluefin-server-installer_*.raw
           if-no-files-found: error
           retention-days: 1
@@ -348,6 +350,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-set-sysupdate
+          compression-level: 1
           path: |
             dist/diskless/*.usr.raw
             dist/diskless/*.usr-verity.raw
@@ -360,6 +363,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-set-sysexts
+          compression-level: 0
           path: dist/diskless/*.raw.zst
           if-no-files-found: error
           retention-days: 1
@@ -381,9 +385,9 @@ jobs:
         run: |
           set -euo pipefail
           just set-version "1.${GITHUB_RUN_NUMBER}.1"
-          BST_FLAGS="-o ignition_allow_unsigned False" just export-image dist/diskless-next
+          BST_FLAGS="-o ignition_allow_unsigned False -o update_test_only True" just export-update-test dist/diskless-next
           just set-version "1.${GITHUB_RUN_NUMBER}.2"
-          just export-image dist/diskless-broken
+          BST_FLAGS="-o update_test_only True" just export-update-test dist/diskless-broken
 
       # The update tests never boot an installer, so those sets go without
       # it. The next set is split like the image set: the diskless bucket
@@ -394,6 +398,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-next-boot
+          compression-level: 1
           path: |
             dist/diskless-next/
             !dist/diskless-next/bluefin-server-installer_*.raw
@@ -410,6 +415,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-next-update
+          compression-level: 1
           path: |
             dist/diskless-next/*.usr.raw
             dist/diskless-next/*.usr-verity.raw
@@ -424,6 +430,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-broken
+          compression-level: 1
           path: |
             dist/diskless-broken/
             !dist/diskless-broken/bluefin-server-installer_*.raw
@@ -495,12 +502,12 @@ jobs:
             sigs: false
           - scenario: installer
             image: image-set-{core,netboot,installer}
-            next: image-next-*
+            next: ""
             broken: false
             sigs: false
           - scenario: installer-disks
             image: image-set-{core,installer}
-            next: ""
+            next: image-next-*
             broken: false
             sigs: false
           - scenario: sysexts
