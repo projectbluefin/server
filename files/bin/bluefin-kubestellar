@@ -359,8 +359,19 @@ case "$CMD" in
     if [ -f "$PID_FILE" ]; then
       OLD_PID=$(<"$PID_FILE")
       if kill -0 "$OLD_PID" 2>/dev/null; then
+        # A stopping kc-agent keeps answering /health for up to 30s while it
+        # drains, so launch the new one only once the old process is gone.
+        echo "==> Waiting for the old kc-agent (PID: $OLD_PID) to exit..."
         kill "$OLD_PID" 2>/dev/null || true
-        sleep 0.5
+        STOP_TIMEOUT="${BLUEFIN_KUBESTELLAR_STOP_TIMEOUT:-40}"
+        STOP_START=$(date +%s)
+        while kill -0 "$OLD_PID" 2>/dev/null; do
+          if [ $(($(date +%s) - STOP_START)) -ge "$STOP_TIMEOUT" ]; then
+            echo "ERROR: the old kc-agent ($OLD_PID) did not exit within ${STOP_TIMEOUT}s; no new agent was started. Run start again once it has exited." >&2
+            exit 1
+          fi
+          sleep 0.2
+        done
       fi
       rm -f "$PID_FILE"
     fi

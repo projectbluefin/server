@@ -240,6 +240,55 @@ run_isolated() {
   ! kill -0 "$OLD_PID" 2>/dev/null
 }
 
+# Starts an old agent that takes $1 seconds to exit after SIGTERM, as kc-agent
+# does while it drains, and records it as the running agent.
+start_draining_agent() {
+  mkdir -p "$STATE_DIR"
+  cat > "$BATS_TEST_TMPDIR/old-agent" <<'EOF'
+#!/usr/bin/env bash
+trap 'sleep "$1"; exit 0' TERM
+touch "$2"
+while :; do sleep 0.1; done
+EOF
+  bash "$BATS_TEST_TMPDIR/old-agent" "$1" "$BATS_TEST_TMPDIR/old-ready" 3>&- &
+  OLD_PID=$!
+  for _ in {1..50}; do [ ! -e "$BATS_TEST_TMPDIR/old-ready" ] || break; sleep 0.1; done
+  [ -e "$BATS_TEST_TMPDIR/old-ready" ]
+  echo "$OLD_PID" > "$PID_FILE"
+  echo "http://old.test" > "$STATE_DIR/kc-agent.origin"
+}
+
+@test "restart launches the new agent only after a draining old agent is gone" {
+  stub_curl_healthy
+  stub_kc_agent_running
+  start_draining_agent 2
+  # Record whether the old agent was still alive when the new one launched.
+  sed -i "2i kill -0 $OLD_PID 2>/dev/null && echo overlap >> \"\$STUB_LOG\"" "$STUB_BIN/kc-agent"
+
+  run_isolated --origin http://new.test
+  [ "$status" -eq 0 ]
+  NEW_PID="$(cat "$PID_FILE")"
+  for _ in {1..50}; do ! grep -q "^kc-agent " "$STUB_LOG" || break; sleep 0.1; done
+  kill "$NEW_PID"
+  [ "$NEW_PID" != "$OLD_PID" ]
+  grep -q -- "kc-agent -allowed-origins http://new.test" "$STUB_LOG"
+  ! grep -q "^overlap" "$STUB_LOG"
+}
+
+@test "restart fails without launching when the old agent does not exit in time" {
+  stub_curl_healthy
+  stub_kc_agent_running
+  start_draining_agent 5
+
+  BLUEFIN_KUBESTELLAR_STOP_TIMEOUT=1 run_isolated --origin http://new.test
+  kill -9 "$OLD_PID"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "did not exit within 1s" ]]
+  [ "$(cat "$PID_FILE")" = "$OLD_PID" ]
+  [ "$(cat "$STATE_DIR/kc-agent.origin")" = "http://old.test" ]
+  ! grep -q "^kc-agent " "$STUB_LOG"
+}
+
 @test "start keeps a healthy agent when the origin is unchanged or not given" {
   stub_curl_healthy
   stub_kc_agent_running
