@@ -1,10 +1,14 @@
 """tar source that fetches anonymous GHCR blobs with Bearer QQ== auth."""
 
 import importlib.util
-import netrc
+import os
+import shutil
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import buildstream
+from buildstream import SourceError, utils
 
 _TAR_PATH = Path(buildstream.__file__).resolve().parent / "plugins" / "sources" / "tar.py"
 _SPEC = importlib.util.spec_from_file_location("_bluefin_bst_tar", _TAR_PATH)
@@ -19,16 +23,34 @@ class GhcrTarSource(TarSource):  # type: ignore[misc]
 
     BST_MIN_VERSION = "2.0"
 
-    def configure(self, node: object) -> None:
-        super().configure(node)
-        self.bearer_auth = True
+    def _ensure_mirror(self, activity_name: str) -> str:
+        with self.tempdir() as td:
+            req = urllib.request.Request(
+                self.url,
+                headers={
+                    "Accept": "*/*",
+                    "User-Agent": "BuildStream/2",
+                    "Authorization": "Bearer QQ==",
+                },
+            )
+            local_file = os.path.join(td, "blob.tar.gz")
+            try:
+                with self.timed_activity(activity_name):
+                    with urllib.request.urlopen(req, timeout=600) as resp, open(local_file, "wb") as dest:
+                        shutil.copyfileobj(resp, dest)
+                        length = resp.headers.get("Content-Length")
+                        if length and dest.tell() < int(length):
+                            raise SourceError(
+                                f"{self}: Partial download from {self.url}: {dest.tell()}/{length}",
+                                temporary=True,
+                            )
+            except (urllib.error.URLError, OSError) as e:
+                raise SourceError(f"{self}: Error mirroring {self.url}: {e}", temporary=True) from e
 
-    def _parse_netrc(self) -> netrc.netrc:
-        # Use a real stdlib netrc instance so BuildStream's fetch worker can pickle it.
-        cfg = netrc.netrc.__new__(netrc.netrc)
-        cfg.hosts = {"ghcr.io": ("", None, "QQ==")}
-        cfg.macros = {}
-        return cfg
+            os.makedirs(self._mirror_dir, exist_ok=True)
+            sha256 = utils.sha256sum(local_file)
+            os.rename(local_file, self._get_mirror_file(sha256))
+            return sha256
 
 
 def setup() -> type[GhcrTarSource]:
