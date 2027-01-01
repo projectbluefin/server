@@ -3,6 +3,7 @@ aliases:
   pypi: https://files.pythonhosted.org/packages/
 
   github: https://github.com/
+  ghcr: https://ghcr.io/
   go_proxy: https://proxy.golang.org/
   k8s_dl: https://dl.k8s.io/
   gitlab: https://gitlab.com/

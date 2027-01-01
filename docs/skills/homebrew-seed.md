@@ -14,8 +14,8 @@ Homebrew is in the base /usr as a seed archive, not a system container or sysext
 `elements/homebrew/seed.bst` builds `/usr/share/homebrew/brew.tar.zst`: Homebrew/brew
 at a pinned tag (a local git repo with origin Homebrew/brew) plus the portable-ruby
 that tag vendors, under one `.linuxbrew` directory. Pins (tag, commit, ruby version,
-per-arch sha256) live only in `include/homebrew.yml`; move them together. Brew 5.0.1
-is used because newer tags need a ruby published only on ghcr.io.
+per-arch sha256) live only in `include/homebrew.yml`; move them together. Portable-ruby
+is fetched from GHCR by sha256 via the local `ghcr_tar` source plugin (`plugins/sources/ghcr_tar.py`).
 
 The build restores the Git file objects omitted by the source plugin and sets
 `origin/main` to the pinned commit. The resulting shallow repository has the
