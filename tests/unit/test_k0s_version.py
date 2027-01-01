@@ -12,9 +12,8 @@ def test_k0s_version_ssot():
     assert k0s_yml.is_file(), "include/k0s.yml missing"
     data = yaml.safe_load(k0s_yml.read_text())
     vars_ = data.get("variables", {})
-    # Patch releases arrive through .github/workflows/track-binaries.yml; the
-    # 1.36 series only moves by hand.
-    assert re.fullmatch(r"1\.36\.\d+", vars_.get("k0s-k8s-version", ""))
+    # Patch releases go to weekly-automerge and minor/major bumps to weekly-review.
+    assert re.fullmatch(r"\d+\.\d+\.\d+", vars_.get("k0s-k8s-version", ""))
     assert re.fullmatch(r"\d+", vars_.get("k0s-patch", ""))
     assert vars_.get("k0s-version") == "%{k0s-k8s-version}-k0s.%{k0s-patch}"
 

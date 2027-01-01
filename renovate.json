@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:best-practices"
   ],
   "platformAutomerge": true,
   "internalChecksFilter": "strict",
@@ -9,7 +9,9 @@
   "schedule": [
     "after 2pm and before 6pm on tuesday"
   ],
-  "updateNotScheduled": false,
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
   "groupName": "weekly-review",
   "groupSlug": "weekly-review",
   "separateMultipleMajor": false,
@@ -30,7 +32,7 @@
       "defaultRegistryUrlTemplate": "https://www.kernel.org/releases.json",
       "format": "json",
       "transformTemplates": [
-        "{\"releases\": releases.{ \"version\": version, \"releaseTimestamp\": released.isodate }}"
+        "{\"releases\": releases[moniker = 'stable' or moniker = 'longterm'].{ \"version\": version, \"releaseTimestamp\": released.isodate }}"
       ]
     },
     "nvidia-driver": {
@@ -83,10 +85,12 @@
       "customType": "regex",
       "description": "kubeadm CRI sandbox pause image.",
       "managerFilePatterns": [
-        "/^include/kubeadm\\.yml$/"
+        "/^include/kubeadm\\.yml$/",
+        "/^files/kubeadm/sysext/config\\.toml$/"
       ],
       "matchStrings": [
-        "pause-image:\\s*\"(?<depName>[^\":\\s]+):(?<currentValue>[^\"\\s]+)\""
+        "pause-image:\\s*\"(?<depName>[^\":\\s]+):(?<currentValue>[^\"\\s]+)\"",
+        "sandbox\\s*=\\s*\"(?<depName>[^\":\\s]+):(?<currentValue>[^\"\\s]+)\""
       ],
       "datasourceTemplate": "docker"
     },
@@ -282,7 +286,17 @@
       "groupSlug": "weekly-automerge"
     },
     {
-      "description": "Separate minor and patch buckets for patch-pinned series so a newer minor never hides patch releases behind the disabled-minor rule below.",
+      "description": "Linux LTS kernel uses a 5-day cooldown from kernel.org released.isodate and joins the weekly Tuesday post-release batch.",
+      "matchPackageNames": [
+        "linux-lts"
+      ],
+      "minimumReleaseAge": "5 days",
+      "automerge": true,
+      "groupName": "weekly-automerge",
+      "groupSlug": "weekly-automerge"
+    },
+    {
+      "description": "Separate minor and patch buckets so a newer minor never hides patch releases from weekly-automerge.",
       "matchPackageNames": [
         "kubernetes/kubernetes",
         "kubernetes-sigs/cri-tools",
@@ -295,7 +309,7 @@
       "separateMinorPatch": true
     },
     {
-      "description": "Patch-only series pinning for Kubernetes, kubeadm runtime stack, k0s, and Linux LTS kernel.",
+      "description": "Route minor/major bumps for Kubernetes, kubeadm runtime stack, k0s, and Linux LTS kernel to weekly-review (patches stay in weekly-automerge).",
       "matchPackageNames": [
         "kubernetes/kubernetes",
         "kubernetes-sigs/cri-tools",
@@ -309,17 +323,9 @@
         "major",
         "minor"
       ],
-      "enabled": false
-    },
-    {
-      "description": "Linux LTS kernel uses a 5-day cooldown from kernel.org released.isodate and joins the weekly Tuesday post-release batch.",
-      "matchPackageNames": [
-        "linux-lts"
-      ],
-      "minimumReleaseAge": "5 days",
-      "automerge": true,
-      "groupName": "weekly-automerge",
-      "groupSlug": "weekly-automerge"
+      "automerge": false,
+      "groupName": "weekly-review",
+      "groupSlug": "weekly-review"
     },
     {
       "description": "NVIDIA driver branches allow minor/patch inside their branch, never major. No releaseTimestamp on download.nvidia.com HTML index, so minimumReleaseAge is omitted.",
@@ -524,6 +530,16 @@
       "groupSlug": "weekly-automerge"
     },
     {
+      "description": "Track indirect Go module updates (e.g. golang.org/x/crypto in files/homelab/cluster/go.mod).",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "indirect"
+      ],
+      "enabled": true
+    },
+    {
       "description": "Go module and pre-commit bumps wait 5 days and join the weekly Tuesday post-release batch.",
       "matchManagers": [
         "gomod",
@@ -550,13 +566,12 @@
       "groupSlug": "weekly-review"
     },
     {
-      "description": "Homelab chart and manifest pins are report only: a newer version is listed on the Dependency Dashboard and no pull request opens until someone ticks it, because the SHA-256 and the rendered YAML must change with it. Stays last so majors are not regrouped into weekly-review, where one unapproved update would sit with the others. No cooldown: OCI charts carry no release date. No digest pin: Chart(...) has nowhere to put one.",
+      "description": "Homelab chart and manifest pins open in their own grouped review PR so they never block weekly-automerge or weekly-review while SHA-256 and rendered YAML are refreshed. Stays last so majors are not regrouped into weekly-review. No cooldown: OCI charts carry no release date. No digest pin: Chart(...) has nowhere to put one.",
       "matchDepTypes": [
         "homelab-component"
       ],
-      "dependencyDashboardApproval": true,
-      "groupName": null,
-      "groupSlug": null,
+      "groupName": "homelab-manifests",
+      "groupSlug": "homelab-manifests",
       "minimumReleaseAge": null,
       "automerge": false,
       "pinDigests": false,

@@ -30,22 +30,12 @@ def versions() -> dict[str, str]:
 
 
 def test_versions_stay_on_the_cluster_nodes_series() -> None:
-    # Patch releases arrive through .github/workflows/track-binaries.yml; a
-    # series change is a deliberate edit here (docs/skills/kubeadm-sysext.md).
     pinned = versions()
-    series = {}
     for name, version in pinned.items():
         if name != "pause-image":
             assert re.fullmatch(r"\d+\.\d+\.\d+", version), name
-            series[name] = version.rsplit(".", 1)[0]
-    assert series == {
-        "kubernetes-version": "1.35",
-        "crictl-version": "1.35",
-        "containerd-version": "2.1",
-        "runc-version": "1.3",
-        "cni-plugins-version": "1.9",
-    }
-    assert pinned["pause-image"] == "registry.k8s.io/pause:3.10.1"
+    assert pinned["kubernetes-version"].rsplit(".", 1)[0] == pinned["crictl-version"].rsplit(".", 1)[0]
+    assert re.fullmatch(r"registry\.k8s\.io/pause:\d+\.\d+(?:\.\d+)?", pinned["pause-image"])
 
 
 def test_every_download_is_pinned_by_sha256() -> None:

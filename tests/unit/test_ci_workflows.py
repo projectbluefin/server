@@ -347,14 +347,15 @@ def test_renovate_tracks_every_homelab_chart_and_manifest_pin(homelab_renderer) 
     assert sorted(found) == sorted(homelab_pins(homelab_renderer)), "a Chart(...) or Manifest(...) pin no Renovate manager matches"
 
 
-def test_renovate_only_reports_homelab_pins() -> None:
+def test_renovate_groups_homelab_pins_for_review() -> None:
     # A version bump alone is not mergeable: the SHA-256 and the rendered YAML
-    # change with it. So nothing opens until it is ticked on the dashboard.
+    # change with it. Isolate them in homelab-manifests so they never block
+    # weekly-automerge or weekly-review.
     rule = RENOVATE["packageRules"][-1]
     assert rule["matchDepTypes"] == ["homelab-component"]
-    assert rule["dependencyDashboardApproval"] is True
-    # Ungrouped, or one pin awaiting approval would sit with unrelated updates.
-    assert rule["groupName"] is None and rule["groupSlug"] is None
+    assert "dependencyDashboardApproval" not in rule
+    assert rule["groupName"] == "homelab-manifests"
+    assert rule["groupSlug"] == "homelab-manifests"
     # OCI releases carry no date, which a cooldown would hold forever.
     assert rule["minimumReleaseAge"] is None
     assert rule["pinDigests"] is False
@@ -403,9 +404,13 @@ def test_every_renovate_custom_manager_matches_live_files() -> None:
 
     pause_mgr = next(m for m in RENOVATE["customManagers"] if "/^include/kubeadm\\.yml$/" in m["managerFilePatterns"])
     pause_found = matches(pause_mgr)
-    assert len(pause_found) == 1
-    assert pause_found[0][1].group("depName") == "registry.k8s.io/pause"
-    assert pause_found[0][1].group("currentValue") == "3.10.1"
+    assert {p for p, _ in pause_found} == {"include/kubeadm.yml", "files/kubeadm/sysext/config.toml"}
+    kubeadm_text = (ROOT / "include" / "kubeadm.yml").read_text(encoding="utf-8")
+    pause_tag = re.search(r'pause-image:\s*"registry\.k8s\.io/pause:([^"]+)"', kubeadm_text)
+    assert pause_tag is not None
+    for _, m in pause_found:
+        assert m.group("depName") == "registry.k8s.io/pause"
+        assert m.group("currentValue") == pause_tag.group(1)
 
     nvidia_text = (ROOT / "include" / "nvidia.yml").read_text(encoding="utf-8")
     ev = re.search(r"nvidia-open-595 extractVersion=(\S+)", nvidia_text)
@@ -419,13 +424,15 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     # Enabled updates are split into two weekly Tuesday post-release PRs:
     # weekly-automerge (safe updates, automerge: true) and weekly-review
     # (owner-gated / major updates, automerge: false).
+    assert "config:best-practices" in RENOVATE["extends"]
+    assert "gomodTidy" in RENOVATE["postUpdateOptions"]
     assert "minimumReleaseAge" not in RENOVATE
     assert "automergeSchedule" not in RENOVATE
     assert "separateMajorMinor" not in RENOVATE
     assert RENOVATE["timezone"] == "UTC"
     schedule = ["after 2pm and before 6pm on tuesday"]
     assert RENOVATE["schedule"] == schedule
-    assert RENOVATE["updateNotScheduled"] is False
+    assert "updateNotScheduled" not in RENOVATE
     assert RENOVATE["groupName"] == "weekly-review"
     assert RENOVATE["groupSlug"] == "weekly-review"
     assert RENOVATE["separateMultipleMajor"] is False
@@ -449,11 +456,32 @@ def test_renovate_cooldown_is_scoped_and_never_global() -> None:
     assert split_rule["matchPackageNames"] == patch_pinned_pkgs
     assert "matchUpdateTypes" not in split_rule
 
+    linux_idx, linux_rule = next(
+        (i, r) for i, r in enumerate(RENOVATE["packageRules"])
+        if r.get("matchPackageNames") == ["linux-lts"] and r.get("automerge") is True
+    )
+    minor_idx, k8s_minor_rule = next(
+        (i, r) for i, r in enumerate(RENOVATE["packageRules"])
+        if r.get("matchPackageNames") == patch_pinned_pkgs and r.get("matchUpdateTypes") == ["major", "minor"]
+    )
+    assert linux_idx < minor_idx
+    assert k8s_minor_rule.get("enabled", True) is True
+    assert k8s_minor_rule["automerge"] is False
+    assert k8s_minor_rule["groupName"] == "weekly-review"
+    assert k8s_minor_rule["groupSlug"] == "weekly-review"
+    assert linux_rule["minimumReleaseAge"] == "5 days"
+
+    gomod_indirect = next(
+        r for r in RENOVATE["packageRules"]
+        if r.get("matchManagers") == ["gomod"] and r.get("matchDepTypes") == ["indirect"]
+    )
+    assert gomod_indirect["enabled"] is True
+
     timestampless = {"git-refs", "git-tags", "custom.nvidia-driver", "custom.kernel-nfs-utils", "custom.sourceforge-files"}
     timestampless_pkgs = {"nvidia-open-595", "nvidia-open-620", "nfs-utils", "rpcbind", "gptfdisk"}
     for rule in RENOVATE["packageRules"]:
         assert "schedule" not in rule, f"per-rule schedule splits the weekly batch: {rule}"
-        assert rule.get("groupName") in {None, "weekly-automerge", "weekly-review"}, f"unexpected groupName: {rule}"
+        assert rule.get("groupName") in {None, "weekly-automerge", "weekly-review", "homelab-manifests"}, f"unexpected groupName: {rule}"
         if rule.get("automerge") is True:
             assert rule["groupName"] == "weekly-automerge", f"automerge rule not in weekly-automerge: {rule}"
             assert rule["groupSlug"] == "weekly-automerge", f"automerge rule missing groupSlug: {rule}"

@@ -29,8 +29,8 @@ Operator usage lives in [`docs/sysexts/kubeadm.md`](../sysexts/kubeadm.md). Base
 ## Version Policy
 
 - Pinned in `include/kubeadm.yml`.
-- Self-hosted Renovate batches Tuesday post-release patch bumps into `weekly-automerge` (`updateNotScheduled: false`; `registry.k8s.io/pause` goes to `weekly-review` with `pinDigests: false`) and runs `.github/scripts/sync-pins.py --changed`.
-- Minor Kubernetes bumps are manual: update `include/kubeadm.yml` versions and SHA-256 sums for both `x86_64` and `aarch64`, update `test_kubeadm_sysext.py` if needed, and verify with `just dogfood-kubeadm`.
+- Self-hosted Renovate batches Tuesday post-release patch bumps into `weekly-automerge` (`registry.k8s.io/pause` goes to `weekly-review` with `pinDigests: false`) and runs `.github/scripts/sync-pins.py --changed`.
+- Minor and major bumps arrive via Renovate `weekly-review` (`automerge: false`) with `.github/scripts/sync-pins.py --changed` updating SHA-256 sums for both `x86_64` and `aarch64`; verify with `just dogfood-kubeadm`.
 
 ## Containerd Drop-In Migration
 

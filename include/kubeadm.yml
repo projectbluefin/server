@@ -2,8 +2,8 @@
 #
 # Each version stays on the release series the target kubeadm cluster's nodes
 # run, so a Bluefin Server worker matches them at the CRI/kubelet level.
-# Renovate proposes patch releases inside those series and runs sync-pins.py;
-# moving to another series is manual (docs/skills/kubeadm-sysext.md).
+# Renovate proposes patch releases in weekly-automerge and minor/major updates
+# in weekly-review, running sync-pins.py (docs/skills/kubeadm-sysext.md).
 # The sha256 of every download sits next to its source in
 # elements/kubeadm/kubeadm-bin.bst; the sysext itself is locked to the image
 # version (kubeadm_<image-version>.raw.zst).
