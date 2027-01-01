@@ -103,7 +103,7 @@ GRAFANA_TAG = "13.4.1-distroless"
 COMPONENTS = [
     Component(
         "10-cilium", "kube-system",
-        Chart("https://helm.cilium.io/", "cilium", "1.20.2",
+        Chart("https://helm.cilium.io/", "cilium", "1.20.6",
               "b2afd87b7f75f875f92a14559f14f59b7babbb479d968e3fd625a20bf30ec20e"),
         release="cilium",
         values={
@@ -125,7 +125,7 @@ COMPONENTS = [
     ),
     Component(
         "20-local-path-provisioner", "local-path-storage",
-        Manifest("https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.37/deploy/local-path-storage.yaml",
+        Manifest("https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml",
                  "9781b39c24f3f651bd6d6e41b561e04e4904bbdb6d4f8c7a6009df3a702dcd65"),
     ),
     Component(
@@ -166,7 +166,7 @@ COMPONENTS = [
     ),
     Component(
         "30-metallb", "metallb-system",
-        Chart("https://metallb.github.io/metallb", "metallb", "0.16.1",
+        Chart("https://metallb.github.io/metallb", "metallb", "0.16.2",
               "fb06bb584fcb7856f15733b2a6a2aff5b61b5c350687e341c163ae24a5938adc"),
         release="metallb",
         # L2 mode only: neither the FRR sidecar nor the frr-k8s BGP backend.
@@ -174,7 +174,7 @@ COMPONENTS = [
     ),
     Component(
         "40-envoy-gateway", "envoy-gateway-system",
-        Chart("oci://docker.io/envoyproxy", "gateway-helm", "v1.9.2",
+        Chart("oci://docker.io/envoyproxy", "gateway-helm", "1.10.1",
               "1079cad009e0885f6e10e5f712257d8e5fdaf911d2ceb3fa1b78632c8f29bbf9"),
         release="eg",
         values={"deployment": {"replicas": 1},
@@ -184,7 +184,7 @@ COMPONENTS = [
     ),
     Component(
         "45-cert-manager", "cert-manager",
-        Chart("https://charts.jetstack.io", "cert-manager", "v1.21.2",
+        Chart("https://charts.jetstack.io", "cert-manager", "v1.22.0",
               "73a56e1728edd6c99f1f31082618c3259d279a76b7ebd3d4bdc5475c2442d34a"),
         release="cert-manager",
         values={"crds": {"enabled": True}, "prometheus": {"enabled": False},
@@ -194,7 +194,7 @@ COMPONENTS = [
     ),
     Component(
         "50-argocd", "argocd",
-        Manifest("https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.13/manifests/install.yaml",
+        Manifest("https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml",
                  "d50407e80d2506aaaaaaf818e2750df5e579a090077c79f6927d5e5d8566e0cd"),
     ),
     Component(
@@ -206,7 +206,7 @@ COMPONENTS = [
     ),
     Component(
         "61-reloader", "reloader",
-        Chart("https://stakater.github.io/stakater-charts", "reloader", "2.2.18",
+        Chart("https://stakater.github.io/stakater-charts", "reloader", "2.2.21",
               "5eb4576ba75a0e165897e8a98a6ffef15d68939430da6eb8fe80796bba75cb17"),
         release="reloader",
         values={"reloader": {"reloadStrategy": "annotations",
@@ -272,7 +272,7 @@ COMPONENTS = [
     ),
     Component(
         "71-loki", "monitoring",
-        Chart("https://grafana-community.github.io/helm-charts", "loki", "18.13.7",
+        Chart("https://grafana-community.github.io/helm-charts", "loki", "18.17.1",
               "3cf98e0b8c4359be5095a6036c877a207be0d2cd10088cce83619d0f1663502b"),
         release="loki",
         values={
@@ -304,7 +304,7 @@ COMPONENTS = [
     ),
     Component(
         "72-alloy", "monitoring",
-        Chart("https://grafana.github.io/helm-charts", "alloy", "1.13.0",
+        Chart("https://grafana.github.io/helm-charts", "alloy", "1.17.0",
               "bfdda6cb770c3526444897b9cb5a4fb33711c608d364d9e7857ec699a2fff4fb"),
         release="alloy",
         values={
@@ -328,7 +328,7 @@ COMPONENTS = [
     ),
     Component(
         "80-gpu-operator", "gpu-operator",
-        Chart("https://helm.ngc.nvidia.com/nvidia", "gpu-operator", "v26.7.1",
+        Chart("https://helm.ngc.nvidia.com/nvidia", "gpu-operator", "v26.7.3",
               "fdce4cba07db5ddb6dfd0bdf61276a44c24136f2b193bc6ebc81dd1b0f049777"),
         release="gpu-operator",
         values={
@@ -353,13 +353,13 @@ ADDON_COMPONENTS = [
         "10-argo-workflows", "argo",
         # Namespace-scoped install; patch_argo_workflows sets the server's
         # auth mode and plain HTTP (TLS ends at the homelab Gateway).
-        Manifest("https://github.com/argoproj/argo-workflows/releases/download/v4.1.4/namespace-install.yaml",
+        Manifest("https://github.com/argoproj/argo-workflows/releases/download/v4.1.8/namespace-install.yaml",
                  "947bbab7f9c99eb1e6b5ba47866afa531c1f485f3ad2586f6bfbc081a0057498"),
         root=ADDONS,
     ),
     Component(
         "20-mcp", "mcp",
-        Chart("oci://ghcr.io/containers/charts", "kubernetes-mcp-server", "0.1.0",
+        Chart("oci://ghcr.io/containers/charts", "kubernetes-mcp-server", "0.2.0",
               "2b9e0371b6a54ace8bfd9c100d61c766f0f8cec45de46040d28ea2e9f8c31484"),
         release="mcp",
         values={
@@ -377,7 +377,7 @@ ADDON_COMPONENTS = [
     ),
     Component(
         "30-kubestellar-console", "kubestellar-console",
-        Chart("oci://ghcr.io/kubestellar/charts", "kubestellar-console", "0.4.0",
+        Chart("oci://ghcr.io/kubestellar/charts", "kubestellar-console", "0.4.3",
               "aca82a91079847ec4ceadb8375e23f8625c785c4f8364be7249d779d39077946"),
         release="kubestellar-console",
         values={
@@ -420,7 +420,7 @@ ADDON_COMPONENTS = [
         # control planes one creates. KubeFlex's own Postgres is a Helm
         # install at runtime; 20-postgres.yaml replaces it (patch_kubestellar_full).
         "31-kubestellar-full", "kubeflex-system",
-        Chart("oci://ghcr.io/kubestellar/kubestellar", "core-chart", "0.30.0",
+        Chart("oci://ghcr.io/kubestellar/kubestellar", "core-chart", "0.31.0",
               "a66697c077431c4e2cff73764f9b60fc15b3af75ad3e9e70ddda9c94d4c996ad"),
         release="ks",
         root=ADDONS,
