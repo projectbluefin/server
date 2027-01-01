@@ -31,6 +31,7 @@ EXEMPT = {
     ("build.yml", "boot-test"): "a matrix; boot-test-result is its one result",
     ("build.yml", "release"): "pushes to main only",
     ("build.yml", "trivy-sarif-upload"): "push to main only; advisory SARIF upload",
+    ("build.yml", "status"): "push to main only; files the failure issue",
 }
 
 

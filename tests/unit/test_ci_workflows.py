@@ -595,6 +595,7 @@ def test_actionlint_knows_every_runner_label() -> None:
 
 STATUS_JOB = workflow("build-aarch64.yml")["jobs"]["status"]
 STATUS_JOBS = {
+    "build.yml": ("status", "${{ !cancelled() && github.event_name == 'push' }}"),
     "build-aarch64.yml": ("status", "${{ !cancelled() && github.event_name == 'schedule' }}"),
     "promote-stable.yml": ("status", "${{ !cancelled() && (github.event_name == 'schedule' || needs.select.outputs.forced == 'true') }}"),
 }
@@ -607,7 +608,9 @@ def test_status_jobs_hold_issues_write_only_and_run_the_shared_script(name: str)
     job = wf["jobs"][job_name]
     assert job["if"] == cond
     assert job["permissions"] == {"issues": "write"}
-    assert set(job["needs"]) == set(wf["jobs"]) - {job_name}, "every other job reports"
+    # build.yml's boot-test matrix reports through boot-test-result.
+    via_gate = {"boot-test"} if name == "build.yml" else set()
+    assert set(job["needs"]) == set(wf["jobs"]) - {job_name} - via_gate, "every other job reports"
     if name == "promote-stable.yml":
         checkout = job["steps"][0]
         report = next(s for s in job["steps"] if s.get("name") == "Open, update or close the tracking issue")
@@ -617,7 +620,7 @@ def test_status_jobs_hold_issues_write_only_and_run_the_shared_script(name: str)
     assert checkout["with"]["sparse-checkout"] == ".github/scripts/tracking-issue.sh"
     assert report["run"].startswith("bash .github/scripts/tracking-issue.sh ")
     assert "${{" not in report["run"], "context goes through env:, not inline"
-    if name in ("promote-stable.yml", "build-aarch64.yml"):
+    if name in ("promote-stable.yml", "build-aarch64.yml", "build.yml"):
         # A scenario that hits its job's timeout-minutes is reported as
         # cancelled, which is a failure the weekly run must report.
         assert report["env"]["FAILED"] == "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
