@@ -97,7 +97,7 @@ Design choices:
 | `Justfile` | `build-sysext` / `export-sysext` targets. |
 | `.github/workflows/build.yml` | Builds, signs, and publishes sysext assets. |
 | `.github/scripts/check-k0s-version.py` | Fails closed if any consumer restates the k0s version instead of deriving it. |
-| `.github/scripts/sync-pins.py` | Splits `k0s-release` into both atoms and refreshes the SHA256 refs after Renovate bumps it; `apply k0s --version X.Y.Z+k0s.N` makes a minor bump by hand (then move the series in `tests/unit/test_k0s_version.py`). |
+| `.github/scripts/sync-pins.py` | Splits `k0s-release` into both atoms and refreshes the SHA256 refs after Renovate bumps it (patches in `weekly-automerge`, minor/major in `weekly-review`); `apply k0s --version X.Y.Z+k0s.N` is available for manual runs. |
 
 ## Build Outputs
 
