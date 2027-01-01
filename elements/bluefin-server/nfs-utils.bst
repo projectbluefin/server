@@ -27,10 +27,11 @@ description: |
 build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst
-# configure hard-requires libevent and sqlite3 even though only the dropped
-# fsidd/idmapd/nfsdcld link them.
+# configure hard-requires libevent, sqlite3, and (as of 2.9.x) libnl-3.0 even
+# though only dropped server tools link them.
 - freedesktop-sdk.bst:components/libevent.bst
 - freedesktop-sdk.bst:components/sqlite.bst
+- freedesktop-sdk.bst:components/libnl.bst
 
 depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
