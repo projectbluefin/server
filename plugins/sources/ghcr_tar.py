@@ -1,6 +1,7 @@
 """tar source that fetches anonymous GHCR blobs with Bearer QQ== auth."""
 
 import importlib.util
+import netrc
 from pathlib import Path
 
 import buildstream
@@ -13,15 +14,6 @@ _SPEC.loader.exec_module(_TAR_MOD)
 TarSource = _TAR_MOD.TarSource
 
 
-class _GhcrAnonNetrc:
-    """Minimal netrc stub supplying GHCR's anonymous pull bearer token."""
-
-    def authenticators(self, host: str) -> tuple[str, str, str] | None:
-        if host == "ghcr.io":
-            return ("", "", "QQ==")
-        return None
-
-
 class GhcrTarSource(TarSource):  # type: ignore[misc]
     """TarSource variant for public ghcr.io blob URLs (e.g., Homebrew bottles)."""
 
@@ -31,8 +23,12 @@ class GhcrTarSource(TarSource):  # type: ignore[misc]
         super().configure(node)
         self.bearer_auth = True
 
-    def _parse_netrc(self) -> _GhcrAnonNetrc:
-        return _GhcrAnonNetrc()
+    def _parse_netrc(self) -> netrc.netrc:
+        # Use a real stdlib netrc instance so BuildStream's fetch worker can pickle it.
+        cfg = netrc.netrc.__new__(netrc.netrc)
+        cfg.hosts = {"ghcr.io": ("", None, "QQ==")}
+        cfg.macros = {}
+        return cfg
 
 
 def setup() -> type[GhcrTarSource]:
