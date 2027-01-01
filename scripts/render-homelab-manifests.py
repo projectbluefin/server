@@ -43,7 +43,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "files" / "homelab" / "manifests"
 ADDONS = ROOT / "files" / "homelab" / "addons"
-HELM_IMAGE = "docker.io/alpine/helm:4.3.0@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2"
+HELM_IMAGE = "docker.io/alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba"
 SKOPEO_IMAGE = "quay.io/skopeo/stable:v1.22.3@sha256:2681eccb8b02c495b013c2669cbf7f41d5c0b0b0e644e7c69bd3ea9bcb20641f"
 # Capabilities.KubeVersion for the charts: the kubeadm sysext's Kubernetes.
 _kubeadm = re.search(r'kubernetes-version: "([^"]+)"', (ROOT / "include" / "kubeadm.yml").read_text())

@@ -29,33 +29,33 @@ variables:
 sources:
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubelet
-  ref: 12396540bdb075e6eabc2fcbe0453ea3966381c10407cdcea39c232a7614231b
+  ref: 5d0162dbabbb0bb933e77032e488ed1f96b7276f9d52d5e1d0d6034d31ab5c44
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubeadm
-  ref: 48d419b85369608161a12a5fdc1a2fc5715613541d9accbd85ebd085d08e6de6
+  ref: a2d3d94a17bd3006efc729e37c48489fdadb25d2f52d4e942e4fa251fb487b12
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubectl
-  ref: 8f92535a14b567adbda5b48f8192105ad42f53027d9b5f9edb869451809917e6
+  ref: 1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
   directory: k8s
 - kind: tar
   url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-amd64.tar.gz
-  ref: 2e141e5b22cb189c40365a11807d69b76b9b3caced89fac2f4ec879408ce2177
+  ref: 0c88573bc61e6af0093ccd65297532d22955456a4cdd953454e32eb0c6be40a9
   base-dir: ''
   directory: crictl
 - kind: tar
   url: github:containerd/containerd/releases/download/v%{containerd-version}/containerd-static-%{containerd-version}-linux-amd64.tar.gz
-  ref: d52dec99dd13e63c6a24f292936c15f929ad826be1ce39d7a77a3d840b1a2299
+  ref: 5524fcfb7c16530df6f1301a721dad58755c1bde9101a636bfa2faaab4ecc7cc
   base-dir: bin
   directory: containerd
 - kind: remote
   url: github:opencontainers/runc/releases/download/v%{runc-version}/runc.amd64
-  ref: 3c8d24628a006cf52d8791cf8c4586f3a0cb7e29bed8ae4264aca3cb1edb972d
+  ref: 6365b6142b042ad76e8bee7e9d2e55713f6ff67e7a764590257fc70b1a63fac8
   directory: runc
 - kind: tar
   url: github:containernetworking/plugins/releases/download/v%{cni-plugins-version}/cni-plugins-linux-amd64-v%{cni-plugins-version}.tgz
-  ref: b98f74a0f8522f0a83867178729c1aa70f2158f90c45a2ca8fa791db1c76b303
+  ref: ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853
   base-dir: ''
   directory: cni
 
@@ -64,33 +64,33 @@ sources:
     sources:
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubelet
-      ref: 654d02858f9b9eb389085f98cb74cbd7ff47736fbe7c5206bbeab165bca6a3c9
+      ref: 14397fa5aa1eacb6575a890dedad0c55ec3d6da0906f78d058f0916071a32608
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubeadm
-      ref: a52be528005a0b24a62b3365d8b2d1ea0fe05da4a8f7b8be278225f3b666e8e3
+      ref: e556f49fbdc74d06f816f74d661497ebc06e35595f20e2ea9d488cffd32e096d
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubectl
-      ref: 5b00a68918f73c03b370264504ba5d378b39493d3267130b69f29cab0e019569
+      ref: 221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0
       directory: k8s
     - kind: tar
       url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-arm64.tar.gz
-      ref: 519071de89b64c43e2a1661bb5489c6c3fd5e9e5fcef75e50e542b0c891f1118
+      ref: 7466d61c9963da916b51a737e359eec68fc5f02a496bda9114cf39a2ab7b2a30
       base-dir: ''
       directory: crictl
     - kind: tar
       url: github:containerd/containerd/releases/download/v%{containerd-version}/containerd-static-%{containerd-version}-linux-arm64.tar.gz
-      ref: f0e77d2bd29c6a4a463c593b3e9e39ce31b830ff572aba98ea544aa3b8f08be7
+      ref: be896bc722befedcc2bf825680611aebc9ba4624830652965cc391b4b3fb2f9e
       base-dir: bin
       directory: containerd
     - kind: remote
       url: github:opencontainers/runc/releases/download/v%{runc-version}/runc.arm64
-      ref: 9edac6cba77b34d955bcdbf7001a1193f8964b255f0a7cf06ced3adf11f7cc00
+      ref: ee5749fa3e7478e8579c4c74db8d83f1a3636ce89f9527a83b573b468ab6eca5
       directory: runc
     - kind: tar
       url: github:containernetworking/plugins/releases/download/v%{cni-plugins-version}/cni-plugins-linux-arm64-v%{cni-plugins-version}.tgz
-      ref: 56171987d3947707c3563db2f4001bccaf50fd63468611b9f3cbecb1375ee7ec
+      ref: 4f25d7f136be368746185fba6557d799cf3e1890f7556d450744ea20d300d68c
       base-dir: ''
       directory: cni
 

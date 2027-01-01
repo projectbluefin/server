@@ -17,8 +17,8 @@
 #   %{k0s-version}        asset / extension-release version     1.36.4-k0s.0
 variables:
   # renovate: datasource=github-releases depName=k0sproject/k0s extractVersion=^v(?<version>.*)$ versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\+k0s\.(?<build>\d+)$
-  k0s-release: "1.36.8+k0s.0"
-  k0s-k8s-version: "1.36.8"
+  k0s-release: "1.37.4+k0s.0"
+  k0s-k8s-version: "1.37.4"
   k0s-patch: "0"
 
   k0s-upstream-tag: "v%{k0s-k8s-version}%2Bk0s.%{k0s-patch}"
