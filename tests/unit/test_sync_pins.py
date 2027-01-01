@@ -396,9 +396,9 @@ def test_homebrew_verify_and_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         if url.endswith("portable-ruby-version"):
             return b"3.4.6\n"
         if url.endswith("portable-ruby-x86_64-linux"):
-            return f"{x86_sha}  portable-ruby-3.4.6.x86_64_linux.bottle.tar.gz\n".encode()
+            return f"ruby_TAG=x86_64_linux\nruby_SHA={x86_sha}\n".encode()
         if url.endswith("portable-ruby-arm64-linux"):
-            return f"{arm_sha}  portable-ruby-3.4.6.arm64_linux.bottle.tar.gz\n".encode()
+            return f"ruby_TAG=arm64_linux\nruby_SHA={arm_sha}\n".encode()
         raise AssertionError(url)
 
     monkeypatch.setattr(mod, "_get", fake_get)

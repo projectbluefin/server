@@ -572,11 +572,16 @@ class HomebrewComponent(GitTagComponent):
         ruby_ver = _get(f"{raw}/portable-ruby-version").decode("utf-8").strip()
         if not re.fullmatch(r"\d+\.\d+\.\d+(?:_\d+)?", ruby_ver):
             raise SyncError(f"homebrew: unexpected portable-ruby-version `{ruby_ver}`")
-        ruby_x86 = _get(f"{raw}/portable-ruby-x86_64-linux").decode("utf-8").strip().split()[0].lower()
-        ruby_arm = _get(f"{raw}/portable-ruby-arm64-linux").decode("utf-8").strip().split()[0].lower()
-        for label, sha in (("x86_64", ruby_x86), ("arm64", ruby_arm)):
+        def _ruby_sha(name: str, label: str) -> str:
+            text = _get(f"{raw}/{name}").decode("utf-8")
+            match = re.search(r"^ruby_SHA=([0-9a-fA-F]{64})\s*$", text, re.MULTILINE)
+            sha = match.group(1).lower() if match else text.strip().split()[0].lower()
             if not re.fullmatch(r"[0-9a-f]{64}", sha):
                 raise SyncError(f"homebrew: unexpected portable-ruby {label} sha256 `{sha}`")
+            return sha
+
+        ruby_x86 = _ruby_sha("portable-ruby-x86_64-linux", "x86_64")
+        ruby_arm = _ruby_sha("portable-ruby-arm64-linux", "arm64")
         _set_variable(tree, self.include, "homebrew-portable-ruby-version", ruby_ver)
         for key, val in (
             ("homebrew-portable-ruby-x86-64-sha256", ruby_x86),
