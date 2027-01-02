@@ -23,14 +23,14 @@ variables:
 sources:
   - kind: remote
     url: github:k0sproject/k0s/releases/download/%{k0s-upstream-tag}/k0s-%{k0s-upstream-tag}-amd64
-    ref: 041774d77736910f151240ecfb66ddfe0606ddf438f0daecb2f64dd0cc78bbd3
+    ref: db366ea4f8b0a36e1e55f64d76e5a42f2f33ac4c4e419e9811060ea420121cb4
 
 (?):
   - arch == "aarch64":
       sources:
         - kind: remote
           url: github:k0sproject/k0s/releases/download/%{k0s-upstream-tag}/k0s-%{k0s-upstream-tag}-arm64
-          ref: 724694792a963e7695c7bbb0b2d8da343d3ea4a36aa150a22aa394169a4c4526
+          ref: 852866515e79f82405b902f798b62eaac37fa694cc60a0add995a2094827740f
 
 config:
   install-commands:

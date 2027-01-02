@@ -412,7 +412,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: collector
-          image: ghcr.io/projectbluefin/lab-runner:26.08@sha256:44acf5afb6a7f1f12a1ca00ec2e2d930c7a8e6d5dae520bc1b3bd2332a1a318a
+          image: ghcr.io/projectbluefin/lab-runner:26.08@sha256:12fe34bad6031cf66116ca5779a775bf28de0e0f5192d799be4c928f2df94401
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: false
