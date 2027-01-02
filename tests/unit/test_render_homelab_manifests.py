@@ -330,7 +330,7 @@ def test_argo_workflows_patch_hands_auth_to_the_client_and_pins_the_executor() -
     container = server["spec"]["template"]["spec"]["containers"][0]
     assert container["args"] == ["server", "--auth-mode=client", "--secure=false"]
     assert container["readinessProbe"]["httpGet"]["scheme"] == "HTTP"
-    assert cm["data"] == {"executor": "image: quay.io/argoproj/argoexec:v4.1.4\n"}
+    assert cm["data"] == {"executor": "image: quay.io/argoproj/argoexec:v4.1.8\n"}
     assert [s.get("namespace") for s in crb["subjects"]] == ["argo", "kept", None]
 
 

@@ -236,7 +236,7 @@ metadata:
   namespace: argo
 data:
   executor: |
-    image: quay.io/argoproj/argoexec:v4.1.4@sha256:ec2a867c2db200d33acda0e9141898070266c1f678bb995bd08cea68ace89c40
+    image: quay.io/argoproj/argoexec:v4.1.8@sha256:b041871f5110d3233f95ccb5e69b3226e19cfad99f7e7d8745285a331efc29ee
 ---
 apiVersion: v1
 kind: Service
