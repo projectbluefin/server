@@ -144,6 +144,7 @@ expected_patterns() {
         "bluefin-server-installer_${v}\\.raw" \
         "bluefin-server_${v}\\.spdx\\.json" \
         "zfs_${v}\\.raw\\.zst" \
+        "drbd_${v}\\.raw\\.zst" \
         "kubestellar_${v}\\.raw\\.zst" \
         "kubeadm_${v}\\.raw\\.zst" \
         "homelab_${v}\\.raw\\.zst" \

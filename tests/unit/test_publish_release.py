@@ -42,6 +42,7 @@ def release_files(version: str) -> list[str]:
         f"bluefin-server-installer_{version}.raw",
         f"bluefin-server_{version}.spdx.json",
         f"zfs_{version}.raw.zst",
+        f"drbd_{version}.raw.zst",
         f"kubestellar_{version}.raw.zst",
         f"kubeadm_{version}.raw.zst",
         f"homelab_{version}.raw.zst",

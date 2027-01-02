@@ -28,6 +28,7 @@ SYSEXT_E2E = {
     "amd-gpu": "scripts/dogfood-hardware.sh",
     "firmware-server-nic": "scripts/dogfood-hardware.sh",
     "intel-gpu": "scripts/dogfood-hardware.sh",
+    "drbd": "scripts/dogfood-hardware.sh",
 }
 
 

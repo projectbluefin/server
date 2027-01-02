@@ -19,6 +19,7 @@ SYSEXT_DIRS = {
     "amd-gpu": ROOT / "files" / "amd-gpu" / "sysext",
     "intel-gpu": ROOT / "files" / "intel-gpu" / "sysext",
     "firmware-server-nic": ROOT / "files" / "firmware-server-nic" / "sysext",
+    "drbd": ROOT / "files" / "drbd" / "sysext",
 }
 
 
@@ -59,12 +60,13 @@ def test_queried_units_exist_in_sysext_sources() -> None:
         for d in SYSEXT_DIRS.values()
         for path in d.glob("*.service")
     }
-    queried = set(re.findall(r"\b((?:amd-gpu|intel-gpu|firmware-server-nic)-[a-z0-9-]+\.service)\b", TEXT))
+    queried = set(re.findall(r"\b((?:amd-gpu|intel-gpu|firmware-server-nic|drbd)-[a-z0-9-]+\.service)\b", TEXT))
     assert queried == {
         "amd-gpu-ldconfig.service",
         "amd-gpu-load.service",
         "intel-gpu-load.service",
         "firmware-server-nic-rebind.service",
+        "drbd-load-module.service",
     }
     assert queried <= shipped, f"queried but not shipped: {sorted(queried - shipped)}"
 

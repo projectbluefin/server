@@ -56,6 +56,7 @@ def test_kmod_sysexts_build_against_lts_kernel() -> None:
         "elements/nvidia/nvidia-open-620.bst",
         "elements/amd/amd-gpu-modules-signed.bst",
         "elements/intel/intel-gpu-modules-signed.bst",
+        "elements/drbd/drbd.bst",
     ):
         deps = [
             d if isinstance(d, str) else d["filename"]

@@ -172,6 +172,7 @@ seed() {
         local -a lts_elements=(
             kernel/linux-lts.bst
             zfs/openzfs.bst
+            drbd/drbd.bst
             nvidia/nvidia-open-595.bst
             nvidia/nvidia-open-620.bst
         )

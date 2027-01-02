@@ -4,7 +4,7 @@ Bluefin Server ships two signed kernels, the current mainline kernel and an LTS 
 
 | Kernel | Feature / Default | Disk UKI | Netboot UKI | Notes |
 |---|---|---|---|---|
-| **Linux 7.3 LTS** (`*-lts`) | Default | `bluefin-server-<ver>.efi` | `bluefin-server-netboot_<ver>.efi` | Supports out-of-tree kernel-module sysexts (`zfs`, `nvidia-open-620`, `nvidia-open-595`). |
+| **Linux 7.3 LTS** (`*-lts`) | Default | `bluefin-server-<ver>.efi` | `bluefin-server-netboot_<ver>.efi` | Supports out-of-tree kernel-module sysexts (`zfs`, `drbd`, `nvidia-open-620`, `nvidia-open-595`). |
 | **Mainline** | Opt-in (`kernel-mainline`) | `bluefin-server_mainline-<ver>.efi` | `bluefin-server-netboot-mainline_<ver>.efi` | freedesktop-sdk's current stable kernel; updates in lock-step with the OS. |
 
 ## Check the Running Kernel
@@ -51,7 +51,7 @@ To switch back to LTS, point your boot server back to `bluefin-server-netboot_<v
 
 ## Compatibility and Limitations
 
-- Out-of-tree kernel-module sysexts (`zfs`, `nvidia-open-620`, and `nvidia-open-595`) target the default LTS (`*-lts`) kernel only.
+- Out-of-tree kernel-module sysexts (`zfs`, `drbd`, `nvidia-open-620`, and `nvidia-open-595`) target the default LTS (`*-lts`) kernel only.
 - The offline USB installer (`bluefin-server-installer_<ver>.raw`) and Netboot ESP (`bluefin-server-netboot_<ver>.esp.raw`) boot LTS.
 
 ## Related Pages

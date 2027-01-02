@@ -43,6 +43,8 @@ build-depends:
 - homelab/bluefin-cluster.bst
 - oci/zfs-sysext.bst
 - zfs/openzfs.bst
+- oci/drbd-sysext.bst
+- drbd/drbd.bst
 - oci/nvidia-container-toolkit-sysext.bst
 - nvidia/nvidia-container-toolkit.bst
 - homebrew/seed.bst

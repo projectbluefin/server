@@ -19,6 +19,7 @@ on:
       - "elements/amd/amd-ctk.bst"
       - "elements/amd/amdgpu-top.bst"
       - "elements/base/**"
+      - "elements/drbd/**"
       - "elements/bluefin-server/iana-etc.bst"
       - "elements/bluefin-server/initrd/initrd-microcode.bst"
       - "elements/bluefin-server/keys/linux-module-cert.bst"
