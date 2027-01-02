@@ -71,6 +71,22 @@ Deploys the KubeStellar Console behind an auth gate supporting local admin sign-
 
 Control planes expose add-on UIs through Envoy Gateway with a cluster-generated CA certificate. Trust the cluster CA on client workstations to avoid browser certificate warnings.
 
+## Upgrading Existing Clusters
+
+`bluefin-homelab-apply.service` only applies manifests and never deletes existing cluster resources. When a component update tightens or replaces a resource, clusters that already ran the previous version keep the old object until an operator removes it.
+
+### Loki RBAC Tightening (Loki Chart 22.8.4)
+
+Loki chart 22.8.4 replaces the cluster-wide `ClusterRole` (`loki-clusterrole`) and `ClusterRoleBinding` (`loki-clusterrolebinding`) with a namespace-scoped `Role` and `RoleBinding` (`loki`) in `monitoring`. New installs receive only the namespace-scoped binding, but upgraded clusters that already ran Loki (`HOMELAB_LOKI=yes`) keep the old cluster-wide binding allowing the `loki` service account to `get`, `list`, and `watch` `Secrets` and `ConfigMaps` in every namespace.
+
+After the update applies and the replacement namespace-scoped objects exist, remove the old cluster-wide objects:
+
+```bash
+kubectl -n monitoring get role,rolebinding loki
+kubectl delete clusterrolebinding loki-clusterrolebinding
+kubectl delete clusterrole loki-clusterrole
+```
+
 ## Verify
 
 ```bash
