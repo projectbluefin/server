@@ -851,6 +851,15 @@ COMPONENTS: dict[str, Component] = {
             marker="%{zfs-version}",
             download_only=True,
         ),
+        BstComponent(
+            "drbd",
+            "{url}",
+            include="elements/drbd/drbd.bst",
+            variables=("drbd-version",),
+            element="elements/drbd/drbd.bst",
+            marker="%{drbd-version}",
+            download_only=True,
+        ),
         HomebrewComponent(),
         # Base / initrd / ignition
         ArchiveTagComponent(
