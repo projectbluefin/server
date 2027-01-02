@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Offline QEMU check of the hardware/firmware sysexts on a single installed
 # Secure Boot disk (no GPU required in QEMU):
-#   - amd-gpu, intel-gpu, and firmware-server-nic sysexts merge cleanly
+#   - amd-gpu, intel-gpu, firmware-server-nic, and drbd sysexts merge cleanly
 #   - each extension-release matches the booted image version and architecture
 #   - amd-gpu (amdgpu, amdxdna) and intel-gpu (xe, intel_vpu) modules are
 #     signed (sha512) and load units succeed with zero signature/symbol errors
+#   - drbd (drbd, drbd_transport_tcp) modules are signed (sha512), load with
+#     usermode_helper=disabled, and report DRBD 9 in /proc/drbd
 #   - amd-gpu ships libamd_smi.so, libdrm_amdgpu.so.1, amd-smi CLI, and
 #     /usr/lib/firmware/{amdgpu,amdnpu}
 #   - intel-gpu ships /usr/lib/firmware/{i915,xe,intel/vpu}
 #   - firmware-server-nic ships all curated server NIC firmware
 #     directories/blobs and runs firmware-server-nic-rebind.service cleanly
-#   - unmerging all 3 sysexts succeeds with zero failed units
+#   - unmerging all 4 sysexts succeeds with zero failed units
 #
 # With --with-nvidia (or DOGFOOD_HARDWARE_INCLUDE_NVIDIA=1), also delegates
 # to scripts/dogfood-nvidia.sh for every nvidia-open-*_<ver>.raw.zst in <dir>.

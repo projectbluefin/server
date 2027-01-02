@@ -11,6 +11,8 @@ sudo updatectl enable --now drbd
 sudo systemd-sysext refresh
 ```
 
+On an already-booted host, `systemd-sysext refresh` reloads units without starting `multi-user.target` wants. Either reboot or run `sudo systemctl start drbd-load-module.service` to load `drbd` and `drbd_transport_tcp` immediately.
+
 Verify the extension is merged:
 
 ```bash

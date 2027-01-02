@@ -386,8 +386,8 @@ build-netbird-sysext:
 export-netbird-sysext: build-netbird-sysext
     just _export-sysext-element netbird-sysext netbird_
 
-# Install dist/diskless/ in QEMU and verify the amd-gpu, intel-gpu, and
-# firmware-server-nic sysexts offline (pass --with-nvidia to also run dogfood-nvidia).
+# Install dist/diskless/ in QEMU and verify the amd-gpu, intel-gpu,
+# firmware-server-nic, and drbd sysexts offline (pass --with-nvidia to also run dogfood-nvidia).
 [group('sysext')]
 dogfood-hardware *ARGS:
     bash scripts/dogfood-hardware.sh dist/diskless {{ARGS}}

@@ -22,7 +22,7 @@ Operator verification (`gpgv`, `updatectl`, `gh attestation verify`) and update 
 Base transfers (`files/os/sysupdate.d/`): `10-usr.transfer`, `11-usr-verity.transfer`, `20-uki.transfer`.
 
 Optional image-locked feature transfers (`ProtectVersion=%A`, `InstancesMax=2`):
-- `30-zfs`, `31-kubestellar`, `32-kubeadm`, `33-nvidia-open-595`, `34-nvidia-open-620`, `35-homelab`, `36-argo-workflows`, `37-mcp`, `41-podman`, `42-docker`, `43-nspawn-org`, `44-tailscale`, `45-netbird`, `46-amd-gpu`, `47-firmware-server-nic`, `48-intel-gpu`.
+- `30-zfs`, `31-kubestellar`, `32-kubeadm`, `33-nvidia-open-595`, `34-nvidia-open-620`, `35-homelab`, `36-argo-workflows`, `37-mcp`, `41-podman`, `42-docker`, `43-nspawn-org`, `44-tailscale`, `45-netbird`, `46-amd-gpu`, `47-firmware-server-nic`, `48-intel-gpu`, `49-drbd`.
 
 Independent component transfers:
 - `files/os/sysupdate.k0s.d/70-k0s.transfer`
@@ -41,7 +41,7 @@ It also exports `sysupdate-keys/import-pubring.pgp` for `release-dry-run` (not p
 
 ## SPDX 2.3 SBOM (`elements/oci/bluefin-server-sbom.bst`)
 
-- Covers base `/usr`, kernel, all 18 sysexts (`zfs`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `nvidia-open-620`, `nvidia-container-toolkit`, `amd-gpu`, `intel-gpu`, `firmware-server-nic`, `k0s`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`), and `homebrew/seed.bst`.
+- Covers base `/usr`, kernel, all 19 sysexts (`zfs`, `drbd`, `kubeadm`, `homelab`, `argo-workflows`, `mcp`, `kubestellar`, `nvidia-open-595`, `nvidia-open-620`, `nvidia-container-toolkit`, `amd-gpu`, `intel-gpu`, `firmware-server-nic`, `k0s`, `podman`, `docker`, `nspawn-org`, `tailscale`, `netbird`), and `homebrew/seed.bst`.
 - Records the exact pinned `freedesktop-sdk` release version from `elements/freedesktop-sdk.bst`.
 - Sets `creationInfo.created` from `SOURCE_DATE_EPOCH` (`2011-11-11T11:11:11Z`) for deterministic builds.
 

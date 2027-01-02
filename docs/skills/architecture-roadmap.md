@@ -29,7 +29,7 @@ For reference, so future planning does not redo them:
 - Combined `SHA256SUMS` over the whole image set, signed inside `oci/bluefin-server-image.bst` and verified by both sysupdate and the diskless pull.
 - OCI artifact output (`ghcr.io/<owner>/bluefin-server:<ver>,testing`, promoted to `:stable` and `:latest` on Tuesdays by `promote-stable.yml`) alongside the raw release files, via ORAS in CI and `just publish-oci` locally.
 - Booty HTTP boot: per-MAC serving of the UKI, DDI, `SHA256SUMS(.gpg)`, and per-host `bluefin-node.ign`, verified end to end in QEMU with Secure Boot; merged upstream in [jeefy/booty#39](https://github.com/jeefy/booty/pull/39).
-- 18 opt-in sysexts on x86_64 (16 image-locked, 2 independent) ship outside base `/usr` and update in lock-step (`host`) or independently (`component:k0s`, `component:nvidia-container-toolkit`); rollback keeps the matching image-locked sysexts.
+- 19 opt-in sysexts on x86_64 (17 image-locked, 2 independent) ship outside base `/usr` and update in lock-step (`host`) or independently (`component:k0s`, `component:nvidia-container-toolkit`); rollback keeps the matching image-locked sysexts.
 - Automatic updates on installed nodes (preset-enabled `systemd-sysupdate.timer` and `systemd-sysupdate-reboot.timer`), operator reboot lock files and a kured interlock for Kubernetes nodes (from #182), and a boot health gate (`systemd-boot-check-no-failures.service`) whose deadline reboots an unhealthy counted boot back to the previous image (`bluefin-boot-deadline.timer`); see [ddi-installer.md](ddi-installer.md) "Updates".
 
 ## Planned work
