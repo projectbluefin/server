@@ -231,7 +231,7 @@ COMPONENTS = [
     ),
     Component(
         "70-kube-prometheus-stack", "monitoring",
-        Chart("https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", "94.7.1",
+        Chart("https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", "97.3.1",
               "d528d3e0e2af7d8c9423d881b3b28bf86fbbacfe93df07970971a5304294f83c"),
         release="kube-prometheus-stack",
         values={
@@ -272,8 +272,8 @@ COMPONENTS = [
     ),
     Component(
         "71-loki", "monitoring",
-        Chart("https://grafana-community.github.io/helm-charts", "loki", "18.17.1",
-              "37f99274f671f3d602edb490caf0281130e1d14a89622ccbb61a6cf01af09b0b"),
+        Chart("https://grafana-community.github.io/helm-charts", "loki", "22.8.4",
+              "3cf98e0b8c4359be5095a6036c877a207be0d2cd10088cce83619d0f1663502b"),
         release="loki",
         values={
             "deploymentMode": "Monolithic",
