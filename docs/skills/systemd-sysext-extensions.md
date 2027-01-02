@@ -48,6 +48,12 @@ All 19 pack with `include/sysext.yml` (erofs + zstd) and ship in `oci/bluefin-se
 - Never symlink `/etc/ssh/sshd_config.d/*` directly into an extension path.
 - Include new sysexts in `elements/oci/bluefin-server-image.bst`, `elements/oci/bluefin-server-sbom.bst`, `Justfile` `validate`, `docs/sysexts/index.md`, and a subpage under `docs/sysexts/`.
 
+## Cache and Build Footprint
+
+- Reuse FSDK elements already cached in the base/kernel/ZFS closure. Run `just bst show --deps all <element>` before adding a new `build-depends:`; an uncached FSDK leaf (e.g. `components/patch.bst`) can pull in a full `gcc-stage2` bootstrap rebuild.
+- Split kernel-module sysexts into compile (`<name>.bst`, no keys, no `image-version`), sign (`<name>-signed.bst`), and pack (`oci/<name>-sysext.bst`) with no runtime `depends:` so key rotations and version bumps never recompile modules and staging transfers only the modules.
+- When an in-tree kernel module would shadow an out-of-tree sysext (like `kernel/drivers/block/drbd`), prune it in `include/kernel-sign.yml` (`kernel-modules-stage`) rather than editing `files/kernel-lts/fdsdk-config.sh` (which invalidates `kernel/linux-lts.bst`).
+
 ## Verification
 
 - [ ] `pytest tests/unit/test_sysext_export_contract.py tests/unit/test_sysext_pack_contract.py tests/unit/test_sysext_fetch.py tests/unit/test_sysext_modules.py tests/unit/test_kmod_sysexts.py` passes.
