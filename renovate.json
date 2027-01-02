@@ -135,8 +135,9 @@
         "/^Justfile$/"
       ],
       "matchStrings": [
-        "export [a-z0-9_]+ := env\\(\"[A-Z0-9_]+\", \"(?<depName>[^\":@\\s]+):(?<currentValue>[^\"@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})\"\\)"
+        "\"(?<depName>[^\":@\\s]+):(?<currentValue>[^\"@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],
+      "autoReplaceStringTemplate": "\"{{{depName}}}:{{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}}{{#if newDigest}}@{{{newDigest}}}{{else}}{{#if currentDigest}}@{{{currentDigest}}}{{/if}}{{/if}}\"",
       "datasourceTemplate": "docker"
     },
     {
