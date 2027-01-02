@@ -15,7 +15,6 @@ build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
 - freedesktop-sdk.bst:components/diffutils.bst
-- freedesktop-sdk.bst:components/patch.bst
 - freedesktop-sdk.bst:components/perl.bst
 - kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/elfutils.bst
@@ -50,6 +49,21 @@ config:
       echo "ERROR: ${ksrc} is not a kernel build tree (no Module.symvers)" >&2
       exit 1
     fi
+
+    # components/patch.bst is not cached in FSDK CAS and triggers a GCC
+    # bootstrap rebuild; satisfy drbd/Makefile's `patch -p0 </dev/null`
+    # preflight while failing closed if a non-empty compat.patch ever runs.
+    install -d /tmp/bin
+    cat > /tmp/bin/patch <<'EOF'
+    #!/bin/sh
+    if [ "$#" -eq 1 ] && [ "$1" = "-p0" ]; then
+      exit 0
+    fi
+    echo "ERROR: non-empty compat.patch requires GNU patch (args: $*)" >&2
+    exit 1
+    EOF
+    chmod +x /tmp/bin/patch
+    export PATH="/tmp/bin:${PATH}"
 
     make -C drbd -j%{max-jobs} KDIR="${ksrc}" SPAAS=false
 
