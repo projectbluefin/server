@@ -15,9 +15,9 @@ description: |
   Client only: the server (rpc.nfsd, rpc.mountd, exportfs, fsidd,
   rpc.idmapd, nfs-server.service and friends, rpc_pipefs, the generators)
   is dropped after install. Not built: GSS/Kerberos (no krb5 in the image),
-  nfsdcld/nfsdcltrack/nfsdctl (server-side), junctions (libxml2), LDAP,
+  nfsdcld/nfsdcltrack/nfsdctl (server-side), nfs-fh-verify, junctions (libxml2), LDAP,
   tcp-wrappers. The python tools (mountstats, nfsiostat, rpcctl,
-  nfsdclnts) are dropped as the image has no python.
+  nfsdclnts, nfsd-iomode-advisor) are dropped as the image has no python.
 
   Runtime state: /usr is read-only and /var starts empty (tmpfs on diskless
   nodes), so the statd state directory comes from tmpfiles.d, owned by the
@@ -84,6 +84,7 @@ config:
       --disable-nfsdcld \
       --disable-nfsdcltrack \
       --disable-nfsdctl \
+      --disable-nfs-fh-verify \
       --disable-junction \
       --disable-ldap \
       --without-tcp-wrappers
@@ -108,7 +109,7 @@ config:
     set -eu
     root="%{install-root}"
     for p in rpc.mountd rpc.nfsd exportfs fsidd rpc.idmapd \
-             mountstats nfsiostat rpcctl nfsdclnts rpcgen; do
+             mountstats nfsiostat rpcctl nfsdclnts nfsd-iomode-advisor rpcgen; do
       rm -f "${root}%{sbindir}/${p}"
     done
     for u in nfs-server.service nfs-mountd.service nfs-idmapd.service \

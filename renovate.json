@@ -558,6 +558,13 @@
       "groupSlug": "weekly-automerge"
     },
     {
+      "description": "Stay on released Fedora; the next number is rawhide until it ships.",
+      "matchPackageNames": [
+        "registry.fedoraproject.org/fedora"
+      ],
+      "allowedVersions": "<46"
+    },
+    {
       "description": "Track indirect Go module updates (e.g. golang.org/x/crypto in files/homelab/cluster/go.mod).",
       "matchManagers": [
         "gomod"

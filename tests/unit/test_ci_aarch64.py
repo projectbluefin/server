@@ -124,7 +124,7 @@ def test_boot_smoke_is_advisory_read_only_and_parallel_with_publish() -> None:
     smoke = wf["jobs"]["boot-smoke"]
     assert smoke["needs"] == ["select", "build"]
     assert smoke["continue-on-error"] is True
-    assert smoke["runs-on"] == "ubuntu-24.04-arm"
+    assert smoke["runs-on"] == "ubuntu-26.04-arm"
     assert smoke["permissions"] == {"contents": "read"}
     assert "secrets." not in json.dumps(smoke)
     assert "environment" not in smoke
