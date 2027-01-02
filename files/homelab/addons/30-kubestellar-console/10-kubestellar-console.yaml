@@ -343,7 +343,7 @@ spec:
           runAsNonRoot: true
           runAsUser: 1001
         terminationMessagePolicy: FallbackToLogsOnError
-        image: ghcr.io/kubestellar/console:v0.4.0@sha256:bf984802b4983fbab6896630bc2085673e11c33f785f3ea0bb5c8e251974da6b
+        image: ghcr.io/kubestellar/console:v0.4.3@sha256:dfefdd8a58f0ba85a9b28eaa2b0952c59278185752529b8459da2f698f7e775b
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
