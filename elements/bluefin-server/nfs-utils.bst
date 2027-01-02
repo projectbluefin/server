@@ -49,7 +49,7 @@ depends:
 
 variables:
   # renovate: datasource=custom.kernel-nfs-utils depName=nfs-utils extractVersion=^(?<version>[0-9]+\.[0-9]+\.[0-9]+)/?$
-  nfs-utils-version: 2.9.2
+  nfs-utils-version: 3.2.1
   statd-statedir: "%{localstatedir}/lib/nfs/statd"
 
 config:
@@ -176,4 +176,4 @@ public:
 sources:
 - kind: tar
   url: kernel_pub:linux/utils/nfs-utils/%{nfs-utils-version}/nfs-utils-%{nfs-utils-version}.tar.xz
-  ref: e1dd8a9c95af15492065942cc3b52b1339ffd586baa2280ed86c9d3dc4097e8c
+  ref: a54163d8dd589fc87048c6029011bda101a580c27770a377558be2422a976afb
