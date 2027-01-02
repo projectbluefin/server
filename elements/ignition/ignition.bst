@@ -29,7 +29,7 @@ depends:
 
 variables:
   # renovate: datasource=github-releases depName=coreos/ignition
-  ignition-version: v2.27.0
+  ignition-version: v2.28.0
   # Same as FSDK's Go elements: keep DWARF uncompressed for the stripper.
   optimize-debug: "false"
   ignition-ldflags: >-
@@ -68,4 +68,4 @@ config:
 sources:
 - kind: tar
   url: github:coreos/ignition/archive/refs/tags/%{ignition-version}.tar.gz
-  ref: 9d70c163d5dca6c236a0883c58784d2d38116b1d6bc8380c824ff18abfb3bbb8
+  ref: a2ff1a2aafc1a54fedd535487c4b0cf2afad5945a788edfb85140420a1f772de
