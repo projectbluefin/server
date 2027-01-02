@@ -280,8 +280,7 @@ COMPONENTS = [
             "kubeControllerManager": {"enabled": False},
             "kubeScheduler": {"enabled": False},
             "grafana": {
-                # The chart still ships Grafana 13.4.0, which is affected by
-                # CVE-2026-111006; 13.4.1 carries the security fixes.
+                # Pin the Grafana image even when it matches the chart default.
                 "image": {"tag": GRAFANA_TAG},
                 # Generated on the node at first apply (see the "secrets" file).
                 "admin": {"existingSecret": "grafana-admin", "userKey": "admin-user",
