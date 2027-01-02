@@ -306,8 +306,8 @@ def homelab_renderer():
 
 
 def homelab_pins(render) -> list[tuple[str, str, str]]:
-    """(datasource, package, version) of every chart and manifest the renderer pins."""
-    pins = []
+    """(datasource, package, version) of every component pin in the renderer."""
+    pins = [("docker", "docker.io/grafana/grafana", render.GRAFANA_TAG)]
     for component in render.COMPONENTS + render.ADDON_COMPONENTS:
         source = component.source
         if isinstance(source, render.Manifest):
@@ -330,21 +330,24 @@ def homelab_managers() -> list[dict]:
     return [m for m in RENOVATE["customManagers"] if m.get("depTypeTemplate") == "homelab-component"]
 
 
-def test_renovate_tracks_every_homelab_chart_and_manifest_pin(homelab_renderer) -> None:
+def test_renovate_tracks_every_homelab_component_pin(homelab_renderer) -> None:
     found = []
     for manager in homelab_managers():
         datasource = manager["datasourceTemplate"]
         for _, m in matches(manager):
             groups = m.groupdict()
-            package = groups["depName"]
-            if datasource == "docker":
+            if "depNameTemplate" in manager:
+                package = manager["depNameTemplate"]
+            elif datasource == "docker":
                 assert manager["packageNameTemplate"] == "{{{ociRepository}}}/{{{depName}}}"
-                package = f"{groups['ociRepository']}/{package}"
+                package = f"{groups['ociRepository']}/{groups['depName']}"
             elif datasource == "helm":
-                package = f"{groups['registryUrl']} {package}"
+                package = f"{groups['registryUrl']} {groups['depName']}"
+            else:
+                package = groups["depName"]
             found.append((datasource, package, groups["currentValue"]))
 
-    assert sorted(found) == sorted(homelab_pins(homelab_renderer)), "a Chart(...) or Manifest(...) pin no Renovate manager matches"
+    assert sorted(found) == sorted(homelab_pins(homelab_renderer))
 
 
 def test_renovate_groups_homelab_pins_for_review() -> None:
