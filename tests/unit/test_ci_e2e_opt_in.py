@@ -177,9 +177,16 @@ def test_guest_logs_are_uploaded_without_the_release_image_symlinks(tmp_path: Pa
     assert not excluded & matched
 
 
+def test_job_outlasts_the_homelab_installer_script_budget() -> None:
+    script = (ROOT / "scripts/dogfood-homelab-installer.sh").read_text(encoding="utf-8")
+    budget = re.search(r"\$\{DOGFOOD_BUDGET:-(\d+)\}", script)
+    assert budget
+    # 15 minutes for the download, the host tools and the log upload.
+    assert JOBS["e2e"]["timeout-minutes"] * 60 >= int(budget[1]) + 900
+
+
 def test_e2e_step_retries_once_and_marks_flake(tmp_path: Path) -> None:
     step = next(s for s in JOBS["e2e"]["steps"] if s.get("name", "").startswith("End to end"))
-    assert JOBS["e2e"]["timeout-minutes"] == 60
 
     def run_case(outcomes: list[int]) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
         work = tmp_path / f"case-{'-'.join(map(str, outcomes))}"

@@ -216,6 +216,9 @@ for i in $(seq 540); do
 done
 kubectl get nodes -o wide --no-headers | sed 's/^/PROBE-LOG node: /'
 kubectl get pods -A --no-headers | sed 's/^/PROBE-LOG pod: /'
+# Why pods were evicted (which resource the machine ran short of).
+kubectl get pods -A -o jsonpath='{range .items[?(@.status.reason=="Evicted")]}{.spec.nodeName}{" "}{.status.message}{"\n"}{end}' | sort | uniq -c | head -n 20 | sed 's/^/PROBE-LOG evicted: /'
+df -h /var | sed 's/^/PROBE-LOG disk: /'
 echo "PROBE cp-nodes-ready=$(ready) nodes=$(kubectl get nodes --no-headers | wc -l)"
 # Release the node (until now pods may run on it), and give it time to see it.
 kubectl label nodes --all --overwrite dogfood-done=true >/dev/null
@@ -355,7 +358,10 @@ echo "==> node: first boot on the LAN"
 boot_disk node 42 4096
 node_pid="${VM_PID}"
 rc=0
-finish node-3-disk "${node_pid}" 'PROBE failed=' 3000 || rc=1
+# The node stays up until the control plane has applied everything (its probe
+# waits up to an hour for that), so give it as long as the control plane: a
+# node stopped earlier can no longer run its share of the pods.
+finish node-3-disk "${node_pid}" 'PROBE failed=' 4200 || rc=1
 # The control plane's own 4200 s would start only now, after the node's
 # install and boot (up to about 2 h in all), so a slow run could outlast the
 # job (e2e-opt-in.yml, timeout-minutes: 150) and be killed with no FAIL
