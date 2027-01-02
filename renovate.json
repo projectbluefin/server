@@ -335,6 +335,14 @@
       "groupSlug": "weekly-review"
     },
     {
+      "description": "Image-locked kubeadm sysext must step one Kubernetes minor version at a time (currently 1.35 -> 1.36) per Kubernetes version skew policy; bump cap after 1.36 lands.",
+      "matchPackageNames": [
+        "kubernetes/kubernetes",
+        "kubernetes-sigs/cri-tools"
+      ],
+      "allowedVersions": "<1.37.0"
+    },
+    {
       "description": "NVIDIA driver branches allow minor/patch inside their branch, never major. No releaseTimestamp on download.nvidia.com HTML index, so minimumReleaseAge is omitted.",
       "matchPackageNames": [
         "nvidia-open-595",
