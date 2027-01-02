@@ -70,7 +70,7 @@ def test_nfs_utils_is_a_client_only_build() -> None:
     assert "--enable-libmount-mount" in flags
     assert '--with-systemd="%{indep-libdir}/systemd/system"' in flags
     assert "--with-rpcgen=internal" in flags
-    # Server and Kerberos pieces stay out (no krb5, libxml2, libnl in the image).
+    # Server and Kerberos pieces stay out (no krb5, libxml2 in the image).
     for flag in ("--disable-gss", "--disable-svcgss", "--disable-nfsv4server", "--disable-nfsdcld",
                  "--disable-nfsdcltrack", "--disable-nfsdctl", "--disable-junction", "--disable-ldap"):
         assert flag in flags, flag
