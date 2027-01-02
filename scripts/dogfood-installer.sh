@@ -65,7 +65,10 @@
 #   for one or offering the stick, and sysinstall must never start.
 #   DOGFOOD_CONSOLE_FAILURE=too-small makes the target 8G, less than the
 #   install and its second usr slot need: sysinstall must refuse it before its
-#   summary and any disk write.
+#   summary and any disk write. DOGFOOD_CONSOLE_FAILURE=home-server-cancelled
+#   (DOGFOOD_PROFILE=home-server) answers the first Home Server question with a
+#   word, which must be asked again, and then with "q": neither the disk
+#   question nor sysinstall may start.
 #   DOGFOOD_CONSOLE_DISKS=1 leaves the second disk out: the disk list must
 #   then hold the target alone, Enter alone must pick it, and steps 2 to 4 go
 #   on as above.
@@ -140,8 +143,10 @@
 #                              payload path), declined ("no" at the summary),
 #                              unanswered (Enter alone at the summary),
 #                              cancelled ("q" at the disk question),
-#                              no-disk (no disk but the stick attached) or
-#                              too-small (an 8G target; blank DOGFOOD_TARGET);
+#                              no-disk (no disk but the stick attached),
+#                              too-small (an 8G target; blank DOGFOOD_TARGET) or
+#                              home-server-cancelled ("q" at the first Home
+#                              Server question; DOGFOOD_PROFILE=home-server);
 #                              console only (declined also with
 #                              diskless-console), all before any disk write
 #   DOGFOOD_CONSOLE_DISKS=2|1  disks the installer can offer (default 2); with 1,
@@ -199,8 +204,8 @@ case "${console_noise}" in
     *) echo "ERROR: DOGFOOD_CONSOLE_NOISE must be 0 or 1" >&2; exit 1 ;;
 esac
 case "${console_failure}" in
-    none|kernel|declined|unanswered|cancelled|no-disk|too-small) ;;
-    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined, unanswered, cancelled, no-disk or too-small" >&2; exit 1 ;;
+    none|kernel|declined|unanswered|cancelled|no-disk|too-small|home-server-cancelled) ;;
+    *) echo "ERROR: DOGFOOD_CONSOLE_FAILURE must be none, kernel, declined, unanswered, cancelled, no-disk, too-small or home-server-cancelled" >&2; exit 1 ;;
 esac
 case "${console_hold}" in
     [2-8]) ;;
@@ -231,6 +236,8 @@ case "${profile}" in
     minimal|home-server) ;;
     *) echo "ERROR: DOGFOOD_PROFILE must be minimal or home-server" >&2; exit 1 ;;
 esac
+[ "${console_failure}" != home-server-cancelled ] || [ "${profile}" = home-server ] \
+    || { echo "ERROR: DOGFOOD_CONSOLE_FAILURE=home-server-cancelled needs DOGFOOD_PROFILE=home-server" >&2; exit 1; }
 [ "${install_mode}" != diskless-console ] || [ "${profile}" = minimal ] \
     || { echo "ERROR: DOGFOOD_INSTALL=diskless-console installs the minimal profile only" >&2; exit 1; }
 steps=4
@@ -756,15 +763,17 @@ $(tr '\000-\037\177-\377' '?' < /dev/vcs | fold -w "${cols:-80}" | sed 's/ *$//'
                         sed 's/^/PROBE-LOG failure-disk-choice /' /run/bluefin-installer-disk/sysinstall.env
                     } > /dev/ttyS1 2>&1
                 fi
-                # Cancelled at the disk question: sysinstall never starts, so it
-                # never fails. The failed unit's runtime directory is gone and
-                # names no target: look at both disks by name, and count them,
-                # since a missing disk has no partitions either.
-                if [ "${failed_probe}" = 0 ] && [ "$(systemctl show -P ActiveState bluefin-installer-disk.service)" = failed ]; then
+                # Cancelled at the disk question, or at a Home Server question
+                # before it: sysinstall never starts, so it never fails. The
+                # failed unit's runtime directory is gone and names no target:
+                # look at both disks by name, and count them, since a missing
+                # disk has no partitions either.
+                for unit in bluefin-installer-disk.service bluefin-home-server-install.service; do
+                    [ "${failed_probe}" = 0 ] && [ "$(systemctl show -P ActiveState "${unit}")" = failed ] || continue
                     failed_probe=1
                     target=/dev/disk/by-id/virtio-bluefin-target decoy=/dev/disk/by-id/virtio-bluefin-decoy
                     {
-                        echo "PROBE cancel-result=$(systemctl show -P Result bluefin-installer-disk.service) status=$(systemctl show -P ExecMainStatus bluefin-installer-disk.service) action=$(systemctl show -P FailureAction bluefin-installer-disk.service)"
+                        echo "PROBE cancel-result=$(systemctl show -P Result "${unit}") status=$(systemctl show -P ExecMainStatus "${unit}") action=$(systemctl show -P FailureAction "${unit}")"
                         echo "PROBE cancel-sysinstall-state=$(systemctl show -P ActiveState systemd-sysinstall.service) invocation=$(systemctl show -P InvocationID systemd-sysinstall.service)"
                         echo "PROBE cancel-disk-choice=$(grep -s '^BLUEFIN_INSTALL_TARGET=' /run/bluefin-installer-disk/sysinstall.env)"
                         echo "PROBE failure-done-invocation=$(systemctl show -P InvocationID bluefin-installer-done.service)"
@@ -772,7 +781,7 @@ $(tr '\000-\037\177-\377' '?' < /dev/vcs | fold -w "${cols:-80}" | sed 's/ *$//'
                         echo "PROBE cancel-disks=$(lsblk -dnro TYPE "${target}" "${decoy}" | grep -cx disk)"
                         echo "PROBE failure-parts=$(lsblk -rno TYPE "${target}" | grep -cx part) decoy-parts=$(lsblk -rno TYPE "${decoy}" | grep -cx part)"
                     } > /dev/ttyS1 2>&1
-                fi
+                done
             fi
         fi
     fi
@@ -1003,19 +1012,28 @@ wait_too_small() {
 # looked, and no start in the journal until the machine was powered off.
 # systemd logs the unit's description ("Starting System Install Tool...") or,
 # with another status format, its name first: match both. With
-# DOGFOOD_CONSOLE_FAILURE=no-disk neither disk is attached and the reason says so.
+# DOGFOOD_CONSOLE_FAILURE=no-disk neither disk is attached and the reason says so;
+# with home-server-cancelled a Home Server question failed instead, and the disk
+# question after it was never asked.
 check_disk_cancelled() {
-    local name="$1" log="${state}/$1" disks=2 reason='no disk was chosen'
-    if [ "${console_failure}" = no-disk ]; then disks=0 reason='no disk to install to was found'; fi
+    local name="$1" log="${state}/$1" disks=2 question='the disk question'
+    local reason='bluefin-installer-disk: installation cancelled: no disk was chosen'
+    case "${console_failure}" in
+        no-disk) disks=0 reason='bluefin-installer-disk: installation cancelled: no disk to install to was found' ;;
+        home-server-cancelled)
+            question='the Home Server question' reason='bluefin-home-server-install: installation cancelled'
+            ! grep -aqE '^Disk number ' "${log}.screen.log" \
+                || fail "${name}: the installer asked for a disk after the cancel" ;;
+    esac
     grep -aq 'PROBE cancel-result=exit-code status=1 action=none$' "${log}.ttyS1.log" \
-        || fail "${name}: the disk question did not fail with FailureAction=none"
+        || fail "${name}: ${question} did not fail with FailureAction=none"
     grep -aq '^PROBE cancel-sysinstall-state=inactive invocation=$' "${log}.ttyS1.log" \
         || fail "${name}: systemd-sysinstall ran after the cancel"
     grep -aq '^PROBE cancel-disk-choice=$' "${log}.ttyS1.log" \
         || fail "${name}: the cancelled disk question still names a disk"
     grep -aq "^PROBE cancel-disks=${disks}\$" "${log}.ttyS1.log" \
         || fail "${name}: expected ${disks} disks besides the stick: $(grep -ao '^PROBE cancel-disks=.*' "${log}.ttyS1.log")"
-    grep -aqF "bluefin-installer-disk: installation cancelled: ${reason}" "${log}.ttyS2.log" \
+    grep -aqF "${reason}" "${log}.ttyS2.log" \
         || fail "${name}: no cancellation reason in the serial journal"
     ! grep -aqF 'bluefin-installer-disk: chose ' "${log}.ttyS2.log" \
         || fail "${name}: the disk question chose a disk before the cancel"
@@ -1028,9 +1046,9 @@ check_disk_cancelled() {
 }
 
 # check_console_failure <name> <message> [disk]: sysinstall (or, with "disk",
-# the disk question before it) ended with <message> before any disk write. The
-# message stays on the monitor, the machine stays up, both disks stay empty
-# and the done unit never runs.
+# the disk or Home Server question before it) ended with <message> before any
+# disk write. The message stays on the monitor, the machine stays up, both
+# disks stay empty and the done unit never runs.
 check_console_failure() {
     local name="$1" message="$2" ended="${3:-sysinstall}" log="${state}/$1" n
     wait_screen "${name}" "${message}" "${timeout_s}"
@@ -1081,9 +1099,9 @@ check_console_failure() {
 # the target by its number among two disks (or, with DOGFOOD_CONSOLE_DISKS=1,
 # with Enter alone as the only disk), confirm with "yes" after a wrong
 # answer, see the "installed" screen, press Enter to restart (or retain a
-# genuine failure, find no disk at all, cancel the disk question with "q", pick
-# a disk that is too small, or decline the summary with "no" or with Enter
-# alone).
+# genuine failure, find no disk at all, cancel the disk question or the first
+# Home Server question with "q", pick a disk that is too small, or decline the
+# summary with "no" or with Enter alone).
 console_install() {
     local name="$1" decoy="${state}/decoy.raw" list n asked
     local target_disk=("${disk[@]}") decoy_disk=() decoy_parts=none question='Disk number \[1\], or q to cancel:'
@@ -1121,6 +1139,18 @@ FAILURE
         for option in 'Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster'; do
             wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$"
             screen_capture "${name}" home-server-options
+            if [ "${console_failure}" = home-server-cancelled ]; then
+                # Neither yes nor no: the same question is asked again.
+                type_keys "${name}" $'maybe\n'
+                wait_screen "${name}" 'Choose yes or no \(Enter accepts the displayed default\)\.'
+                wait_prompt "${name}" "Enable ${option}.*yes/no or q to cancel:$" 300 console
+                type_keys "${name}" $'q\n'
+                # hold_console reads complete snapshots only, so wait for one
+                # that shows the message.
+                wait_question "${name}" 'Installation cancelled. No disk was changed.'
+                check_console_failure "${name}" 'Installation cancelled\. No disk was changed\.' disk
+                return 0
+            fi
             type_keys "${name}" $'\n'
         done
     fi

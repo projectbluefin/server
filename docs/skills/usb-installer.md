@@ -85,7 +85,7 @@ Use `--with-key=null` only for throwaway lab sticks (e.g., `user=<user>`, paired
 ## Verification
 
 - [ ] `just dogfood-installer` passes (blank disk, `prior-install`, `foreign-gpt`).
-- [ ] `DOGFOOD_CONSOLE_NOISE=1`, `DOGFOOD_CONSOLE_FAILURE=kernel|declined|unanswered|cancelled|no-disk|too-small` and `DOGFOOD_CONSOLE_DISKS=1` pass in CI `installer` bucket.
+- [ ] `DOGFOOD_CONSOLE_NOISE=1`, `DOGFOOD_CONSOLE_FAILURE=kernel|declined|unanswered|cancelled|no-disk|too-small|home-server-cancelled` and `DOGFOOD_CONSOLE_DISKS=1` pass in CI `installer` bucket.
 - [ ] `just dogfood-homelab-installer` passes in opt-in E2E.
 - [ ] `scripts/dogfood-homelab-remote.sh <dir>` passes (interactive HTTPS Git + `ca.crt`, ESP `config-urls` persistence, Node `[1]` reuse, offline boot, RO media fallback).
 - [ ] No hardcoded personal usernames in examples.

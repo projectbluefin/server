@@ -107,10 +107,10 @@ bucket_install() {
 
 # The offline USB installer console paths under concurrent noise, including a
 # real prewrite failure (#454), a "no" and Enter alone at the summary, a "q" at
-# the disk question, a machine without a disk and a disk that is too small, onto
-# the only disk of a machine, picked with Enter alone, and the documented
-# install from a diskless node, typed at its console (#450), also with a "no" at
-# the summary.
+# the disk question or at the first Home Server question, a machine without a
+# disk and a disk that is too small, onto the only disk of a machine, picked
+# with Enter alone, and the documented install from a diskless node, typed at
+# its console (#450), also with a "no" at the summary.
 bucket_installer() {
     scenario "Install from the USB installer at the console under noise and log in" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_STATE=dist/dogfood-installer-console \
@@ -138,6 +138,10 @@ bucket_installer() {
     scenario "Refuse a disk that is too small for the USB console install" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=too-small \
         DOGFOOD_STATE=dist/dogfood-installer-console-too-small \
+        -- scripts/dogfood-installer.sh dist/diskless
+    scenario "Leave both disks alone when the USB console install is cancelled at a Home Server question" \
+        DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_FAILURE=home-server-cancelled \
+        DOGFOOD_PROFILE=home-server DOGFOOD_STATE=dist/dogfood-installer-console-home-server-cancelled \
         -- scripts/dogfood-installer.sh dist/diskless
     scenario "Install from the USB installer at the console onto the only disk with Enter alone" \
         DOGFOOD_INSTALL=console DOGFOOD_CONSOLE_NOISE=1 DOGFOOD_CONSOLE_DISKS=1 \
