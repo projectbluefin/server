@@ -68,8 +68,10 @@ jobs:
   e2e:
     needs: release
     runs-on: ubuntu-26.04
-    # Slowest measured scenario is ~15m (homelab-cluster); 60m allows one retry.
-    timeout-minutes: 60
+    # homelab-installer has taken 23-50m, and dogfood-homelab-installer.sh
+    # stops itself after DOGFOOD_BUDGET (130m). The job must outlast that, or
+    # it is cancelled before the script saves the guests' logs and says why.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
