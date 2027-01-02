@@ -1,0 +1,14 @@
+[Unit]
+Description=Load DRBD 9 kernel modules
+After=systemd-sysext.service systemd-udev-trigger.service
+ConditionPathIsDirectory=!/sys/module/drbd
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The sysext ships no module index; the base image's helper indexes the merged
+# module tree under /run and loads drbd and drbd_transport_tcp from it.
+ExecStart=/usr/libexec/bluefin-sysext-modules drbd drbd_transport_tcp
+
+[Install]
+WantedBy=multi-user.target
