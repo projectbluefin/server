@@ -244,8 +244,13 @@ def test_argo_workflows_server_takes_client_tokens_over_plain_http() -> None:
     assert server["args"] == ["server", "--namespaced", "--auth-mode=client", "--secure=false"]
     assert server["readinessProbe"]["httpGet"]["scheme"] == "HTTP"
     assert "--namespaced" in container("10-argo-workflows", "Deployment", "workflow-controller")["args"]
+    render = render_module()
+    argo_tag = render.v_tag(render.component_source("10-argo-workflows"))
     executor = find("10-argo-workflows", "ConfigMap", "workflow-controller-configmap")["data"]["executor"]
-    assert re.fullmatch(r"image: quay\.io/argoproj/argoexec:v4\.1\.8@sha256:[0-9a-f]{64}\n", executor)
+    assert re.fullmatch(
+        rf"image: quay\.io/argoproj/argoexec:{re.escape(argo_tag)}@sha256:[0-9a-f]{{64}}\n",
+        executor,
+    )
     # Namespace-scoped: Roles only, nothing cluster-wide but its CRDs.
     kinds = {d["kind"] for d in docs(ADDONS / "10-argo-workflows" / "10-argo-workflows.yaml")}
     assert not kinds & {"ClusterRole", "ClusterRoleBinding"}
@@ -267,8 +272,10 @@ def test_mcp_is_read_only_and_token_authenticated() -> None:
     assert {"group": "", "version": "v1", "kind": "Secret"} in config["denied_resources"]
     deployment = find("20-mcp", "Deployment", "mcp-kubernetes-mcp-server")
     assert deployment["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
+    render = render_module()
+    mcp_tag = render.v_tag(render.component_source("20-mcp"))
     assert deployment["spec"]["template"]["spec"]["containers"][0]["image"].startswith(
-        "quay.io/containers/kubernetes_mcp_server:v0.2.0@sha256:")
+        f"quay.io/containers/kubernetes_mcp_server:{mcp_tag}@sha256:")
     # The server's own account has no grant: tools run as the caller.
     kinds = {d["kind"] for p in (ADDONS / "20-mcp").glob("1*.yaml") for d in docs(p)}
     assert not kinds & {"ClusterRole", "ClusterRoleBinding", "Role", "RoleBinding"}
@@ -343,8 +350,10 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
     assert deployment["spec"]["template"]["metadata"]["annotations"] == {
         "homelab.bluefin.dev/console-sign-in": "${HOMELAB_KUBESTELLAR_CONSOLE_SIGN_IN}"}
     assert deployment["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
+    render = render_module()
+    console_tag = render.v_tag(render.component_source(CONSOLE))
     console = container(CONSOLE, "Deployment", "kubestellar-console")
-    assert console["image"].startswith("ghcr.io/kubestellar/console:v0.4.3@sha256:")
+    assert console["image"].startswith(f"ghcr.io/kubestellar/console:{console_tag}@sha256:")
     # Not exposed on the node; no kiosk proxy.
     pod = deployment["spec"]["template"]["spec"]
     assert not pod.get("hostNetwork") and not [p for p in console["ports"] if "hostPort" in p]

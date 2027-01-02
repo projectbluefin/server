@@ -96,9 +96,47 @@ class Component:
         return self.root / self.directory / f"10-{self.directory.split('-', 1)[1]}.yaml"
 
 
+MANIFEST_VERSION = re.compile(
+    r"https://(?:raw\.githubusercontent\.com|github\.com)/[^/]+/[^/]+/(?:releases/download/)?(v[0-9][^/]*)/"
+)
+
+
+def source_version(source: Chart | Manifest) -> str:
+    """Return the pinned upstream version string from a Chart or Manifest."""
+    if isinstance(source, Chart):
+        return source.version
+    match = MANIFEST_VERSION.search(source.url)
+    if not match:
+        raise ValueError(f"cannot extract version from manifest URL: {source.url}")
+    return match.group(1)
+
+
+def v_tag(source: Chart | Manifest) -> str:
+    """Return the v-prefixed image tag matching a Chart or Manifest version."""
+    return f"v{source_version(source).lstrip('v')}"
+
+
+def component_source(directory: str) -> Chart | Manifest:
+    """Return the pinned Chart or Manifest for a declared component directory."""
+    for comp in COMPONENTS + ADDON_COMPONENTS:
+        if comp.directory == directory:
+            return comp.source
+    raise KeyError(directory)
+
+
 PH = lambda name: "${HOMELAB_" + name + "}"  # noqa: E731
 
 GRAFANA_TAG = "13.4.1-distroless"
+
+# Envoy Gateway's DefaultEnvoyProxyImage (api/v1alpha1/shared_types.go) follows
+# Envoy's own release line rather than the gateway-helm chart version. Record
+# the gateway-helm version this pin was verified against so unit tests fail
+# whenever Renovate bumps gateway-helm without re-checking the proxy override.
+ENVOY_PROXY_FOR_GATEWAY = "1.10.1"
+ENVOY_PROXY_IMAGE = (
+    "docker.io/envoyproxy/envoy:distroless-v1.40.2"
+    "@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded"
+)
 
 COMPONENTS = [
     Component(
@@ -178,9 +216,9 @@ COMPONENTS = [
               "18987e742336ecdd9b0c807d68db7ceaa1b0e30c8d2cf4e8592983e7bd18f5f1"),
         release="eg",
         values={"deployment": {"replicas": 1},
-                # The data-plane default built into Envoy Gateway v1.10.1
+                # The data-plane default built into Envoy Gateway
                 # (api/v1alpha1/shared_types.go DefaultEnvoyProxyImage).
-                "global": {"images": {"envoyProxy": {"image": "docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded"}}}},
+                "global": {"images": {"envoyProxy": {"image": ENVOY_PROXY_IMAGE}}}},
     ),
     Component(
         "45-cert-manager", "cert-manager",
@@ -345,6 +383,14 @@ COMPONENTS = [
 ]
 
 
+# Companion image tags for 20-mcp and 30-kubestellar-console track their chart
+# versions; declare those charts here so values derive the tag from the single
+# version Renovate updates.
+MCP_CHART = Chart("oci://ghcr.io/containers/charts", "kubernetes-mcp-server", "0.2.0",
+                  "5dd0317f04a94c54c6bba8296396d06c777a9608811a46c840d2afe18100758a")
+KUBESTELLAR_CONSOLE_CHART = Chart("oci://ghcr.io/kubestellar/charts", "kubestellar-console", "0.4.3",
+                                  "ca71e4b58958e81a18916113f2140cbd94da5b661b12ee8444681aebfb428f9c")
+
 # The add-on sysexts' components: one directory each under ADDONS, applied
 # after the base set in name order (files/homelab/addons/<NN-addon>/addon).
 ADDON_COMPONENTS = [
@@ -358,11 +404,11 @@ ADDON_COMPONENTS = [
     ),
     Component(
         "20-mcp", "mcp",
-        Chart("oci://ghcr.io/containers/charts", "kubernetes-mcp-server", "0.2.0",
-              "5dd0317f04a94c54c6bba8296396d06c777a9608811a46c840d2afe18100758a"),
+        MCP_CHART,
         release="mcp",
         values={
-            "image": {"registry": "quay.io", "repository": "containers/kubernetes_mcp_server", "version": "v0.2.0"},
+            "image": {"registry": "quay.io", "repository": "containers/kubernetes_mcp_server",
+                      "version": v_tag(MCP_CHART)},
             "ingress": {"enabled": False},
             # The server's own account gets no grant: every tool call runs
             # with the caller's bearer token (cluster_auth_mode passthrough).
@@ -376,11 +422,10 @@ ADDON_COMPONENTS = [
     ),
     Component(
         "30-kubestellar-console", "kubestellar-console",
-        Chart("oci://ghcr.io/kubestellar/charts", "kubestellar-console", "0.4.3",
-              "ca71e4b58958e81a18916113f2140cbd94da5b661b12ee8444681aebfb428f9c"),
+        KUBESTELLAR_CONSOLE_CHART,
         release="kubestellar-console",
         values={
-            "image": {"tag": "v0.4.3"},
+            "image": {"tag": v_tag(KUBESTELLAR_CONSOLE_CHART)},
             # The Console is a Next.js app the chart caps at 1 GiB, which
             # OOM-kills it (issue #376). Raise the limit; the request stays.
             "resources": {"limits": {"cpu": "500m", "memory": "2Gi"},
@@ -460,8 +505,10 @@ def patch_argo_workflows(docs: list[dict]) -> list[dict]:
             c["readinessProbe"]["httpGet"]["scheme"] = "HTTP"
         if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "workflow-controller-configmap":
             # The executor the controller injects into workflow pods,
-            # pinned like every other image.
-            d["data"] = {"executor": "image: quay.io/argoproj/argoexec:v4.1.8\n"}
+            # pinned like every other image and kept in lockstep with the
+            # Argo Workflows manifest version.
+            tag = v_tag(component_source("10-argo-workflows"))
+            d["data"] = {"executor": f"image: quay.io/argoproj/argoexec:{tag}\n"}
         if d["kind"] in ("RoleBinding", "ClusterRoleBinding"):
             for s in d.get("subjects", []):
                 if s["kind"] == "ServiceAccount":

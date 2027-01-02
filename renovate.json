@@ -604,7 +604,8 @@
       "automerge": false,
       "pinDigests": false,
       "prBodyNotes": [
-        "This PR changes the version only. Before merging, update the pin's SHA-256 using `python3 scripts/render-homelab-manifests.py --print-pins` and run `just render-homelab-manifests` in the same PR."
+        "This PR changes the version only. Before merging, update the pin's SHA-256 using `python3 scripts/render-homelab-manifests.py --print-pins` and run `just render-homelab-manifests` in the same PR.",
+        "If `gateway-helm` (Envoy Gateway) moved, also check `DefaultEnvoyProxyImage` in upstream `api/v1alpha1/shared_types.go` and update `ENVOY_PROXY_IMAGE` and `ENVOY_PROXY_FOR_GATEWAY` in `scripts/render-homelab-manifests.py` before re-rendering."
       ]
     }
   ]

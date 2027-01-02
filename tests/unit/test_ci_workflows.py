@@ -362,6 +362,8 @@ def test_renovate_groups_homelab_pins_for_review() -> None:
     assert rule["automerge"] is False
     assert "--print-pins" in rule["prBodyNotes"][0]
     assert "just render-homelab-manifests" in rule["prBodyNotes"][0]
+    notes = "\n".join(rule["prBodyNotes"])
+    assert "ENVOY_PROXY_IMAGE" in notes and "ENVOY_PROXY_FOR_GATEWAY" in notes
     tool_rule = next(r for r in RENOVATE["packageRules"]
                      if "scripts/render-homelab-manifests.py" in r.get("matchFileNames", []))
     tool_manager = next(m for m in RENOVATE["customManagers"] if "HELM|SKOPEO" in m["matchStrings"][0])
