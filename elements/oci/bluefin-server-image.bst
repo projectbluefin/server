@@ -38,7 +38,7 @@ description: |
     homelab_<ver>.raw.zst, argo-workflows_<ver>.raw.zst, mcp_<ver>.raw.zst,
     nvidia-open-595_<ver>.raw.zst, nvidia-open-620_<ver>.raw.zst,
     amd-gpu_<ver>.raw.zst, intel-gpu_<ver>.raw.zst,
-    firmware-server-nic_<ver>.raw.zst
+    firmware-server-nic_<ver>.raw.zst, drbd_<ver>.raw.zst
                                            opt-in sysexts locked to this image version
                                            (amd-gpu and intel-gpu: x86_64 only)
     podman_<ver>.raw.zst, docker_<ver>.raw.zst
@@ -145,6 +145,9 @@ build-depends:
 - filename: oci/firmware-server-nic-sysext.bst
   config:
     location: /sysext/firmware-server-nic
+- filename: oci/drbd-sysext.bst
+  config:
+    location: /sysext/drbd
 
 variables:
   image-name: bluefin-server_%{image-version}
@@ -358,7 +361,8 @@ config:
        /sysext/docker/docker_%{image-version}.raw.zst \
        /sysext/tailscale/tailscale_%{image-version}.raw.zst \
        /sysext/netbird/netbird_%{image-version}.raw.zst \
-       /sysext/firmware-server-nic/firmware-server-nic_%{image-version}.raw.zst "%{install-root}/"
+       /sysext/firmware-server-nic/firmware-server-nic_%{image-version}.raw.zst \
+       /sysext/drbd/drbd_%{image-version}.raw.zst "%{install-root}/"
     install -m644 -t "%{install-root}" /homebrew-templates/home-server*.bu
 
   - |

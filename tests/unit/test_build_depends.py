@@ -171,6 +171,7 @@ def test_arm_release_has_full_sysext_parity():
         arm = _build_depends(element, "aarch64")
         assert {
             "oci/kubeadm-sysext.bst",
+            "oci/drbd-sysext.bst",
             "oci/nvidia-open-595-sysext.bst",
             "oci/nvidia-open-620-sysext.bst",
             "oci/nspawn-org-sysext.bst",
@@ -197,6 +198,7 @@ def test_sbom_lists_every_published_sysext_and_its_payload():
         "k0s/k0s-bin.bst",
         "kubeadm/kubeadm-bin.bst",
         "zfs/openzfs.bst",
+        "drbd/drbd.bst",
         "nvidia/nvidia-open-595.bst",
         "nvidia/nvidia-open-620.bst",
         "nvidia/nvidia-container-toolkit.bst",

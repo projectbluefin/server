@@ -89,7 +89,7 @@ validate: gen-dev-keys
     python3 .github/scripts/check-release-version.py
     python3 .github/scripts/check-k0s-version.py
     python3 .github/scripts/check-renovate-series.py
-    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst oci/amd-gpu-sysext.bst oci/firmware-server-nic-sysext.bst oci/intel-gpu-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
+    just bst show --deps all oci/bluefin-server-image.bst oci/k0s-sysext.bst oci/zfs-sysext.bst oci/drbd-sysext.bst oci/kubeadm-sysext.bst oci/homelab-sysext.bst oci/argo-workflows-sysext.bst oci/mcp-sysext.bst oci/kubestellar-sysext.bst oci/nvidia-open-595-sysext.bst oci/nvidia-open-620-sysext.bst oci/nvidia-container-toolkit-sysext.bst oci/amd-gpu-sysext.bst oci/firmware-server-nic-sysext.bst oci/intel-gpu-sysext.bst homebrew/seed.bst runtimes/podman-sysext.bst runtimes/docker-sysext.bst
 
 # Run the unit test suite (pytest in parallel with coverage + bats; bats from
 # a container if not installed). `pytest -m "not slow"` skips the slow tests
@@ -421,6 +421,16 @@ build-intel-gpu-sysext: gen-dev-keys
 [group('sysext')]
 export-intel-gpu-sysext: build-intel-gpu-sysext
     just _export-sysext-element intel-gpu-sysext intel-gpu_
+
+# Build the DRBD 9 kernel-modules systemd-sysext (locked to one image version).
+[group('sysext')]
+build-drbd-sysext: gen-dev-keys
+    just bst build oci/drbd-sysext.bst
+
+# Export the DRBD 9 sysext + SHA256SUMS to dist/sysext/.
+[group('sysext')]
+export-drbd-sysext: build-drbd-sysext
+    just _export-sysext-element drbd-sysext drbd_
 
 # Set up KubeStellar kc-agent for the user in ONE command.
 [group('test')]
