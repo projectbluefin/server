@@ -316,32 +316,77 @@ def test_kernel_lts_pin_error() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "filename"),
+    ("name", "new_ver", "filename", "alt_filename"),
     [
-        ("buildstream-plugins", "buildstream-plugins-2.6.0.tar.gz"),
-        ("buildstream-plugins-community", "buildstream_plugins_community-2.4.0.tar.gz"),
+        ("buildstream-plugins", "2.6.0", "buildstream_plugins-2.6.0.tar.gz", "buildstream-plugins-2.6.0.tar.gz"),
+        (
+            "buildstream-plugins-community",
+            "2.4.0",
+            "buildstream_plugins_community-2.4.0.tar.gz",
+            "buildstream-plugins-community-2.4.0.tar.gz",
+        ),
     ],
 )
-def test_pypi_junction_verify_and_errors(monkeypatch: pytest.MonkeyPatch, name: str, filename: str) -> None:
+def test_pypi_junction_verify_and_errors(
+    monkeypatch: pytest.MonkeyPatch, name: str, new_ver: str, filename: str, alt_filename: str
+) -> None:
     mod = _load()
     comp = mod.COMPONENTS[name]
     tree = mod.Tree(ROOT)
     assert comp.version_changed(tree, lambda _p: None) is False
     assert comp.version_changed(tree, lambda _p: tree[comp.element]) is False
-    new_ver = "2.6.0" if name == "buildstream-plugins" else "2.4.0"
     expected_sha = "c" * 64
     comp.set_version(tree, new_ver)
-    payload = {"urls": [{"filename": filename, "packagetype": "sdist", "digests": {"sha256": expected_sha}}]}
+    payload = {
+        "urls": [
+            {"filename": f"{name}-{new_ver}-py3-none-any.whl", "packagetype": "bdist_wheel", "digests": {"sha256": "0" * 64}},
+            {"filename": filename, "packagetype": "sdist", "digests": {"sha256": expected_sha}},
+        ]
+    }
     monkeypatch.setattr(mod, "_get", lambda _url: json.dumps(payload).encode())
     comp.verify(tree)
+    assert filename in tree[comp.element]
     assert expected_sha in tree[comp.element]
 
-    # Fallback sdist match when filename differs.
+    # When PyPI changes sdist filename normalization (e.g. hyphen <-> underscore),
+    # verify updates both the URL filename and the ref sha256.
     alt_sha = "d" * 64
-    alt_payload = {"urls": [{"filename": "alt-sdist.tar.gz", "packagetype": "sdist", "digests": {"sha256": alt_sha}}]}
+    alt_payload = {
+        "urls": [
+            {"filename": f"{name}-{new_ver}.zip", "packagetype": "sdist", "digests": {"sha256": "1" * 64}},
+            {"filename": filename.replace(new_ver, "9.9.9"), "packagetype": "sdist", "digests": {"sha256": "2" * 64}},
+            {"filename": alt_filename, "packagetype": "sdist", "digests": {"sha256": alt_sha}},
+        ]
+    }
     monkeypatch.setattr(mod, "_get", lambda _url: json.dumps(alt_payload).encode())
     comp.verify(tree)
+    assert alt_filename in tree[comp.element]
+    assert filename not in tree[comp.element]
     assert alt_sha in tree[comp.element]
+
+    # Re-normalizing back with verify_download=True hashes the updated URL.
+    downloaded: list[str] = []
+
+    def fake_download(url: str) -> str:
+        downloaded.append(url)
+        return expected_sha
+
+    monkeypatch.setattr(mod, "_get", lambda _url: json.dumps(payload).encode())
+    monkeypatch.setattr(mod, "_download_sha256", fake_download)
+    comp.verify(tree, verify_download=True)
+    assert filename in tree[comp.element]
+    assert downloaded == [f"https://files.pythonhosted.org/packages/source/{name[0]}/{name}/{filename}"]
+
+    # Download hash mismatch fails closed.
+    monkeypatch.setattr(mod, "_download_sha256", lambda _url: "0" * 64)
+    with pytest.raises(mod.SyncError, match="hashes to"):
+        comp.verify(tree, verify_download=True)
+
+    # Unrelated sdist filename fails closed instead of hiding a broken URL.
+    bogus_payload = {"urls": [{"filename": "alt-sdist.tar.gz", "packagetype": "sdist", "digests": {"sha256": "e" * 64}}]}
+    monkeypatch.setattr(mod, "_get", lambda _url: json.dumps(bogus_payload).encode())
+    with pytest.raises(mod.SyncError, match="no sha256 digest"):
+        comp.verify(tree)
 
     # Missing sha256 fails closed.
     monkeypatch.setattr(mod, "_get", lambda _url: json.dumps({"urls": []}).encode())
