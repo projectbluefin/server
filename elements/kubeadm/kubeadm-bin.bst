@@ -46,7 +46,7 @@ sources:
   directory: crictl
 - kind: tar
   url: github:containerd/containerd/releases/download/v%{containerd-version}/containerd-static-%{containerd-version}-linux-amd64.tar.gz
-  ref: 5524fcfb7c16530df6f1301a721dad58755c1bde9101a636bfa2faaab4ecc7cc
+  ref: f4bf30757586f83e8b8e5adb2cf1a2d4b0056108b3fa88308a324a52da1469b6
   base-dir: bin
   directory: containerd
 - kind: remote
@@ -81,7 +81,7 @@ sources:
       directory: crictl
     - kind: tar
       url: github:containerd/containerd/releases/download/v%{containerd-version}/containerd-static-%{containerd-version}-linux-arm64.tar.gz
-      ref: be896bc722befedcc2bf825680611aebc9ba4624830652965cc391b4b3fb2f9e
+      ref: 57181c08cd11a694560635e597b112fdaa655af58c1238d9f47b9487a84269fb
       base-dir: bin
       directory: containerd
     - kind: remote
