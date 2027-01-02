@@ -79,6 +79,10 @@ for option in "${options[@]}"; do
 done
 
 if [ "${unattended}" != true ]; then
+    # Like the other installer prompts: boot errors printed before the console
+    # was muted must not stay above the questions. Clear only before drawing,
+    # so a cancellation stays on the screen.
+    [ ! -t 1 ] || printf '\033[H\033[2J\033[3J'
     printf '\nBluefin Home Server\n\nHomebrew is included in the base image.\n'
     printf 'Homebrew is seeded for the first regular user; accounts and keys are provisioned privately.\n'
     labels=('Podman host engine' 'Docker host engine' 'existing Homelab/KubeStellar cluster (full federation stays off)')

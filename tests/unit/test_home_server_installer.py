@@ -2,6 +2,7 @@
 
 
 import os
+import pty
 import shlex
 import stat
 import subprocess
@@ -32,18 +33,40 @@ class Installer:
         data = value.encode() if isinstance(value, str) else value
         (self.creds / name).write_bytes(data)
 
+    def env(self) -> dict[str, str]:
+        return {
+            **os.environ,
+            "CREDENTIALS_DIRECTORY": str(self.creds),
+            "RUNTIME_DIRECTORY": str(self.out),
+            "BLUEFIN_INSTALLER_HOME_SERVER": str(self.stick),
+            "BLUEFIN_INSTALL_ARGS": "do-not-overwrite",
+        }
+
     def run(self, stdin: str = "\n\n\n\n") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["bash", str(SCRIPT)],
-            env={
-                **os.environ,
-                "CREDENTIALS_DIRECTORY": str(self.creds),
-                "RUNTIME_DIRECTORY": str(self.out),
-                "BLUEFIN_INSTALLER_HOME_SERVER": str(self.stick),
-                "BLUEFIN_INSTALL_ARGS": "do-not-overwrite",
-            },
+            ["bash", str(SCRIPT)], env=self.env(),
             input=stdin, capture_output=True, text=True, check=False,
         )
+
+    def run_on_terminal(self, stdin: str) -> str:
+        """What the helper draws when its output is a terminal, as on the monitor."""
+        controller, terminal = pty.openpty()
+        try:
+            subprocess.run(["bash", str(SCRIPT)], env=self.env(), input=stdin.encode(),
+                           stdout=terminal, stderr=subprocess.DEVNULL, check=False, timeout=30)
+        finally:
+            os.close(terminal)
+        drawn = b""
+        with os.fdopen(controller, "rb", buffering=0) as screen:
+            while True:
+                try:
+                    chunk = screen.read(65536)
+                except OSError:  # EIO: everything was read and the terminal is closed
+                    break
+                if not chunk:
+                    break
+                drawn += chunk
+        return drawn.decode()
 
     def args(self) -> list[str]:
         text = (self.out / "sysinstall.env").read_text(encoding="utf-8")
@@ -97,6 +120,20 @@ def test_invalid_prompt_answer_is_asked_again(installer: Installer) -> None:
     assert result.returncode == 0, result.stderr
     assert installer.value("podman") == "true"
     assert result.stdout.count("Enable Podman") == 2
+
+
+def test_questions_start_on_a_clear_screen_and_the_cancellation_stays(installer: Installer) -> None:
+    clear = "\033[H\033[2J\033[3J"
+    screen = installer.run_on_terminal("q\n")
+    assert screen.startswith(clear)
+    assert screen.count(clear) == 1
+    assert "Enable Podman" in screen
+    assert "Installation cancelled. No disk was changed." in screen
+
+
+def test_unattended_install_does_not_clear_the_screen(installer: Installer) -> None:
+    installer.credential("systemd.unit-dropin.systemd-sysinstall.service~01", "[Service]\nStandardInput=null\n")
+    assert "\033[" not in installer.run_on_terminal("")
 
 
 def test_unattended_credentials_do_not_prompt_or_leak(installer: Installer) -> None:
