@@ -344,6 +344,13 @@
       "allowedVersions": "<1.37.0"
     },
     {
+      "description": "Keep kubeadm on containerd 2.3 LTS, the latest series tested with Kubernetes 1.36.",
+      "matchPackageNames": [
+        "containerd/containerd"
+      ],
+      "allowedVersions": "<2.4.0"
+    },
+    {
       "description": "NVIDIA driver branches allow minor/patch inside their branch, never major. No releaseTimestamp on download.nvidia.com HTML index, so minimumReleaseAge is omitted.",
       "matchPackageNames": [
         "nvidia-open-595",

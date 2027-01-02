@@ -16,7 +16,7 @@ variables:
   crictl-version: "1.36.0"
   # containerd static build
   # renovate: datasource=github-releases depName=containerd/containerd extractVersion=^v(?<version>.*)$
-  containerd-version: "2.4.4"
+  containerd-version: "2.3.9"
   # runc static build
   # renovate: datasource=github-releases depName=opencontainers/runc extractVersion=^v(?<version>.*)$
   runc-version: "1.6.1"
