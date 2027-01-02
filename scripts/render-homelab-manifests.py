@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "files" / "homelab" / "manifests"
 ADDONS = ROOT / "files" / "homelab" / "addons"
 HELM_IMAGE = "docker.io/alpine/helm:4.3.0@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2"
-SKOPEO_IMAGE = "quay.io/skopeo/stable:v1.22.3@sha256:8482f709108354691af2defec4cad5f3ddea6cfff0c8091109dec8034574a918"
+SKOPEO_IMAGE = "quay.io/skopeo/stable:v1.22.3@sha256:2681eccb8b02c495b013c2669cbf7f41d5c0b0b0e644e7c69bd3ea9bcb20641f"
 # Capabilities.KubeVersion for the charts: the kubeadm sysext's Kubernetes.
 _kubeadm = re.search(r'kubernetes-version: "([^"]+)"', (ROOT / "include" / "kubeadm.yml").read_text())
 if not _kubeadm:
@@ -178,9 +178,9 @@ COMPONENTS = [
               "18987e742336ecdd9b0c807d68db7ceaa1b0e30c8d2cf4e8592983e7bd18f5f1"),
         release="eg",
         values={"deployment": {"replicas": 1},
-                # The data-plane default built into Envoy Gateway v1.9.2
+                # The data-plane default built into Envoy Gateway v1.10.1
                 # (api/v1alpha1/shared_types.go DefaultEnvoyProxyImage).
-                "global": {"images": {"envoyProxy": {"image": "docker.io/envoyproxy/envoy:distroless-v1.39.1@sha256:eb2c01c13125d1629637cb4e4cce7207009fb7cc2c8027f9742758549d15b6f4"}}}},
+                "global": {"images": {"envoyProxy": {"image": "docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded"}}}},
     ),
     Component(
         "45-cert-manager", "cert-manager",
@@ -363,7 +363,7 @@ ADDON_COMPONENTS = [
               "5dd0317f04a94c54c6bba8296396d06c777a9608811a46c840d2afe18100758a"),
         release="mcp",
         values={
-            "image": {"registry": "quay.io", "repository": "containers/kubernetes_mcp_server", "version": "v0.0.67"},
+            "image": {"registry": "quay.io", "repository": "containers/kubernetes_mcp_server", "version": "v0.2.0"},
             "ingress": {"enabled": False},
             # The server's own account gets no grant: every tool call runs
             # with the caller's bearer token (cluster_auth_mode passthrough).
@@ -381,7 +381,7 @@ ADDON_COMPONENTS = [
               "ca71e4b58958e81a18916113f2140cbd94da5b661b12ee8444681aebfb428f9c"),
         release="kubestellar-console",
         values={
-            "image": {"tag": "v0.4.0"},
+            "image": {"tag": "v0.4.3"},
             # The Console is a Next.js app the chart caps at 1 GiB, which
             # OOM-kills it (issue #376). Raise the limit; the request stays.
             "resources": {"limits": {"cpu": "500m", "memory": "2Gi"},
@@ -462,7 +462,7 @@ def patch_argo_workflows(docs: list[dict]) -> list[dict]:
         if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "workflow-controller-configmap":
             # The executor the controller injects into workflow pods,
             # pinned like every other image.
-            d["data"] = {"executor": "image: quay.io/argoproj/argoexec:v4.1.4\n"}
+            d["data"] = {"executor": "image: quay.io/argoproj/argoexec:v4.1.8\n"}
         if d["kind"] in ("RoleBinding", "ClusterRoleBinding"):
             for s in d.get("subjects", []):
                 if s["kind"] == "ServiceAccount":
