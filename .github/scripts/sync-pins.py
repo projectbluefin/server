@@ -625,7 +625,7 @@ class ArchiveTagComponent(StandaloneShaComponent):
 
 
 class PyPIJunctionComponent(Component):
-    """BuildStream plugin junction fetched from PyPI; reads sha256 from PyPI JSON API."""
+    """BuildStream plugin junction fetched from PyPI; syncs sdist filename and sha256 from PyPI JSON API."""
 
     def __init__(self, name: str, package: str, element: str) -> None:
         self.name = name
@@ -660,21 +660,32 @@ class PyPIJunctionComponent(Component):
         match = self.url_re.search(tree[self.element])
         assert match is not None
         anchor = match[0]
-        filename = anchor.rsplit("/", 1)[1]
+        prefix, filename = anchor.rsplit("/", 1)
         api = f"https://pypi.org/pypi/{self.package}/{version}/json"
         data = json.loads(_get(api))
-        sha = ""
-        for entry in data.get("urls", []):
-            if entry.get("filename") == filename and entry.get("packagetype") == "sdist":
-                sha = entry.get("digests", {}).get("sha256", "")
-                break
-        if not sha:
-            for entry in data.get("urls", []):
-                if entry.get("packagetype") == "sdist" and str(entry.get("filename", "")).endswith(".tar.gz"):
-                    sha = entry.get("digests", {}).get("sha256", "")
+        sdists = [entry for entry in data.get("urls", []) if entry.get("packagetype") == "sdist"]
+        chosen = next((e for e in sdists if e.get("filename") == filename), None)
+        if chosen is None:
+            for entry in sdists:
+                cand = str(entry.get("filename", ""))
+                cand_match = self.url_re.fullmatch(f"{prefix}/{cand}")
+                if cand_match and cand_match["version"] == version:
+                    chosen = entry
                     break
+        sha = chosen.get("digests", {}).get("sha256", "") if chosen else ""
         if not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise SyncError(f"{api}: no sha256 digest found for sdist {filename}")
+        assert chosen is not None
+        new_anchor = f"{prefix}/{chosen['filename']}"
+        if new_anchor != anchor:
+            tree[self.element] = tree[self.element][: match.start()] + new_anchor + tree[self.element][match.end() :]
+            anchor = new_anchor
+        if verify_download:
+            aliases = {m["name"]: m["url"] for m in ALIAS_RE.finditer(tree["include/aliases.yml"])}
+            download_url = _expand(anchor, {}, aliases, self.element)
+            got = _download_sha256(download_url)
+            if got != sha:
+                raise SyncError(f"{download_url} hashes to {got}, but {api} says {sha}")
         pin = Pin(self.element, anchor, "ref", api, api)
         write_pin(tree, pin, sha)
 
