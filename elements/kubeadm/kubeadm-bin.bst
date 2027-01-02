@@ -29,19 +29,19 @@ variables:
 sources:
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubelet
-  ref: 5d0162dbabbb0bb933e77032e488ed1f96b7276f9d52d5e1d0d6034d31ab5c44
+  ref: de833aea4f44b8d855aa240e7d7e66dca7c67a420ea600b213756b35c59935c1
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubeadm
-  ref: a2d3d94a17bd3006efc729e37c48489fdadb25d2f52d4e942e4fa251fb487b12
+  ref: 083e923e5ee688883c842aa71600fc7442aa1a11ded618d4d0b1beb9eb245456
   directory: k8s
 - kind: remote
   url: k8s_dl:release/v%{kubernetes-version}/bin/linux/amd64/kubectl
-  ref: 1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
+  ref: ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d
   directory: k8s
 - kind: tar
   url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-amd64.tar.gz
-  ref: 0c88573bc61e6af0093ccd65297532d22955456a4cdd953454e32eb0c6be40a9
+  ref: 83855e114566a8a8c44c548d515670f51de3a5e1da8b2effb59870e2f10c25a3
   base-dir: ''
   directory: crictl
 - kind: tar
@@ -64,19 +64,19 @@ sources:
     sources:
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubelet
-      ref: 14397fa5aa1eacb6575a890dedad0c55ec3d6da0906f78d058f0916071a32608
+      ref: 7e76f517956a93c44ac8f471fe5b12da6129256249628aa95bb43b454d97a7d4
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubeadm
-      ref: e556f49fbdc74d06f816f74d661497ebc06e35595f20e2ea9d488cffd32e096d
+      ref: 8380546ee9c9f705f17abe250992c21ac0828cf303053a8dd388aa2a3afe202b
       directory: k8s
     - kind: remote
       url: k8s_dl:release/v%{kubernetes-version}/bin/linux/arm64/kubectl
-      ref: 221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0
+      ref: 3ad73beb978d0457a1f5368c79dd8bbc0b2205bce24ed74c7a14c305bb7b7beb
       directory: k8s
     - kind: tar
       url: github:kubernetes-sigs/cri-tools/releases/download/v%{crictl-version}/crictl-v%{crictl-version}-linux-arm64.tar.gz
-      ref: 7466d61c9963da916b51a737e359eec68fc5f02a496bda9114cf39a2ab7b2a30
+      ref: 68328594ccf780a80ae2b092d9f6ce484eec7cf540c275242e8fd954bfd95332
       base-dir: ''
       directory: crictl
     - kind: tar

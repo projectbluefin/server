@@ -10,10 +10,10 @@
 variables:
   # kubelet, kubeadm, kubectl (dl.k8s.io)
   # renovate: datasource=github-releases depName=kubernetes/kubernetes extractVersion=^v(?<version>.*)$
-  kubernetes-version: "1.38.0"
+  kubernetes-version: "1.36.8"
   # crictl (cri-tools)
   # renovate: datasource=github-releases depName=kubernetes-sigs/cri-tools extractVersion=^v(?<version>.*)$
-  crictl-version: "1.38.0"
+  crictl-version: "1.36.0"
   # containerd static build
   # renovate: datasource=github-releases depName=containerd/containerd extractVersion=^v(?<version>.*)$
   containerd-version: "2.4.4"
