@@ -19,27 +19,27 @@ variables:
 sources:
 - kind: tar
   url: https://download.docker.com/linux/static/stable/x86_64/docker-%{docker-version}.tgz
-  ref: 33e1ab8b63d14bca449f7a3d30d7f6aa669daa544e60a86b17fec87f61afe2b4
+  ref: 6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9
   base-dir: docker
   directory: docker
 - kind: tar
   url: https://download.docker.com/linux/static/stable/x86_64/docker-rootless-extras-%{docker-version}.tgz
-  ref: 6b4a2e085a1e4ade5ba3de99fd770a0a9b53c719e6bf6b1632242bf4b068adb6
+  ref: 6d5c1ca19b94d47a7fe07af0156fb1a228728880d2a45baaa013afa39bf2d200
   base-dir: docker-rootless-extras
   directory: docker-rootless-extras
 - kind: remote
   url: github:rootless-containers/slirp4netns/releases/download/v%{slirp4netns-version}/slirp4netns-x86_64
-  ref: 411167abceff1fc8a7c562f53ed9f26d3ec8a17df4e2fe6eaa3bd53f1c1e1d48
+  ref: ceb1be636223078d3f7bac59ac65dc316b4d8b04291ba2781553c52b8199309a
   directory: slirp4netns
   filename: slirp4netns
 - kind: remote
   url: github:docker/compose/releases/download/v%{docker-compose-version}/docker-compose-linux-x86_64
-  ref: 40343e21ca777173e69cff5dbafeb37c6f81f3b0d57d9e597f036e95eb63e76a
+  ref: cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
   directory: plugins
   filename: docker-compose
 - kind: remote
   url: github:docker/buildx/releases/download/v%{docker-buildx-version}/buildx-v%{docker-buildx-version}.linux-amd64
-  ref: 4fe4cc38adf48169132749b6ca22a990928db0118e3407584ee553723115d287
+  ref: 903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4
   directory: plugins
   filename: docker-buildx
 
@@ -48,27 +48,27 @@ sources:
     sources:
     - kind: tar
       url: https://download.docker.com/linux/static/stable/aarch64/docker-%{docker-version}.tgz
-      ref: 811f6eee271678fc98dbe5c4d896c00fc5fe2daa4f7a37069c17abc036eab85b
+      ref: 99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f
       base-dir: docker
       directory: docker
     - kind: tar
       url: https://download.docker.com/linux/static/stable/aarch64/docker-rootless-extras-%{docker-version}.tgz
-      ref: f1b76a0721101e15c1eabeccf08751c0d42206defe06422de2e4b8897fc0f129
+      ref: 9cdadfde2a77c27308ed06d0b610e9ddaf8b21449cb38f99f674020de91fc932
       base-dir: docker-rootless-extras
       directory: docker-rootless-extras
     - kind: remote
       url: github:rootless-containers/slirp4netns/releases/download/v%{slirp4netns-version}/slirp4netns-aarch64
-      ref: 045f85dd0bc51a61b99cdfe6bd22282cbc308b73caa64fc8859c11d3775c5817
+      ref: 10e7e8e39dd0a88b6d867b3167a98b5fb84209ba5262ad4e33ba49a389ae8d05
       directory: slirp4netns
       filename: slirp4netns
     - kind: remote
       url: github:docker/compose/releases/download/v%{docker-compose-version}/docker-compose-linux-aarch64
-      ref: 733ec76717ceb59052a9609b9dadfb523b2df8eab57a54212872d10a58078ea2
+      ref: e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce
       directory: plugins
       filename: docker-compose
     - kind: remote
       url: github:docker/buildx/releases/download/v%{docker-buildx-version}/buildx-v%{docker-buildx-version}.linux-arm64
-      ref: 38e890e1a162bfdbf32fbe91404991dc4fc28e55b0de901b34374a061bab4d2c
+      ref: 05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8
       directory: plugins
       filename: docker-buildx
 

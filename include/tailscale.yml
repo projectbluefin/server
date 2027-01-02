@@ -1,6 +1,6 @@
 # Single source of truth for the Tailscale version axis.
 variables:
   # renovate: datasource=custom.tailscale-stable depName=tailscale
-  tailscale-version: "1.104.7"
-  tailscale-x86-64-sha256: "e56693ff74a64f2591b7e819c280635a100aae1ddfb0ef058fcd052b7cd8d16c"
-  tailscale-arm64-sha256: "d6bed2720310b328b861f943d7b4016c5358a9bad60575eb51e8143b79068484"
+  tailscale-version: "1.106.6"
+  tailscale-x86-64-sha256: "c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7"
+  tailscale-arm64-sha256: "76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28"
