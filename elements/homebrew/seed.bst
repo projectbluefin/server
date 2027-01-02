@@ -35,13 +35,11 @@ sources:
 
 variables:
   strip-binaries: ""
-  ruby-tag: x86_64_linux
   ruby-sha256: "%{homebrew-portable-ruby-x86-64-sha256}"
 
 (?):
 - arch == "aarch64":
     variables:
-      ruby-tag: arm64_linux
       ruby-sha256: "%{homebrew-portable-ruby-arm64-sha256}"
 
 config:
