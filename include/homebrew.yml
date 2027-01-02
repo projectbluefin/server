@@ -10,10 +10,10 @@
 variables:
   # Homebrew/brew release tag.
   # renovate: datasource=github-releases depName=Homebrew/brew
-  homebrew-version: "5.1.15"
+  homebrew-version: "7.0.25"
   # The commit that tag points to.
-  homebrew-commit: "863696a47f8d9292cb25084b6f8228e003084101"
+  homebrew-commit: "11ce0c0669910957684735e9bcbc0b9682a5625e"
   # portable-ruby version that tag vendors.
-  homebrew-portable-ruby-version: "4.0.5_1"
-  homebrew-portable-ruby-x86-64-sha256: "2627985aa990199b93efb66d8e6752e8234c4901fa3a365fa13875ba45a4059e"
-  homebrew-portable-ruby-arm64-sha256: "ca348cde9326562ed43c90f58886ee15c0a4e2c0dfd489686f56f059f9e77ca8"
+  homebrew-portable-ruby-version: "4.0.10"
+  homebrew-portable-ruby-x86-64-sha256: "de39ccc6459a91489fbf5e34d4b556e6bfd20a53a0c8104d17ee84e7ab34334f"
+  homebrew-portable-ruby-arm64-sha256: "629b9568a047bffa15ae7ea15544cdbcd2ac63ea136af71777de39fc68dd5598"
