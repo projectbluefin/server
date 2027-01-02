@@ -15,6 +15,7 @@ build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
 - freedesktop-sdk.bst:components/diffutils.bst
+- freedesktop-sdk.bst:components/gzip.bst
 - freedesktop-sdk.bst:components/perl.bst
 - kernel/linux-lts.bst
 - freedesktop-sdk.bst:components/elfutils.bst
