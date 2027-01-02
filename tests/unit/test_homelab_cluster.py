@@ -154,6 +154,16 @@ def test_go_build_is_offline_from_vendored_modules() -> None:
         assert (CLUSTER / "vendor" / mod[0] / "LICENSE").is_file(), mod
 
 
+def test_every_vendored_module_ships_its_licence() -> None:
+    element = yaml.safe_load(GO_ELEMENT.read_text())
+    script = element["config"]["install-commands"][0]
+    modules = re.findall(r"^# (\S+) v\S+", (CLUSTER / "vendor" / "modules.txt").read_text(), re.M)
+    assert modules
+    for mod in modules:
+        assert f"vendor/{mod}/LICENSE " in script, mod
+        assert mod in element["description"], mod
+
+
 def test_wordlist_is_the_pinned_eff_large_list() -> None:
     data = (CLUSTER / "internal" / "passphrase" / "eff_large_wordlist.txt").read_bytes()
     assert hashlib.sha256(data).hexdigest() == "addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e"
