@@ -231,8 +231,8 @@ COMPONENTS = [
     ),
     Component(
         "70-kube-prometheus-stack", "monitoring",
-        Chart("https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", "94.7.1",
-              "d528d3e0e2af7d8c9423d881b3b28bf86fbbacfe93df07970971a5304294f83c"),
+        Chart("https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", "97.3.1",
+              "4a263e4d73f1111a6a52ef2c96961f579726e518fec48e93c9472c760a1dce30"),
         release="kube-prometheus-stack",
         values={
             # Control-plane components bind to localhost on kubeadm and k0s, and
@@ -272,8 +272,8 @@ COMPONENTS = [
     ),
     Component(
         "71-loki", "monitoring",
-        Chart("https://grafana-community.github.io/helm-charts", "loki", "18.17.1",
-              "37f99274f671f3d602edb490caf0281130e1d14a89622ccbb61a6cf01af09b0b"),
+        Chart("https://grafana-community.github.io/helm-charts", "loki", "22.8.4",
+              "8db173b87a03755b5c0da88c42006e5524723be2587b403caee9d57b355d36b7"),
         release="loki",
         values={
             "deploymentMode": "Monolithic",
@@ -296,7 +296,6 @@ COMPONENTS = [
             },
             "singleBinary": {"replicas": 1, "persistence": {"enabled": True, "size": "20Gi"}},
             "backend": {"replicas": 0}, "read": {"replicas": 0}, "write": {"replicas": 0},
-            "minio": {"enabled": False},
             "chunksCache": {"enabled": False}, "resultsCache": {"enabled": False},
             "gateway": {"enabled": True, "replicas": 1},
             "test": {"enabled": False}, "lokiCanary": {"enabled": False},
