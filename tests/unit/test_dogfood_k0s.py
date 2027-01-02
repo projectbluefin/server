@@ -1,5 +1,6 @@
 """The k0s single-node QEMU check stays tied to what the sysext ships."""
 
+import json
 import re
 from pathlib import Path
 
@@ -20,6 +21,13 @@ def test_ignition_links_the_unit_the_os_ships() -> None:
     assert '"target": "/usr/lib/systemd/system/k0s-first-boot.service"' in TEXT
     assert '"path": "/var/lib/k0s/k0s.raw"' in TEXT
     assert '"verification": {"hash": "sha256-${sum}"}' in TEXT
+
+
+def test_ignition_seeds_the_persistent_var_disk() -> None:
+    config = json.loads(TEXT.split('k0s.ign" <<EOF\n')[1].split("\nEOF")[0])
+    filesystem = config["storage"]["filesystems"][0]
+    assert filesystem["path"] == "/var"
+    assert rf'What={filesystem["device"]}\nWhere=/var\nType={filesystem["format"]}' in TEXT
 
 
 def test_checks_single_mode_controller_worker_contract() -> None:

@@ -31,6 +31,8 @@ sum="$(sha256sum "${state}/serve/k0s.raw" | cut -d' ' -f1)"
 
 truncate -s 20G "${state}/var.raw"
 mkfs.xfs -q -L bluefin-var "${state}/var.raw"
+# Mount the same disk during Ignition and after switch-root. Otherwise var.mount
+# hides the seed and k0s-first-boot-fetch downloads the stable release.
 printf '[Mount]\nWhat=/dev/disk/by-label/bluefin-var\nWhere=/var\nType=xfs\n' > "${state}/creds/systemd.extra-unit.var.mount"
 printf '[Unit]\nWants=var.mount\n' > "${state}/creds/systemd.unit-dropin.local-fs.target~var"
 if [ -n "${DOGFOOD_DNS:-}" ]; then
@@ -41,6 +43,11 @@ cat > "${state}/k0s.ign" <<EOF
 {
   "ignition": {"version": "3.6.0"},
   "storage": {
+    "filesystems": [{
+      "device": "/dev/disk/by-label/bluefin-var",
+      "format": "xfs",
+      "path": "/var"
+    }],
     "files": [{
       "path": "/var/lib/k0s/k0s.raw",
       "mode": 420,
