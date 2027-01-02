@@ -267,8 +267,11 @@ def test_mcp_is_read_only_and_token_authenticated() -> None:
     assert {"group": "", "version": "v1", "kind": "Secret"} in config["denied_resources"]
     deployment = find("20-mcp", "Deployment", "mcp-kubernetes-mcp-server")
     assert deployment["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
+    app_version = deployment["metadata"]["labels"]["app.kubernetes.io/version"].lstrip("v")
     assert deployment["spec"]["template"]["spec"]["containers"][0]["image"].startswith(
-        "quay.io/containers/kubernetes_mcp_server:v0.0.67@sha256:")
+        f"quay.io/containers/kubernetes_mcp_server:v{app_version}@sha256:")
+    assert deployment["spec"]["template"]["spec"]["containers"][0]["image"].startswith(
+        "quay.io/containers/kubernetes_mcp_server:v0.2.0@sha256:")
     # The server's own account has no grant: tools run as the caller.
     kinds = {d["kind"] for p in (ADDONS / "20-mcp").glob("1*.yaml") for d in docs(p)}
     assert not kinds & {"ClusterRole", "ClusterRoleBinding", "Role", "RoleBinding"}
@@ -344,7 +347,9 @@ def test_console_is_deployed_by_default_without_github_oauth() -> None:
         "homelab.bluefin.dev/console-sign-in": "${HOMELAB_KUBESTELLAR_CONSOLE_SIGN_IN}"}
     assert deployment["metadata"]["annotations"]["reloader.stakater.com/auto"] == "true"
     console = container(CONSOLE, "Deployment", "kubestellar-console")
-    assert console["image"].startswith("ghcr.io/kubestellar/console:v0.4.0@sha256:")
+    app_version = deployment["metadata"]["labels"]["app.kubernetes.io/version"].lstrip("v")
+    assert console["image"].startswith(f"ghcr.io/kubestellar/console:v{app_version}@sha256:")
+    assert console["image"].startswith("ghcr.io/kubestellar/console:v0.4.3@sha256:")
     # Not exposed on the node; no kiosk proxy.
     pod = deployment["spec"]["template"]["spec"]
     assert not pod.get("hostNetwork") and not [p for p in console["ports"] if "hostPort" in p]
