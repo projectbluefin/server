@@ -8,8 +8,8 @@ description: |
 
   Offline Go build with FSDK Go: every dependency is vendored in the
   repository (files/homelab/cluster/vendor: filippo.io/cpace,
-  github.com/gtank/ristretto255, golang.org/x/crypto; BSD-3-Clause), so the
-  build needs no network. No cgo.
+  filippo.io/edwards25519, github.com/gtank/ristretto255,
+  golang.org/x/crypto; BSD-3-Clause), so the build needs no network. No cgo.
 
   No runtime `depends:`: oci/homelab-sysext.bst stages this artifact at a
   private location and ships exactly the binary and the licences.
@@ -48,6 +48,7 @@ config:
     install -D -m 0755 bluefin-cluster "%{install-root}%{bindir}/bluefin-cluster"
     lic="%{install-root}%{datadir}/licenses/bluefin-cluster"
     install -D -m 0644 vendor/filippo.io/cpace/LICENSE "${lic}/filippo.io-cpace.LICENSE"
+    install -D -m 0644 vendor/filippo.io/edwards25519/LICENSE "${lic}/filippo.io-edwards25519.LICENSE"
     install -D -m 0644 vendor/github.com/gtank/ristretto255/LICENSE "${lic}/gtank-ristretto255.LICENSE"
     install -D -m 0644 vendor/golang.org/x/crypto/LICENSE "${lic}/golang-x-crypto.LICENSE"
     install -D -m 0644 internal/passphrase/WORDLIST-LICENSE "${lic}/eff-wordlist.LICENSE"
