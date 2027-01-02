@@ -15,9 +15,9 @@ description: |
   Client only: the server (rpc.nfsd, rpc.mountd, exportfs, fsidd,
   rpc.idmapd, nfs-server.service and friends, rpc_pipefs, the generators)
   is dropped after install. Not built: GSS/Kerberos (no krb5 in the image),
-  nfsdcld/nfsdcltrack/nfsdctl (server-side), junctions (libxml2), LDAP,
+  nfsdcld/nfsdcltrack/nfsdctl (server-side), nfs-fh-verify, junctions (libxml2), LDAP,
   tcp-wrappers. The python tools (mountstats, nfsiostat, rpcctl,
-  nfsdclnts) are dropped as the image has no python.
+  nfsdclnts, nfsd-iomode-advisor) are dropped as the image has no python.
 
   Runtime state: /usr is read-only and /var starts empty (tmpfs on diskless
   nodes), so the statd state directory comes from tmpfiles.d, owned by the
@@ -49,7 +49,7 @@ depends:
 
 variables:
   # renovate: datasource=custom.kernel-nfs-utils depName=nfs-utils extractVersion=^(?<version>[0-9]+\.[0-9]+\.[0-9]+)/?$
-  nfs-utils-version: 2.9.2
+  nfs-utils-version: 3.2.1
   statd-statedir: "%{localstatedir}/lib/nfs/statd"
 
 config:
@@ -84,6 +84,7 @@ config:
       --disable-nfsdcld \
       --disable-nfsdcltrack \
       --disable-nfsdctl \
+      --disable-nfs-fh-verify \
       --disable-junction \
       --disable-ldap \
       --without-tcp-wrappers
@@ -108,7 +109,7 @@ config:
     set -eu
     root="%{install-root}"
     for p in rpc.mountd rpc.nfsd exportfs fsidd rpc.idmapd \
-             mountstats nfsiostat rpcctl nfsdclnts rpcgen; do
+             mountstats nfsiostat rpcctl nfsdclnts nfsd-iomode-advisor rpcgen; do
       rm -f "${root}%{sbindir}/${p}"
     done
     for u in nfs-server.service nfs-mountd.service nfs-idmapd.service \
@@ -176,4 +177,4 @@ public:
 sources:
 - kind: tar
   url: kernel_pub:linux/utils/nfs-utils/%{nfs-utils-version}/nfs-utils-%{nfs-utils-version}.tar.xz
-  ref: e1dd8a9c95af15492065942cc3b52b1339ffd586baa2280ed86c9d3dc4097e8c
+  ref: a54163d8dd589fc87048c6029011bda101a580c27770a377558be2422a976afb

@@ -17,14 +17,14 @@ build-depends:
 variables:
   # Mic92/iana-etc release tag (YYYYMMDD): the date of the IANA snapshot.
   # renovate: datasource=github-releases depName=Mic92/iana-etc versioning=loose
-  iana-etc-version: "20261218"
+  iana-etc-version: "20261224"
   # Text files only.
   strip-binaries: ''
 
 sources:
 - kind: tar
   url: github:Mic92/iana-etc/releases/download/%{iana-etc-version}/iana-etc-%{iana-etc-version}.tar.gz
-  ref: 2d35a6d23944366274dab9658cd9486c5e4cd1efe1fe812e5bebbea7eeabdfa5
+  ref: 13d982c67a4f8c2bbea2d33fbddfcdabf006a54c98b0f2cc24256f71cb379d40
 
 config:
   install-commands:
