@@ -1,6 +1,6 @@
 # Single source of truth for the NetBird version axis.
 variables:
   # renovate: datasource=github-releases depName=netbirdio/netbird extractVersion=^v(?<version>.*)$
-  netbird-version: "0.86.0"
-  netbird-x86-64-sha256: "16cfa7c0c96c376abb4cc797ce9975ee0699320709b5e2244ab08203fcf93332"
-  netbird-arm64-sha256: "2b441827708e7714050695b5c1050a8e26eb15793933e9e9d9fc93335aba3a76"
+  netbird-version: "0.86.1"
+  netbird-x86-64-sha256: "c9a4aa27aaa67e0a01f0c2f09f9e6936256860a0c2d829c979424f5af7a36180"
+  netbird-arm64-sha256: "7715a3e396af81231412bfe63dbbd5ce6d1121532b8a56d0302f8a811da5b065"
