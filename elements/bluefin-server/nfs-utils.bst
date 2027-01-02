@@ -27,14 +27,15 @@ description: |
 build-depends:
 - base/base-stack.bst
 - freedesktop-sdk.bst:public-stacks/buildsystem-autotools.bst
-# configure hard-requires libevent, sqlite3, and (as of 2.9.x) libnl-3.0 even
-# though only dropped server tools link them.
+# configure hard-requires libevent and sqlite3 even though only the dropped
+# fsidd/idmapd/nfsdcld link them.
 - freedesktop-sdk.bst:components/libevent.bst
 - freedesktop-sdk.bst:components/sqlite.bst
-- freedesktop-sdk.bst:components/libnl.bst
 
 depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
+# From 2.9.x on, configure requires libnl and the shipped nfsstat links it.
+- freedesktop-sdk.bst:components/libnl.bst
 - freedesktop-sdk.bst:components/libtirpc.bst
 - freedesktop-sdk.bst:components/keyutils.bst
 - freedesktop-sdk.bst:components/libcap.bst
@@ -86,6 +87,9 @@ config:
       --disable-junction \
       --disable-ldap \
       --without-tcp-wrappers
+  # 2.9.x always defines HAVE_NFSD_NETLINK, but --disable-nfsdctl leaves out
+  # the code exportfs then calls. exportfs is dropped below; build it without.
+  - sed -i '/^#define HAVE_NFSD_NETLINK /d' support/include/config.h
 
   build-commands:
   - make -j%{max-jobs}
