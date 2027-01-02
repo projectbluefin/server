@@ -54,6 +54,18 @@ Bluefin Server configures `containerd` to import drop-in configs (used by extens
 
 The base kernel includes Cilium and Kubernetes networking options (VXLAN, GENEVE, BPF classifiers/actions, INET diagnostics, and NOTRACK).
 
+## Kubernetes Minor Updates
+
+An OS update can bring a new Kubernetes minor version. It does not upgrade the
+running control plane. After the update, upgrade the first control-plane node:
+
+```bash
+sudo kubeadm upgrade apply "$(kubeadm version -o short)"
+```
+
+Then run `sudo kubeadm upgrade node` on every other node. Finish this before
+installing an OS update with the next Kubernetes minor version.
+
 ## Automatic Reboots (`kured`)
 
 When `kubelet.service` is active, `/usr/libexec/bluefin-host kube-interlock` holds `systemd-sysupdate-reboot.service` and writes `/run/reboot-required` so `kured` drains and reboots the node safely. See [Updates and Verification](../updates.md#reboot-holds-and-coordination).

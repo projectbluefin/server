@@ -24,4 +24,4 @@ variables:
   # renovate: datasource=github-releases depName=containernetworking/plugins extractVersion=^v(?<version>.*)$
   cni-plugins-version: "1.10.0"
   # CRI sandbox image (matches kubeadm-flags.env)
-  pause-image: "registry.k8s.io/pause:3.10.1"
+  pause-image: "registry.k8s.io/pause:3.10.2"
