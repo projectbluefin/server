@@ -309,6 +309,24 @@ def test_envoy_patch_policy_switch_is_wired_through_controller_config_and_rollou
     assert "enabled HOMELAB_ENVOY_PATCH_POLICY off" in applier
 
 
+def test_envoy_gateway_proxy_override_matches_pinned_gateway_and_rendered_manifest() -> None:
+    render = render_module()
+    envoy = next(c for c in render.COMPONENTS if c.directory == "40-envoy-gateway")
+    assert isinstance(envoy.source, render.Chart)
+    assert render.ENVOY_PROXY_FOR_GATEWAY == envoy.source.version, (
+        f"40-envoy-gateway moved to {envoy.source.version}, but ENVOY_PROXY_FOR_GATEWAY is "
+        f"{render.ENVOY_PROXY_FOR_GATEWAY}: check DefaultEnvoyProxyImage in envoyproxy/gateway "
+        f"v{envoy.source.version} (api/v1alpha1/shared_types.go) and update ENVOY_PROXY_IMAGE "
+        f"and ENVOY_PROXY_FOR_GATEWAY"
+    )
+    assert envoy.values["global"]["images"]["envoyProxy"]["image"] == render.ENVOY_PROXY_IMAGE
+    cm = next(d for d in docs(MANIFESTS / "40-envoy-gateway" / "10-envoy-gateway.yaml")
+              if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config")
+    gateway_cfg = yaml.safe_load(cm["data"]["envoy-gateway.yaml"])
+    rendered_image = gateway_cfg["envoyProxy"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["image"]
+    assert rendered_image == render.ENVOY_PROXY_IMAGE
+
+
 def test_default_gateway_and_issuers() -> None:
     gw = {d["kind"]: d for d in docs(MANIFESTS / "40-envoy-gateway" / "20-gateway.yaml")}
     assert gw["GatewayClass"]["spec"]["controllerName"] == "gateway.envoyproxy.io/gatewayclass-controller"

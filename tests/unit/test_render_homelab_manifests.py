@@ -330,8 +330,44 @@ def test_argo_workflows_patch_hands_auth_to_the_client_and_pins_the_executor() -
     container = server["spec"]["template"]["spec"]["containers"][0]
     assert container["args"] == ["server", "--auth-mode=client", "--secure=false"]
     assert container["readinessProbe"]["httpGet"]["scheme"] == "HTTP"
-    assert cm["data"] == {"executor": "image: quay.io/argoproj/argoexec:v4.1.8\n"}
+    expected_tag = render.v_tag(render.component_source("10-argo-workflows"))
+    assert cm["data"] == {"executor": f"image: quay.io/argoproj/argoexec:{expected_tag}\n"}
     assert [s.get("namespace") for s in crb["subjects"]] == ["argo", "kept", None]
+
+
+def test_source_version_and_v_tag_derive_tags_from_chart_and_manifest() -> None:
+    assert render.source_version(render.Chart("oci://example.invalid", "demo", "0.2.0", "0" * 64)) == "0.2.0"
+    assert render.v_tag(render.Chart("oci://example.invalid", "demo", "0.2.0", "0" * 64)) == "v0.2.0"
+    assert render.v_tag(render.Chart("https://example.invalid", "demo", "v1.22.0", "0" * 64)) == "v1.22.0"
+    raw = render.Manifest("https://raw.githubusercontent.com/org/repo/v3.6.7/install.yaml", "0" * 64)
+    rel = render.Manifest("https://github.com/org/repo/releases/download/v4.1.8/install.yaml", "0" * 64)
+    assert render.source_version(raw) == "v3.6.7" and render.v_tag(raw) == "v3.6.7"
+    assert render.source_version(rel) == "v4.1.8" and render.v_tag(rel) == "v4.1.8"
+    with pytest.raises(ValueError, match="cannot extract version"):
+        render.source_version(render.Manifest("https://example.invalid/no-version/install.yaml", "0" * 64))
+
+
+def test_component_source_and_companion_images_follow_component_pins(monkeypatch) -> None:
+    assert render.component_source("40-envoy-gateway").version == render.ENVOY_PROXY_FOR_GATEWAY
+    mcp = next(c for c in render.ADDON_COMPONENTS if c.directory == "20-mcp")
+    assert mcp.values["image"]["version"] == render.v_tag(mcp.source)
+    console = next(c for c in render.ADDON_COMPONENTS if c.directory == "30-kubestellar-console")
+    assert console.values["image"]["tag"] == render.v_tag(console.source)
+    with pytest.raises(KeyError, match="99-missing"):
+        render.component_source("99-missing")
+
+    # Moving 10-argo-workflows' manifest URL moves the patched argoexec tag too.
+    bumped = render.Component(
+        "10-argo-workflows", "argo",
+        render.Manifest("https://github.com/argoproj/argo-workflows/releases/download/v9.9.9/namespace-install.yaml",
+                        "0" * 64),
+        root=render.ADDONS,
+    )
+    monkeypatch.setattr(render, "ADDON_COMPONENTS", [bumped])
+    [cm] = render.patch_argo_workflows([
+        {"kind": "ConfigMap", "metadata": {"name": "workflow-controller-configmap"}, "data": {}},
+    ])
+    assert cm["data"] == {"executor": "image: quay.io/argoproj/argoexec:v9.9.9\n"}
 
 
 def test_envoy_gateway_patch_wires_patch_policy_and_rollout_annotation(tmp_path: Path) -> None:
