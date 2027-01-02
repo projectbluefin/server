@@ -1329,6 +1329,123 @@ def test_release_channel_stops_when_its_assets_cannot_be_listed(tmp_path: Path) 
     assert not any("upload" in c or "delete-asset" in c for c in log.read_text().splitlines())
 
 
+def test_release_channel_delete_asset_succeeds_when_retry_finds_asset_already_gone(tmp_path: Path) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    (rel / "bluefin-server_26.12.200.raw").write_bytes(b"img")
+    (rel / "SHA256SUMS").write_text("0" * 64 + "  bluefin-server_26.12.200.raw\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    out = tmp_path / "output"
+    marker = tmp_path / "nspawn-deleted"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        "    echo 'published' ;;\n"
+        '  "release view")\n'
+        '    if [[ "$*" == *"--json body"* ]]; then\n'
+        "      exit 0\n"
+        "    fi\n"
+        "    printf 'nspawn-org_26.12.100.raw.zst\\npodman_26.12.100.raw.zst\\nzfs_26.12.100.raw.zst\\nSHA256SUMS\\nSHA256SUMS.gpg\\n' ;;\n"
+        '  "release delete-asset")\n'
+        '    case "$4" in\n'
+        '      nspawn-org_26.12.100.raw.zst)\n'
+        f'        if [ ! -f "{marker}" ]; then\n'
+        f'          : > "{marker}"\n'
+        '          echo "HTTP 500 (https://api.github.com/repos/projectbluefin/server/releases/assets/987072938)" >&2\n'
+        "          exit 1\n"
+        "        fi\n"
+        '        echo "asset nspawn-org_26.12.100.raw.zst not found in release testing" >&2\n'
+        "        exit 1 ;;\n"
+        '      podman_26.12.100.raw.zst)\n'
+        '        echo "HTTP 404: Not Found (https://api.github.com/repos/projectbluefin/server/releases/assets/987072939)" >&2\n'
+        "        exit 1 ;;\n"
+        "    esac ;;\n"
+        "esac\n"
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "GITHUB_SHA": "deadbeef",
+        "GITHUB_OUTPUT": str(out),
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "release-channel", str(rel), "26.12.200", "testing"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.read_text() == "moved=true\n"
+    deletes = [c for c in log.read_text().splitlines() if c.startswith("release delete-asset ")]
+    assert len([c for c in deletes if "nspawn-org_26.12.100.raw.zst" in c]) == 2
+    assert len([c for c in deletes if "podman_26.12.100.raw.zst" in c]) == 1
+    assert len([c for c in deletes if "zfs_26.12.100.raw.zst" in c]) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "HTTP 500 (https://api.github.com/repos/projectbluefin/server/releases/assets/987072938)",
+        "release not found",
+        "HTTP 404: Not Found (https://api.github.com/repos/projectbluefin/server/releases/tags/testing)",
+    ],
+    ids=["http-500", "release-not-found", "release-endpoint-404"],
+)
+def test_release_channel_delete_asset_fails_on_persistent_or_release_errors(tmp_path: Path, error: str) -> None:
+    rel = tmp_path / "rel"
+    rel.mkdir()
+    (rel / "bluefin-server_26.12.200.raw").write_bytes(b"img")
+    (rel / "SHA256SUMS").write_text("0" * 64 + "  bluefin-server_26.12.200.raw\n")
+    (rel / "SHA256SUMS.gpg").write_bytes(b"sig")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    out = tmp_path / "output"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1 $2" in\n'
+        '  "release list")\n'
+        "    echo 'published' ;;\n"
+        '  "release view")\n'
+        '    if [[ "$*" == *"--json body"* ]]; then\n'
+        "      exit 0\n"
+        "    fi\n"
+        "    printf 'nspawn-org_26.12.100.raw.zst\\nSHA256SUMS\\nSHA256SUMS.gpg\\n' ;;\n"
+        '  "release delete-asset")\n'
+        '    printf "%s\\n" "$DELETE_ERROR" >&2\n'
+        "    exit 1 ;;\n"
+        "esac\n"
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "projectbluefin/server",
+        "GITHUB_SHA": "deadbeef",
+        "GITHUB_OUTPUT": str(out),
+        "DELETE_ERROR": error,
+        "RETRY_DELAY": "0",
+    }
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "release-channel", str(rel), "26.12.200", "testing"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert res.returncode != 0
+    assert error in res.stderr
+    assert not out.exists()
+    deletes = [c for c in log.read_text().splitlines() if c.startswith("release delete-asset ")]
+    assert len(deletes) == 3
+
+
 X86_ONLY_SYSEXTS = ("amd-gpu", "intel-gpu")
 
 

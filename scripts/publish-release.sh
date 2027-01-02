@@ -105,6 +105,24 @@ release_state() {
     fi
 }
 
+# Delete one asset from a GitHub release, treating "already gone" as success.
+# GitHub can return HTTP 500 after removing the asset, so retrying a raw
+# `gh release delete-asset` call fails with "not found" on the next attempt.
+delete_release_asset() {
+    local channel="$1" asset="$2" repo="$3" err=""
+    if err="$(gh release delete-asset "${channel}" "${asset}" --repo "${repo}" --yes 2>&1)"; then
+        return 0
+    fi
+    if grep -qF -- "asset ${asset} not found in release ${channel}" <<<"${err}" \
+        || grep -qE 'HTTP 404.*releases/assets/' <<<"${err}"; then
+        return 0
+    fi
+    if [ -n "${err}" ]; then
+        printf '%s\n' "${err}" >&2
+    fi
+    return 1
+}
+
 # The version REF:CHANNEL carries (its org.opencontainers.image.version
 # annotation), or nothing when that tag does not exist yet. Other errors abort.
 oci_channel_version() {
@@ -825,7 +843,7 @@ cmd_release_channel() {
     retry 3 gh release edit "${channel}" --repo "${repo}" \
         --prerelease --latest=false --title "${title}" --notes "${notes}"
     for asset in "${stale[@]}"; do
-        retry 3 gh release delete-asset "${channel}" "${asset}" --repo "${repo}" --yes
+        retry 3 delete_release_asset "${channel}" "${asset}" "${repo}"
     done
     output moved true
 }
