@@ -74,6 +74,9 @@ systemctl start bluefin-homebrew-seed.service
 hb_rc=\$?
 hb_ver="\$(su -s /bin/bash - bluefin -c '/home/linuxbrew/.linuxbrew/bin/brew --version' 2>/dev/null | head -n1)"
 echo "PROBE homebrew=rc:\${hb_rc} ver:\${hb_ver:-missing}"
+# bash alone answers \`brew --version\`, so start the vendored Ruby as well.
+rb_ver="\$(su -s /bin/bash - bluefin -c '/home/linuxbrew/.linuxbrew/Homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -v' 2>/dev/null || true)"
+echo "PROBE homebrew-ruby=\${rb_ver:-missing}"
 
 # 2. Fetch and merge all 5 image-locked sysexts from the local HTTP server.
 mkdir -p /var/lib/extensions
@@ -217,6 +220,7 @@ DOGFOOD_EXTRA_PROBE="${state}/sysexts.probe" DOGFOOD_TIMEOUT="${DOGFOOD_TIMEOUT:
 rc=0
 check() { grep -qE "$@" "${log}" || { echo "FAIL: no match in ${log}: ${*: -1}" >&2; rc=1; }; }
 check 'PROBE homebrew=rc:0 ver:Homebrew '
+check 'PROBE homebrew-ruby=ruby '
 check 'PROBE sysexts-merged=fetch:1 count:5/5'
 check 'PROBE vpn-presets=tailscale:disabled netbird:disabled'
 check 'PROBE oci-prepare=rc:0 subuid:[1-9][0-9]* subgid:[1-9][0-9]* linger:yes user:active'
